@@ -767,7 +767,8 @@ class RoomActivity : Activity() {
  }
 
  private fun switchLiveRoom(direction:Int){
-  if(switchingRoom || leaving || roomId.isBlank())return
+  // Room owners must stay in their own room; only regular viewers can swipe between live rooms.
+  if(isOwner || switchingRoom || leaving || roomId.isBlank())return
   switchingRoom=true
   Toast.makeText(this,if(direction>0)"جارٍ الانتقال إلى البث التالي..." else "جارٍ الرجوع إلى البث السابق...",Toast.LENGTH_SHORT).show()
   scope.launch{
@@ -835,7 +836,7 @@ class RoomActivity : Activity() {
     val chatTop=if(::chatPanel.isInitialized){
      val location=IntArray(2);chatPanel.getLocationOnScreen(location);location[1].toFloat()
     }else screenHeight
-    roomSwipeGestureEligible=!switchingRoom && !composerExpanded && swipeDownY<chatTop &&
+    roomSwipeGestureEligible=!isOwner && !switchingRoom && !composerExpanded && swipeDownY<chatTop &&
      watchPlayer?.containsTouch(swipeDownX,swipeDownY)!=true
     if(roomSwipeGestureEligible){
      roomPage.animate().cancel()
