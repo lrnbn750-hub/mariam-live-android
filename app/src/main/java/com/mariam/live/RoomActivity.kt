@@ -1427,7 +1427,8 @@ class RoomActivity : Activity() {
        else->ChatBubbleStyleDrawable("chat-bubble-dragon")
       }
       if(useLocalSvipOneBubble){minimumWidth=dp(190);minimumHeight=dp(48)}
-      elevation=dp(2).toFloat()
+      background?.mutate()?.alpha=220
+       elevation=dp(2).toFloat()
      }
      if(!useLocalSvipOneBubble && !svipBubbleUrl.isNullOrBlank())loadSvipChatBubbleBackground(bubble,svipBubbleUrl)
      val content=LinearLayout(this@RoomActivity).apply{
@@ -1458,7 +1459,7 @@ class RoomActivity : Activity() {
      }
      senderLine.addView(levelBadge,LinearLayout.LayoutParams(-2,dp(16)).apply{marginEnd=dp(5)})
      if(senderSvipLevel in 1..7){
-      senderLine.addView(svipBadge(senderSvipLevel,8f,16,true),LinearLayout.LayoutParams(-2,dp(16)).apply{marginEnd=dp(4)})
+      senderLine.addView(svipBadge(senderSvipLevel,8f,16,false),LinearLayout.LayoutParams(-2,dp(16)).apply{marginEnd=dp(4)})
      }
      senderLine.addView(TextView(this@RoomActivity).apply{
       text=sender
@@ -1497,8 +1498,8 @@ class RoomActivity : Activity() {
      val line=LinearLayout(this@RoomActivity).apply{
       orientation=LinearLayout.HORIZONTAL
       gravity=if(mine)Gravity.END else Gravity.START
-      setPadding(0,dp(1),0,dp(1))
-      addView(bubble,LinearLayout.LayoutParams(-2,-2).apply{
+      setPadding(dp(8),dp(3),dp(12),dp(3))
+       addView(bubble,LinearLayout.LayoutParams(-2,-2).apply{
        marginStart=dp(2);marginEnd=dp(2)
       })
      }
@@ -1819,8 +1820,11 @@ class RoomActivity : Activity() {
      layoutDirection=View.LAYOUT_DIRECTION_RTL
    }
    for(col in 0 until columns){
-    val i=row*columns+col
-    if(i>=visibleCount) continue
+    // Keep seat 1 (room owner) on the visual right; server seat numbers remain unchanged.
+     val rowStart=row*columns
+     val rowCount=minOf(columns,visibleCount-rowStart)
+     val i=rowStart+(rowCount-1-col)
+     if(i>=visibleCount) continue
     val seat=visibleSeats.optJSONObject(i)?:JSONObject()
     val seatNumber=seat.optInt("seat_number",i+1)
     val uid=seat.optString("user_id").takeIf{it.isNotBlank()&&it!="null"}
@@ -3189,11 +3193,11 @@ class RoomActivity : Activity() {
  }
 
  private fun loadSvipChatBubbleBackground(view:FrameLayout,url:String){
-  val cached=svipChatBubbleBitmaps[url];if(cached!=null){view.background=BitmapDrawable(resources,cached);return}
+  val cached=svipChatBubbleBitmaps[url];if(cached!=null){view.background=BitmapDrawable(resources,cached).mutate().apply{alpha=220};return}
   if(!svipChatBubbleLoading.add(url))return
   scope.launch{try{
    val bitmap=withContext(Dispatchers.IO){val connection=URL(url).openConnection().apply{connectTimeout=10000;readTimeout=15000};connection.getInputStream().use{BitmapFactory.decodeStream(it)}}
-   if(bitmap!=null){svipChatBubbleBitmaps[url]=bitmap;if(view.tag==url && view.isAttachedToWindow)view.background=BitmapDrawable(resources,bitmap)}
+   if(bitmap!=null){svipChatBubbleBitmaps[url]=bitmap;if(view.tag==url && view.isAttachedToWindow)view.background=BitmapDrawable(resources,bitmap).mutate().apply{alpha=220}}
   }catch(_:Exception){}finally{svipChatBubbleLoading.remove(url)}}
  }
 
