@@ -112,6 +112,7 @@ class RoomActivity : Activity() {
  private val chatBubbleStylesByUser=HashMap<String,String>()
  private var chatBubbleSelectionRefreshAt=0L
  private var lastRenderedChatSignature=""
+ private var lastAnimatedChatKey=""
  private val avatarLoading=HashSet<String>()
  private lateinit var mic:LinearLayout
  private lateinit var micControl:ImageView
@@ -168,6 +169,27 @@ class RoomActivity : Activity() {
  private val pendingJoinToasts=ArrayList<RoomJoinNotice>()
  private var joinToastShowing=false
  private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
+ /** One SVIP badge look for seats and chat. Colour tier grows with the level. */
+ private fun svipBadge(level:Int,textSp:Float,heightDp:Int,withCrown:Boolean=true):TextView{
+  val c=when{
+   level>=6->intArrayOf(Color.rgb(122,16,42),Color.rgb(206,64,40),Color.rgb(255,226,151))
+   level>=4->intArrayOf(Color.rgb(78,34,118),Color.rgb(146,72,176),Color.rgb(255,215,120))
+   else->intArrayOf(Color.rgb(73,52,27),Color.rgb(112,76,35),Color.rgb(218,174,78))
+  }
+  val sidePad=if(withCrown)5 else 3
+  return TextView(this).apply{
+   text=if(withCrown)"♛ SVIP $level" else "SVIP $level"
+   textSize=textSp;gravity=Gravity.CENTER
+   setTextColor(Color.rgb(255,232,170))
+   typeface=Typeface.create("sans-serif",Typeface.BOLD)
+   includeFontPadding=false
+   setPadding(dp(sidePad),0,dp(sidePad),0)
+   setShadowLayer(2f,0f,1f,Color.argb(170,0,0,0))
+   background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,intArrayOf(c[0],c[1])).apply{
+    cornerRadius=dp(heightDp/2+1).toFloat();setStroke(dp(1),c[2])
+   }
+  }
+ }
  private fun defaultBackdrop():Drawable=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(Color.rgb(28,17,17),Color.rgb(18,13,16),Color.rgb(9,8,12)))
  private fun glassBg(alpha:Int=110,radius:Int=22,strokeAlpha:Int=60)=GradientDrawable().apply{
   setColor(Color.argb(alpha,16,12,30));cornerRadius=dp(radius).toFloat();setStroke(dp(1),Color.argb(strokeAlpha,255,255,255))
@@ -323,7 +345,8 @@ class RoomActivity : Activity() {
     startActivity(Intent(this@RoomActivity,HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
    }
   },LinearLayout.LayoutParams(dp(38),dp(38)).apply{marginEnd=dp(6)})
-  topRow.addView(buildPremiumRoomHeader(),LinearLayout.LayoutParams(0,dp(52),1f).apply{topMargin=dp(5)})
+  topRow.addView(View(this),LinearLayout.LayoutParams(0,1,1f))
+  topRow.addView(buildPremiumRoomHeader(),LinearLayout.LayoutParams(-2,dp(52)).apply{topMargin=dp(5)})
   top.addView(topRow,LinearLayout.LayoutParams(-1,dp(58)))
   // Members pill. Child 0 must stay the counter TextView: loadRoomMembers() updates it.
   membersButton=LinearLayout(this).apply{
@@ -873,7 +896,7 @@ class RoomActivity : Activity() {
     orientation=LinearLayout.HORIZONTAL
     layoutDirection=View.LAYOUT_DIRECTION_LTR
     gravity=Gravity.CENTER_VERTICAL
-    setPadding(dp(6),dp(3),dp(5),dp(3))
+    setPadding(dp(14),dp(3),dp(5),dp(3))
     background=GradientDrawable().apply{cornerRadius=dp(27).toFloat();setColor(Color.argb(85,0,0,0))}
    }
    val avatarFrame=FrameLayout(this).apply{
@@ -893,20 +916,21 @@ class RoomActivity : Activity() {
     layoutDirection=View.LAYOUT_DIRECTION_RTL
    }
    ownerNameView=label("صاحب البث",12.5f,Color.WHITE,true).apply{
+    maxWidth=dp(150)
     gravity=Gravity.RIGHT or Gravity.CENTER_VERTICAL
     textDirection=View.TEXT_DIRECTION_RTL
     maxLines=1
     ellipsize=android.text.TextUtils.TruncateAt.END
     includeFontPadding=false
    }
-   details.addView(ownerNameView,LinearLayout.LayoutParams(-1,dp(17)))
+   details.addView(ownerNameView,LinearLayout.LayoutParams(-2,dp(17)))
    ownerIdView=label("ID: "+roomId,9f,Color.argb(190,255,255,255),false).apply{
     gravity=Gravity.RIGHT or Gravity.CENTER_VERTICAL
     textDirection=View.TEXT_DIRECTION_LTR
     maxLines=1
     includeFontPadding=false
    }
-   details.addView(ownerIdView,LinearLayout.LayoutParams(-1,dp(13)))
+   details.addView(ownerIdView,LinearLayout.LayoutParams(-2,dp(13)))
    val follow=TextView(this).apply{
     text="+ متابعة";textSize=10f;gravity=Gravity.CENTER
     setTextColor(Color.WHITE);typeface=android.graphics.Typeface.DEFAULT_BOLD
@@ -918,7 +942,7 @@ class RoomActivity : Activity() {
    }
    ownerFollowButton=follow
    card.addView(follow,LinearLayout.LayoutParams(-2,dp(22)).apply{marginEnd=dp(5)})
-   card.addView(details,LinearLayout.LayoutParams(0,-1,1f))
+   card.addView(details,LinearLayout.LayoutParams(-2,-1))
    card.addView(avatarFrame,LinearLayout.LayoutParams(dp(46),dp(46)).apply{marginStart=dp(6)})
    return card
   }
@@ -973,8 +997,7 @@ class RoomActivity : Activity() {
   }
  }
 
- private fun updatePremiumOwnerHeader(owner:JSONObject?){
-  if(!::ownerNameView.isInitialized || owner==null)return
+ private fun updatePremiumOwnerHeader(owner:JSONObject?){  if(!::ownerNameView.isInitialized || owner==null)return
   // Keep the last known owner identity visible when the owner temporarily leaves seat 1.
   val ownerUserId=owner.optString("user_id").takeIf{it.isNotBlank()&&it!="null"}
   if(ownerUserId==null)return
@@ -1425,32 +1448,22 @@ class RoomActivity : Activity() {
       typeface=android.graphics.Typeface.create("sans-serif",android.graphics.Typeface.BOLD)
       gravity=Gravity.CENTER
       setPadding(dp(6),dp(1),dp(6),dp(1))
-      background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-       if(isMaxLevel)intArrayOf(Color.rgb(255,210,92),Color.rgb(240,150,50)) else intArrayOf(Color.rgb(255,64,140),Color.rgb(255,140,60))).apply{
-       cornerRadius=dp(9).toFloat()
-       setStroke(dp(1),Color.argb(120,255,255,255))
-      }
-      if(isMaxLevel)setTextColor(Color.rgb(70,40,4))
+      val lc=memberLevelColors(senderLevel)
+       background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+        if(isMaxLevel)intArrayOf(Color.rgb(255,210,92),Color.rgb(240,150,50)) else intArrayOf(lc[4],lc[3])).apply{
+        cornerRadius=dp(9).toFloat()
+        setStroke(dp(1),if(isMaxLevel)Color.argb(120,255,255,255) else lc[5])
+       }
+       setTextColor(if(isMaxLevel)Color.rgb(70,40,4) else lc[0])
      }
      senderLine.addView(levelBadge,LinearLayout.LayoutParams(-2,dp(16)).apply{marginEnd=dp(5)})
      if(senderSvipLevel in 1..7){
-      senderLine.addView(TextView(this@RoomActivity).apply{
-       text="♛ SVIP $senderSvipLevel"
-       textSize=8f
-       gravity=Gravity.CENTER
-       setTextColor(Color.rgb(255,226,151))
-       typeface=android.graphics.Typeface.create("sans-serif",android.graphics.Typeface.BOLD)
-       setPadding(dp(5),dp(1),dp(5),dp(1))
-       background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,intArrayOf(Color.rgb(73,52,27),Color.rgb(112,76,35))).apply{
-        cornerRadius=dp(8).toFloat()
-        setStroke(dp(1),Color.rgb(218,174,78))
-       }
-      },LinearLayout.LayoutParams(-2,dp(16)).apply{marginEnd=dp(4)})
+      senderLine.addView(svipBadge(senderSvipLevel,8f,16,true),LinearLayout.LayoutParams(-2,dp(16)).apply{marginEnd=dp(4)})
      }
      senderLine.addView(TextView(this@RoomActivity).apply{
       text=sender
-      textSize=10.5f
-      setTextColor(Color.WHITE)
+       textSize=10.5f
+       setTextColor(if(senderSvipLevel in 1..7)Color.rgb(255,226,150) else Color.WHITE)
       typeface=android.graphics.Typeface.DEFAULT_BOLD
       maxLines=1
       ellipsize=android.text.TextUtils.TruncateAt.END
@@ -1461,7 +1474,7 @@ class RoomActivity : Activity() {
      content.addView(senderLine,LinearLayout.LayoutParams(-2,dp(21)))
      content.addView(TextView(this@RoomActivity).apply{
       text=body
-      textSize=12f
+       textSize=12.5f
       setTextColor(Color.WHITE)
       typeface=android.graphics.Typeface.create("sans-serif",if(isMaxLevel)android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
       gravity=Gravity.CENTER
@@ -1490,6 +1503,14 @@ class RoomActivity : Activity() {
       })
      }
      chatMessages.addView(line,LinearLayout.LayoutParams(-1,-2))
+     if(i==messages.length()-1){
+      val newestKey="$senderId|${item.optString("id")}|${item.optString("created_at")}|$body"
+      if(newestKey!=lastAnimatedChatKey){
+       lastAnimatedChatKey=newestKey
+       line.alpha=0f;line.translationY=dp(14).toFloat()
+       line.animate().alpha(1f).translationY(0f).setDuration(260).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+      }
+     }
     }
     // Join notifications in chat stay ordinary text-only system comments.
     val now=System.currentTimeMillis()
@@ -1795,6 +1816,7 @@ class RoomActivity : Activity() {
    val line=LinearLayout(this).apply{
     orientation=LinearLayout.HORIZONTAL
     gravity=Gravity.CENTER
+     layoutDirection=View.LAYOUT_DIRECTION_RTL
    }
    for(col in 0 until columns){
     val i=row*columns+col
@@ -1811,6 +1833,7 @@ class RoomActivity : Activity() {
     val tile=LinearLayout(this).apply{
      orientation=LinearLayout.VERTICAL
      gravity=Gravity.CENTER_HORIZONTAL
+      layoutDirection=View.LAYOUT_DIRECTION_LTR
      setPadding(dp(2),dp(4),dp(2),dp(4))
      isClickable=true
      isFocusable=true
@@ -1955,10 +1978,7 @@ class RoomActivity : Activity() {
      },LinearLayout.LayoutParams(0,dp(16),1f))
       val seatSvipLevel=seat.optInt("svip_level",uid?.let{svipLevelsByUser[it]}?:0).coerceIn(0,7)
       if(seatSvipLevel in 1..7){
-       nameLine.addView(label("SVIP $seatSvipLevel",7.5f,Color.rgb(255,226,151),true).apply{
-        background=GradientDrawable().apply{cornerRadius=dp(7).toFloat();setColor(Color.argb(155,95,65,18));setStroke(dp(1),Color.rgb(218,174,78))}
-        setPadding(dp(3),0,dp(3),0)
-       },LinearLayout.LayoutParams(-2,dp(14)))
+       nameLine.addView(svipBadge(seatSvipLevel,7.5f,14,false),0,LinearLayout.LayoutParams(-2,dp(14)).apply{marginEnd=dp(3)})
       }
      if(seatLevel>=100){
       nameLine.addView(label("♛100",8f,Color.rgb(255,224,151),true).apply{
@@ -1976,8 +1996,7 @@ class RoomActivity : Activity() {
       includeFontPadding=false
      },LinearLayout.LayoutParams(-1,dp(16)))
     }
-    if(occupied){
-     tile.setOnClickListener{
+    if(occupied){     tile.setOnClickListener{
       if(isOwner)seatClick(seat,seatNumber,uid,name)
       else openSeatProfile(uid!!,seat,name,avatarUrl)
      }
@@ -2976,8 +2995,7 @@ class RoomActivity : Activity() {
  /** Native animated overlay using artwork already included in this app. */
  private fun showReceivedGiftAnimation(event:GiftRepository.GiftEvent){
   if(!::roomOverlayLayer.isInitialized || isFinishing || isDestroyed)return
-  playGiftSound()
-  val imageRes=when(event.giftId.lowercase()){
+  playGiftSound()  val imageRes=when(event.giftId.lowercase()){
    "butterfly","crystal_butterfly"->R.drawable.gift_crystal_butterfly
    "rose","rose_bouquet"->R.drawable.gift_rose_bouquet
    "donut"->R.drawable.gift_donut
@@ -3976,8 +3994,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
      cameraEnabled=false
      canPublishVideo=false
      lastSeatRenderSignature=""
-     if(targetMode=="audio")ownerSeatSetupDone=false
-     connect()
+     if(targetMode=="audio")ownerSeatSetupDone=false     connect()
      Toast.makeText(
       this@RoomActivity,
       if(targetMode=="camera")"تم تحويل الغرفة إلى وضع الكاميرا" else "تم تحويل الغرفة إلى الوضع الصوتي",
@@ -4976,8 +4993,7 @@ private class VectorIcon(private val kind:String,private val tint:Int,private va
     c.drawPath(Path().apply{moveTo(16.5f,26.5f);quadTo(16.5f,18f,22.5f,18f);quadTo(29f,18f,29f,26.5f);close()},s)
     c.drawCircle(12.5f,10f,4.8f,f)
     c.drawPath(Path().apply{moveTo(3f,27f);quadTo(3f,17.5f,12.5f,17.5f);quadTo(22f,17.5f,22f,27f);close()},f)
-   }
-   "mic"->{
+   }   "mic"->{
     c.drawRoundRect(RectF(11f,2.5f,21f,18.5f),5f,5f,f)
     c.drawArc(RectF(6.5f,8f,25.5f,25f),0f,180f,false,p)
     c.drawLine(m,25f,m,29f,p);c.drawLine(11f,29.5f,21f,29.5f,p)
