@@ -149,6 +149,19 @@ class RoomActivity : Activity() {
  private var lastGiftEventId=0L
  private var giftFeedInitialized=false
  private var giftSound:Ringtone?=null
+ // ---- Gift combo (sender): floating "xN" button with a countdown ring ----
+ private var comboView:FrameLayout?=null
+ private var comboRing:ComboRingView?=null
+ private var comboCountText:TextView?=null
+ private var comboGift:Gift?=null
+ private var comboRecipientId=""
+ private var comboQty=1
+ private var comboCount=0
+ private var comboTimer:android.animation.ValueAnimator?=null
+ private val comboWindowMs=4000L
+ // ---- Gift combo (receiver): repeated gifts merge into one banner ----
+ private class ComboBanner(val card:LinearLayout,val sub:TextView,var count:Int,val dismiss:Runnable)
+ private val comboBanners=HashMap<String,ComboBanner>()
  private var previousMemberIds:MutableSet<String>?=null
  private data class RoomJoinNotice(val name:String,val level:Int,val userId:String,val avatarUrl:String="",val createdAt:Long=System.currentTimeMillis(),val vipLevel:Int=0,val svipLevel:Int=0,val svipEntryEffectUrl:String="")
  private val joinNotices=ArrayList<RoomJoinNotice>()
@@ -2793,9 +2806,15 @@ class RoomActivity : Activity() {
   fun refreshTotal(){total.text=String.format(java.util.Locale.US,"%,d",selected.price*quantity)+" 🪙";qtyText.text=quantity.toString()}
   minus.setOnClickListener{if(quantity>1){quantity--;refreshTotal()}}
   plus.setOnClickListener{if(quantity<99){quantity++;refreshTotal()}}
-  send.setOnClickListener{confirmGiftSend(selected,recipientId,recipientName,quantity)}
+  var giftDialog:android.app.Dialog?=null
+  send.setOnClickListener{
+   if(selected.price*quantity>=10000L)confirmGiftSend(selected,recipientId,recipientName,quantity)
+   else sendRoomGift(selected,recipientId,quantity)
+   giftDialog?.dismiss()
+  }
   root.addView(footer)
   val dialog=AlertDialog.Builder(this,android.R.style.Theme_DeviceDefault_Dialog_Alert).setView(root).create()
+  giftDialog=dialog
   dialog.show()
   dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
   dialog.window?.setLayout(-1,(resources.displayMetrics.heightPixels*0.60f).toInt())
@@ -2815,19 +2834,85 @@ class RoomActivity : Activity() {
    SheetOption("إرسال",0){sendRoomGift(gift,recipientId,quantity)},
    SheetOption("رجوع",2){}))
  }
- private fun sendRoomGift(gift:Gift,recipientId:String,quantity:Int){
+ private fun sendRoomGift(gift:Gift,recipientId:String,quantity:Int,fromCombo:Boolean=false){
   scope.launch{
    try{
     val response=withContext(Dispatchers.IO){giftRepository.sendGift(roomId,recipientId,gift.id,quantity,authToken)}
     if(response.status in 200..299){
      // Gift is committed before the API responds; fetch the authoritative room score now.
      loadTrendScore()
-     Toast.makeText(this@RoomActivity,"تم إرسال ${gift.name} × $quantity بنجاح",Toast.LENGTH_LONG).show()
-    }else Toast.makeText(this@RoomActivity,response.body.optString("error","تعذر إرسال الهدية"),Toast.LENGTH_LONG).show()
+     showGiftCombo(gift,recipientId,quantity)
+    }else{
+     if(fromCombo)hideGiftCombo()
+     Toast.makeText(this@RoomActivity,response.body.optString("error","تعذر إرسال الهدية"),Toast.LENGTH_LONG).show()
+    }
    }catch(_:Exception){
+    if(fromCombo)hideGiftCombo()
     Toast.makeText(this@RoomActivity,"تعذر الاتصال بالخادم، لم نؤكد إرسال الهدية",Toast.LENGTH_LONG).show()
    }
   }
+ }
+
+ // ================= Gift combo (sender side) =================
+ private fun buildComboButton():FrameLayout{
+  val size=dp(86)
+  val btn=FrameLayout(this).apply{
+   background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(Color.rgb(255,64,129),Color.rgb(255,140,60))).apply{shape=GradientDrawable.OVAL}
+   elevation=dp(10).toFloat();isClickable=true;isFocusable=true
+   contentDescription="كومبو الهدية"
+  }
+  val ring=ComboRingView(this)
+  btn.addView(ring,FrameLayout.LayoutParams(-1,-1))
+  val col=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER}
+  val count=label("×1",22f,Color.WHITE,true)
+  col.addView(count,LinearLayout.LayoutParams(-2,-2))
+  col.addView(label("كومبو",10f,Color.WHITE,true),LinearLayout.LayoutParams(-2,-2))
+  btn.addView(col,FrameLayout.LayoutParams(-1,-1))
+  btn.setOnClickListener{onComboTap()}
+  roomOverlayLayer.addView(btn,FrameLayout.LayoutParams(size,size,Gravity.BOTTOM or Gravity.RIGHT).apply{bottomMargin=dp(130);rightMargin=dp(14)})
+  btn.alpha=0f;btn.scaleX=0.5f;btn.scaleY=0.5f
+  btn.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(220).setInterpolator(android.view.animation.OvershootInterpolator(1.4f)).start()
+  comboView=btn;comboRing=ring;comboCountText=count
+  return btn
+ }
+ private fun showGiftCombo(gift:Gift,recipientId:String,qty:Int){
+  if(!::roomOverlayLayer.isInitialized||isFinishing||isDestroyed)return
+  val alive=comboView?.parent!=null
+  val same=alive&&comboGift?.id==gift.id&&comboRecipientId==recipientId
+  comboGift=gift;comboRecipientId=recipientId;comboQty=qty
+  comboCount=if(same)comboCount+qty else qty
+  if(!alive)buildComboButton()
+  comboCountText?.text="×$comboCount"
+  comboView?.let{v->
+   v.animate().cancel()
+   v.scaleX=0.86f;v.scaleY=0.86f;v.alpha=1f
+   v.animate().scaleX(1f).scaleY(1f).setDuration(160).setInterpolator(android.view.animation.OvershootInterpolator(2f)).start()
+  }
+  restartComboTimer()
+ }
+ private fun onComboTap(){
+  val g=comboGift?:return
+  comboView?.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+  restartComboTimer()
+  sendRoomGift(g,comboRecipientId,comboQty,true)
+ }
+ private fun restartComboTimer(){
+  comboTimer?.removeAllListeners();comboTimer?.cancel()
+  val a=android.animation.ValueAnimator.ofFloat(1f,0f).apply{
+   duration=comboWindowMs
+   interpolator=android.view.animation.LinearInterpolator()
+   addUpdateListener{comboRing?.progress=it.animatedValue as Float}
+   addListener(object:android.animation.AnimatorListenerAdapter(){
+    override fun onAnimationEnd(animation:android.animation.Animator){hideGiftCombo()}
+   })
+  }
+  comboTimer=a;a.start()
+ }
+ private fun hideGiftCombo(){
+  comboTimer?.removeAllListeners();comboTimer?.cancel();comboTimer=null
+  val v=comboView
+  comboView=null;comboRing=null;comboCountText=null;comboGift=null;comboCount=0
+  v?.animate()?.alpha(0f)?.scaleX(0.6f)?.scaleY(0.6f)?.setDuration(200)?.withEndAction{(v.parent as? android.view.ViewGroup)?.removeView(v)}?.start()
  }
  /** Poll the authenticated room gift feed and animate only newly committed events. */
  private fun startRoomGiftWatch(){
@@ -2900,6 +2985,18 @@ class RoomActivity : Activity() {
    animationView.animate().alpha(1f).setDuration(220).start()
   }
   if(isSvga) showSvgaGiftOverlay(animationUrl,event.name)
+  val comboKey="${event.senderName}|${event.giftId}|${event.recipientName}"
+  val existing=comboBanners[comboKey]
+  if(existing!=null&&existing.card.parent!=null){
+   existing.count+=event.quantity
+   existing.sub.text="إلى ${event.recipientName}  •  ×${existing.count}"
+   existing.sub.animate().cancel()
+   existing.sub.scaleX=1.5f;existing.sub.scaleY=1.5f
+   existing.sub.animate().scaleX(1f).scaleY(1f).setDuration(220).setInterpolator(android.view.animation.OvershootInterpolator(2f)).start()
+   existing.card.removeCallbacks(existing.dismiss)
+   existing.card.postDelayed(existing.dismiss,2600)
+   return
+  }
   val card=LinearLayout(this).apply{
    orientation=LinearLayout.HORIZONTAL
    gravity=Gravity.CENTER_VERTICAL
@@ -2922,12 +3019,23 @@ class RoomActivity : Activity() {
   card.addView(icon,LinearLayout.LayoutParams(dp(64),dp(64)).apply{marginEnd=dp(12)})
   val details=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER_VERTICAL}
   details.addView(label("🎁 ${event.senderName} أرسل ${event.name}",15f,Color.WHITE,true))
-  details.addView(label("إلى ${event.recipientName}  •  ×${event.quantity}",12f,Color.rgb(255,218,151),true))
+  val subLabel=label("إلى ${event.recipientName}  •  ×${event.quantity}",12f,Color.rgb(255,218,151),true)
+  details.addView(subLabel)
   card.addView(details,LinearLayout.LayoutParams(0,-2,1f))
   val params=FrameLayout.LayoutParams((resources.displayMetrics.widthPixels-dp(36)).coerceAtLeast(dp(240)),-2,Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply{
    bottomMargin=dp(105)
   }
   roomOverlayLayer.addView(card,params)
+  val dismissBanner=Runnable{
+   if(card.parent==null)return@Runnable
+   comboBanners.remove(comboKey)
+   card.animate().alpha(0f).scaleX(0.82f).scaleY(0.82f).setDuration(260)
+    .withEndAction{roomOverlayLayer.removeView(card)}.start()
+   animationView?.animate()?.alpha(0f)?.setDuration(300)?.withEndAction{
+    if(animationView.parent===roomOverlayLayer)roomOverlayLayer.removeView(animationView)
+   }?.start()
+  }
+  comboBanners[comboKey]=ComboBanner(card,subLabel,event.quantity,dismissBanner)
   // Native fallback motion when no licensed SVGA/Lottie animation is configured.
   // This animates the selected gift artwork itself without downloading third-party assets.
   icon.alpha=0f
@@ -2942,16 +3050,7 @@ class RoomActivity : Activity() {
    .start()
   card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(360)
    .setInterpolator(android.view.animation.OvershootInterpolator(0.8f))
-   .withEndAction{
-    card.postDelayed({
-     if(card.parent==null)return@postDelayed
-     card.animate().alpha(0f).scaleX(0.82f).scaleY(0.82f).setDuration(260)
-      .withEndAction{roomOverlayLayer.removeView(card)}.start()
-     animationView?.animate()?.alpha(0f)?.setDuration(300)?.withEndAction{
-      if(animationView.parent===roomOverlayLayer)roomOverlayLayer.removeView(animationView)
-     }?.start()
-    },2600)
-   }.start()
+   .withEndAction{card.postDelayed(dismissBanner,2600)}.start()
  }
  
  /** Plays a server-hosted SVGA gift above the room without blocking room audio. */
@@ -4723,7 +4822,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   }
  }
 
- override fun onDestroy(){removeFloatingRoomOverlay();trendRefreshJob?.cancel();trendRefreshJob=null;trendHeartbeatJob?.cancel();trendHeartbeatJob=null;trendAnimator?.cancel();trendAnimator=null;try{giftSound?.stop()}catch(_:Exception){};giftSound=null
+ override fun onDestroy(){comboTimer?.removeAllListeners();comboTimer?.cancel();comboBanners.clear();removeFloatingRoomOverlay();trendRefreshJob?.cancel();trendRefreshJob=null;trendHeartbeatJob?.cancel();trendHeartbeatJob=null;trendAnimator?.cancel();trendAnimator=null;try{giftSound?.stop()}catch(_:Exception){};giftSound=null
   stopRoomMusic(restoreMic=false)
   watchPlayer?.release();watchPlayer=null
   speakerEventsJob?.cancel()
@@ -5040,5 +5139,21 @@ private class EqualizerBarsView(context:android.content.Context):View(context){
    val left=i*(barW+gap)
    canvas.drawRoundRect(RectF(left,h-barH,left+barW,h),barW/2f,barW/2f,paint)
   }
+ }
+}
+
+/** Countdown ring drawn around the gift-combo button (1f = full, 0f = empty). */
+private class ComboRingView(context:android.content.Context):View(context){
+ var progress:Float=1f
+  set(value){field=value.coerceIn(0f,1f);invalidate()}
+ private val track=Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.STROKE;color=Color.argb(70,255,255,255)}
+ private val arc=Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.STROKE;strokeCap=Paint.Cap.ROUND;color=Color.WHITE}
+ private val box=RectF()
+ override fun onDraw(canvas:Canvas){
+  val sw=width*0.07f
+  track.strokeWidth=sw;arc.strokeWidth=sw
+  box.set(sw/2,sw/2,width-sw/2,height-sw/2)
+  canvas.drawOval(box,track)
+  canvas.drawArc(box,-90f,360f*progress,false,arc)
  }
 }
