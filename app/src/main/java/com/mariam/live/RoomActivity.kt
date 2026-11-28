@@ -2995,7 +2995,8 @@ class RoomActivity : Activity() {
  /** Native animated overlay using artwork already included in this app. */
  private fun showReceivedGiftAnimation(event:GiftRepository.GiftEvent){
   if(!::roomOverlayLayer.isInitialized || isFinishing || isDestroyed)return
-  playGiftSound()  val imageRes=when(event.giftId.lowercase()){
+  playGiftSound()
+  val imageRes=when(event.giftId.lowercase()){
    "butterfly","crystal_butterfly"->R.drawable.gift_crystal_butterfly
    "rose","rose_bouquet"->R.drawable.gift_rose_bouquet
    "donut"->R.drawable.gift_donut
@@ -3994,7 +3995,8 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
      cameraEnabled=false
      canPublishVideo=false
      lastSeatRenderSignature=""
-     if(targetMode=="audio")ownerSeatSetupDone=false     connect()
+     if(targetMode=="audio")ownerSeatSetupDone=false
+     connect()
      Toast.makeText(
       this@RoomActivity,
       if(targetMode=="camera")"تم تحويل الغرفة إلى وضع الكاميرا" else "تم تحويل الغرفة إلى الوضع الصوتي",
