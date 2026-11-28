@@ -323,8 +323,8 @@ class RoomActivity : Activity() {
     startActivity(Intent(this@RoomActivity,HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
    }
   },LinearLayout.LayoutParams(dp(38),dp(38)).apply{marginEnd=dp(6)})
-  topRow.addView(buildPremiumRoomHeader(),LinearLayout.LayoutParams(0,dp(42),1f))
-  top.addView(topRow,LinearLayout.LayoutParams(-1,dp(48)))
+  topRow.addView(buildPremiumRoomHeader(),LinearLayout.LayoutParams(0,dp(52),1f).apply{topMargin=dp(5)})
+  top.addView(topRow,LinearLayout.LayoutParams(-1,dp(58)))
   // Members pill. Child 0 must stay the counter TextView: loadRoomMembers() updates it.
   membersButton=LinearLayout(this).apply{
    orientation=0;gravity=Gravity.CENTER;layoutDirection=View.LAYOUT_DIRECTION_LTR
@@ -873,18 +873,18 @@ class RoomActivity : Activity() {
     orientation=LinearLayout.HORIZONTAL
     layoutDirection=View.LAYOUT_DIRECTION_LTR
     gravity=Gravity.CENTER_VERTICAL
-    setPadding(dp(5),dp(3),dp(4),dp(3))
-    background=GradientDrawable().apply{cornerRadius=dp(22).toFloat();setColor(Color.argb(85,0,0,0))}
+    setPadding(dp(6),dp(3),dp(5),dp(3))
+    background=GradientDrawable().apply{cornerRadius=dp(27).toFloat();setColor(Color.argb(85,0,0,0))}
    }
    val avatarFrame=FrameLayout(this).apply{
-    setPadding(dp(1),dp(1),dp(1),dp(1))
-    background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.TRANSPARENT);setStroke(dp(1),Color.argb(210,255,196,64))}
+    setPadding(dp(2),dp(2),dp(2),dp(2))
+    background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.TRANSPARENT);setStroke(dp(2),Color.argb(235,255,196,64))}
    }
    ownerAvatarView=ImageView(this).apply{
     scaleType=ImageView.ScaleType.CENTER_CROP
     background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.rgb(48,48,52))}
     clipToOutline=true
-    setImageDrawable(VectorIcon("user",Color.WHITE,dp(17)))
+    setImageDrawable(VectorIcon("user",Color.WHITE,dp(24)))
    }
    avatarFrame.addView(ownerAvatarView,FrameLayout.LayoutParams(-1,-1,Gravity.CENTER))
    val details=LinearLayout(this).apply{
@@ -919,7 +919,7 @@ class RoomActivity : Activity() {
    ownerFollowButton=follow
    card.addView(follow,LinearLayout.LayoutParams(-2,dp(22)).apply{marginEnd=dp(5)})
    card.addView(details,LinearLayout.LayoutParams(0,-1,1f))
-   card.addView(avatarFrame,LinearLayout.LayoutParams(dp(34),dp(34)).apply{marginStart=dp(5)})
+   card.addView(avatarFrame,LinearLayout.LayoutParams(dp(46),dp(46)).apply{marginStart=dp(6)})
    return card
   }
   private fun renderOwnerFollowState(button:TextView,following:Boolean){
@@ -1063,6 +1063,22 @@ class RoomActivity : Activity() {
     setFadingEdgeLength(dp(28))
     addView(chatMessages,android.widget.FrameLayout.LayoutParams(-1,-2))
    }
+   // Pinned welcome notice (dismissible). Lives outside chatMessages so chat reloads never remove it.
+   val welcomeCard=LinearLayout(this@RoomActivity).apply{
+    orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL
+    layoutDirection=View.LAYOUT_DIRECTION_RTL
+    setPadding(dp(12),dp(8),dp(8),dp(8))
+    background=GradientDrawable().apply{cornerRadius=dp(14).toFloat();setColor(Color.argb(95,0,0,0));setStroke(dp(1),Color.argb(70,255,196,64))}
+   }
+   welcomeCard.addView(label("📌 أهلاً بك! احترم الجميع واستمتع بالصوت والهدايا 🎁",11.5f,Color.rgb(255,226,150),false).apply{
+    gravity=Gravity.CENTER_VERTICAL or Gravity.RIGHT;includeFontPadding=false
+   },LinearLayout.LayoutParams(0,-2,1f))
+   welcomeCard.addView(label("✕",12f,Color.argb(170,255,255,255),true).apply{
+    setPadding(dp(8),dp(2),dp(4),dp(2))
+    contentDescription="إخفاء رسالة الترحيب"
+    setOnClickListener{(welcomeCard.parent as? android.view.ViewGroup)?.removeView(welcomeCard)}
+   })
+   addView(welcomeCard,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(4)})
    addView(chatScroll,LinearLayout.LayoutParams(-1,0,1f).apply{topMargin=dp(2)})
    val composer=LinearLayout(this@RoomActivity).apply{
     orientation=0
@@ -1656,8 +1672,12 @@ class RoomActivity : Activity() {
     isOwner=currentUserId.isNotBlank()&&currentUserId==r.body.optString("ownerId")
     val backgroundUrl=r.body.optString("backgroundUrl").takeIf{it.isNotBlank() && it!="null"}.orEmpty()
     // The room background is shared by audio and camera modes.
-    // Never replace an uploaded background with the default audio artwork.
-    if(backgroundUrl!=loadedBackgroundUrl) applyRoomBackground(backgroundUrl)
+    // An uploaded background always wins; rooms without one get the default room artwork
+    // (R.drawable.bg_voice_room_gold) instead of the plain dark gradient.
+    val effectiveBackground=if(backgroundUrl.isBlank())"__fixed_audio_backdrop__" else backgroundUrl
+    if(effectiveBackground!=loadedBackgroundUrl){
+     if(backgroundUrl.isBlank())applyAudioRoomBackdrop() else applyRoomBackground(backgroundUrl)
+    }
     isSeated=if(roomMode=="camera") (0 until cameraSeats.length()).any{cameraSeats.optJSONObject(it)?.optString("user_id")==currentUserId&&currentUserId.isNotBlank()} else (0 until seats.length()).any{seats.optJSONObject(it)?.optString("user_id")==currentUserId&&currentUserId.isNotBlank()}
     // Enforce server moderation on the local publisher as soon as the seat snapshot changes.
     // A database mute alone does not stop an already-published LiveKit microphone track.
