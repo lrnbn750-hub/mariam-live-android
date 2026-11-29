@@ -290,6 +290,7 @@ class PublicLiveActivity : ComponentActivity() {
                 }
                 if (created.status !in 200..299) throw Exception(created.body.optString("error", "تعذر إنشاء البث"))
                 streamId = created.body.optJSONObject("stream")?.optString("id").orEmpty()
+                isHost = true
                 buildLiveScreen()
                 connect(created.body.optString("serverUrl"), created.body.optString("participantToken"), true)
             } catch (e: Exception) {
@@ -351,7 +352,6 @@ class PublicLiveActivity : ComponentActivity() {
                 try {
                     micMuted = !micMuted
                     room?.localParticipant?.setMicrophoneEnabled(!micMuted)
-                    (it as? Button)?.text = if (micMuted) "🎙 تشغيل المايك" else "🎙 إيقاف المايك"
                 } catch (_: Exception) {
                     micMuted = !micMuted
                     Toast.makeText(this@PublicLiveActivity, "تعذر تغيير المايك", Toast.LENGTH_SHORT).show()
@@ -366,7 +366,6 @@ class PublicLiveActivity : ComponentActivity() {
                 try {
                     cameraDisabled = !cameraDisabled
                     room?.localParticipant?.setCameraEnabled(!cameraDisabled)
-                    (it as? Button)?.text = if (cameraDisabled) "📷 تشغيل الكاميرا" else "📷 إيقاف الكاميرا"
                 } catch (_: Exception) {
                     cameraDisabled = !cameraDisabled
                     Toast.makeText(this@PublicLiveActivity, "تعذر تغيير الكاميرا", Toast.LENGTH_SHORT).show()
@@ -412,6 +411,7 @@ class PublicLiveActivity : ComponentActivity() {
                 }
                 if (joined.status !in 200..299) throw Exception(joined.body.optString("error", "تعذر دخول البث"))
                 streamId = id
+                isHost = false
                 buildLiveScreen()
                 connect(joined.body.optString("serverUrl"), joined.body.optString("participantToken"), false)
             } catch (e: Exception) {
