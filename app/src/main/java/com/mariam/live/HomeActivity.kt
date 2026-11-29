@@ -598,7 +598,12 @@ class HomeActivity : Activity() {
             .setPositiveButton("بحث"){_,_->searchQuery=input.text.toString().trim();buildCards()}.show()
     }
     private fun showCreateRoomDialog(){
-        startActivity(Intent(this,RoomSetupActivity::class.java))
+        android.app.AlertDialog.Builder(this)
+            .setTitle("إنشاء بث أو غرفة")
+            .setItems(arrayOf("بث مباشر بالكاميرا", "غرفة صوتية")) { _, which ->
+                if (which == 0) startActivity(Intent(this, PublicLiveActivity::class.java))
+                else startActivity(Intent(this, RoomSetupActivity::class.java))
+            }.setNegativeButton("إلغاء", null).show()
     }
     @Deprecated("Deprecated in Android API; retained for broad device compatibility")
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
