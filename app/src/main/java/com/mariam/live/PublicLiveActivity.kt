@@ -1210,7 +1210,7 @@ class PublicLiveActivity : ComponentActivity() {
                         lastTopViewers = heartbeat.body.optJSONArray("top_viewers") ?: JSONArray()
                         refreshTopViewers(lastTopViewers)
                         onLikesChanged(heartbeat.body.optInt("likes_count"))
-                        if (heartbeat.body.has("beans")) beansLabel.text = heartbeat.body.optLong("beans").toString()
+                        if (heartbeat.body.has("trend_points")) beansLabel.text = heartbeat.body.optLong("trend_points").toString()
                         val rank = heartbeat.body.optInt("region_rank", 0)
                         if (rank > 0) { regionRankLabel?.text = ordinal(rank); regionRankChip?.visibility = View.VISIBLE }
                     } else if (heartbeat.status == 404) {
