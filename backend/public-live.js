@@ -14,6 +14,94 @@ module.exports = function registerPublicLiveRoutes(app, db, authenticateToken) {
   const text = (value, max) => String(value == null ? "" : value).trim().slice(0, max);
   const fail = (res, status, error) => res.status(status).json({ error });
 
+  async function endStalePublicStream(streamId, reason) {
+    const client = await db.connect();
+    let roomName = "";
+    try {
+      await client.query("BEGIN");
+      const ended = await client.query(
+        `UPDATE live_streams
+         SET status='ended',ended_at=NOW(),end_reason=$2,viewer_count=0,updated_at=NOW()
+         WHERE id=$1 AND status='live'
+         RETURNING livekit_room_name`,
+        [streamId, reason]
+      );
+      if (!ended.rows.length) {
+        await client.query("COMMIT");
+        return false;
+      }
+      roomName = ended.rows[0].livekit_room_name;
+      await client.query("DELETE FROM live_stream_viewers WHERE stream_id=$1", [streamId]);
+      await client.query(
+        `UPDATE live_pk_matches
+         SET status=CASE WHEN status='active' THEN 'completed' ELSE 'cancelled' END,
+             completed_at=NOW(),
+             winner_user_id=CASE
+               WHEN status='active' AND score_a>score_b THEN host_a_id
+               WHEN status='active' AND score_b>score_a THEN host_b_id
+               ELSE NULL END
+         WHERE (stream_a_id=$1 OR stream_b_id=$1)
+           AND status IN ('pending','countdown','active')`,
+        [streamId]
+      );
+      await client.query("COMMIT");
+    } catch (error) {
+      try { await client.query("ROLLBACK"); } catch (_) {}
+      throw error;
+    } finally {
+      client.release();
+    }
+
+    if (roomService && roomName) {
+      try { await roomService.deleteRoom(roomName); }
+      catch (error) { console.warn("Delete stale public live room:", error.message); }
+    }
+    console.log("Ended stale public live stream:", String(streamId), reason);
+    return true;
+  }
+
+  let publicLiveCleanupRunning = false;
+  const cleanupStalePublicLive = async () => {
+    if (publicLiveCleanupRunning) return;
+    publicLiveCleanupRunning = true;
+    try {
+      const staleHosts = await db.query(
+        `SELECT id FROM live_streams
+         WHERE status='live'
+           AND last_heartbeat_at < NOW()-INTERVAL '30 seconds'
+         ORDER BY last_heartbeat_at ASC
+         LIMIT 100`
+      );
+      for (const stream of staleHosts.rows) {
+        await endStalePublicStream(stream.id, "host_timeout");
+      }
+
+      await db.query(
+        `WITH expired AS (
+           DELETE FROM live_stream_viewers
+           WHERE last_seen_at < NOW()-INTERVAL '60 seconds'
+           RETURNING stream_id
+         ), affected AS (
+           SELECT DISTINCT stream_id FROM expired
+         )
+         UPDATE live_streams s
+         SET viewer_count=(
+               SELECT COUNT(*)::int FROM live_stream_viewers v
+               WHERE v.stream_id=s.id AND v.last_seen_at>NOW()-INTERVAL '45 seconds'
+             ),
+             updated_at=NOW()
+         FROM affected a
+         WHERE s.id=a.stream_id AND s.status='live'`
+      );
+    } catch (error) {
+      console.error("Public live stale-session cleanup:", error.message);
+    } finally {
+      publicLiveCleanupRunning = false;
+    }
+  };
+  const publicLiveCleanupTimer = setInterval(cleanupStalePublicLive, 10000);
+  if (typeof publicLiveCleanupTimer.unref === "function") publicLiveCleanupTimer.unref();
+
   async function getStream(streamId, lock = false, client = db) {
     const result = await client.query(
       `SELECT s.*, COALESCE(p.display_name,u.username) AS host_name, p.avatar_url
@@ -62,6 +150,7 @@ module.exports = function registerPublicLiveRoutes(app, db, authenticateToken) {
          FROM live_streams s JOIN users u ON u.id=s.host_user_id
          LEFT JOIN user_profiles p ON p.user_id=u.id
          WHERE s.status='live'
+           AND s.last_heartbeat_at>NOW()-INTERVAL '40 seconds'
          ORDER BY s.started_at DESC LIMIT 100`
       );
       return res.json({ streams: result.rows });
@@ -172,7 +261,12 @@ module.exports = function registerPublicLiveRoutes(app, db, authenticateToken) {
     try {
       const stream = await getStream(streamId);
       if (!stream) return fail(res, 404, "Live stream not found");
-      if (String(stream.host_user_id) !== String(req.userId)) {
+      if (String(stream.host_user_id) === String(req.userId)) {
+        await db.query(
+          "UPDATE live_streams SET last_heartbeat_at=NOW(),updated_at=NOW() WHERE id=$1 AND status='live'",
+          [streamId]
+        );
+      } else {
         const actions = await moderation(streamId, req.userId);
         if (actions.some(x => x.action === "ban")) return fail(res, 403, "You are blocked from this live stream");
         await db.query(
