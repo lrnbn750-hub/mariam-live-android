@@ -211,7 +211,13 @@ module.exports = function registerPublicLiveRoutes(app, db, authenticateToken) {
       const stream = await getStream(streamId);
       if (!stream) return fail(res, 404, "Live stream not found");
       const isHost = String(stream.host_user_id) === String(req.userId);
-      if (!isHost) {
+      if (isHost) {
+        // If the owner returns to their own live card, renew the host lease immediately.
+        await db.query(
+          "UPDATE live_streams SET last_heartbeat_at=NOW(),updated_at=NOW() WHERE id=$1 AND status='live'",
+          [streamId]
+        );
+      } else {
         const actions = await moderation(streamId, req.userId);
         if (actions.some(x => x.action === "ban")) return fail(res, 403, "You are blocked from this live stream");
         await db.query(
