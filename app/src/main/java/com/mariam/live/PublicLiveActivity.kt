@@ -168,7 +168,7 @@ class PublicLiveActivity : ComponentActivity() {
         else startCameraPreview()
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 7201 && grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) startCameraPreview()
         else if (requestCode == 7201) { Toast.makeText(this, "اسمح باستخدام الكاميرا والمايك حتى تتمكن من البث", Toast.LENGTH_LONG).show(); finish() }
