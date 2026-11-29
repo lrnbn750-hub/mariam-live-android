@@ -98,7 +98,7 @@ class PublicLiveActivity : Activity() {
         body.addView(section("عنوان البث"))
         titleInput = EditText(this).apply {
             hint = "اكتب عنوان البث"; setHintTextColor(Color.LTGRAY); setTextColor(Color.WHITE)
-            textSize = 17f; singleLine = true; setPadding(dp(14), dp(12), dp(14), dp(12))
+            textSize = 17f; isSingleLine = true; setPadding(dp(14), dp(12), dp(14), dp(12))
             background = rounded(Color.rgb(65, 48, 37), 14)
         }
         body.addView(titleInput, LinearLayout.LayoutParams(-1, dp(54)))
