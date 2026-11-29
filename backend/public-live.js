@@ -530,6 +530,7 @@ module.exports = function registerPublicLiveRoutes(app, db, authenticateToken) {
 
   // Public-live gifts reuse the same catalog, wallet rules and earnings settings as voice-room gifts.
   // Deploy this route through the public-live API workflow; gift events are isolated by stream_id.
+  // Keep the gift feed cursor monotonic so clients only render newly committed events.
   // The public stream ID is kept separate from voice_rooms.room_id.
   app.get("/api/public-live/streams/:streamId/gifts", authenticateToken, async (req, res) => {
     const streamId = req.params.streamId;
