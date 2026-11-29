@@ -188,6 +188,48 @@ module.exports = function registerPublicLiveRoutes(app, db, authenticateToken) {
          RETURNING viewer_count,likes_count`,
         [streamId]
       );
+      // Public camera-live trend follows the voice-room scoring rules:
+      // host on-air time: 5 points/minute; comments: 2 points each (max 10/user/minute);
+      // gifts: 10 points per coin, with the same inactivity decay as voice rooms.
+      if (String(stream.host_user_id) === String(req.userId)) {
+        const client = await db.connect();
+        try {
+          await client.query("BEGIN");
+          const dayResult = await client.query("SELECT (NOW() AT TIME ZONE 'Asia/Baghdad')::date AS trend_date");
+          const trendDate = dayResult.rows[0].trend_date;
+          const previous = await client.query(
+            "SELECT last_seen_at FROM public_live_trend_host_sessions WHERE stream_id=$1 AND trend_date=$2 FOR UPDATE",
+            [streamId, trendDate]
+          );
+          const now = new Date();
+          const last = previous.rows[0] ? new Date(previous.rows[0].last_seen_at) : now;
+          const seconds = Math.max(0, Math.min(90, Math.floor((now.getTime() - last.getTime()) / 1000)));
+          await client.query(
+            `INSERT INTO public_live_trend_host_sessions(stream_id,trend_date,last_seen_at)
+             VALUES($1,$2,NOW())
+             ON CONFLICT(stream_id,trend_date) DO UPDATE SET last_seen_at=NOW()`,
+            [streamId, trendDate]
+          );
+          if (seconds > 0) {
+            await client.query(
+              `INSERT INTO public_live_daily_trends(stream_id,trend_date,host_seconds,points)
+               VALUES($1,$2,$3,FLOOR($3::numeric/60)*5)
+               ON CONFLICT(stream_id,trend_date) DO UPDATE SET
+                 host_seconds=public_live_daily_trends.host_seconds+$3,
+                 points=public_live_daily_trends.points+
+                   (FLOOR((public_live_daily_trends.host_seconds+$3)/60)-FLOOR(public_live_daily_trends.host_seconds/60))*5,
+                 updated_at=NOW()`,
+              [streamId, trendDate, seconds]
+            );
+          }
+          await client.query("COMMIT");
+        } catch (error) {
+          await client.query("ROLLBACK").catch(() => {});
+          throw error;
+        } finally {
+          client.release();
+        }
+      }
       const topViewers = await db.query(
         `SELECT v.user_id,COALESCE(p.display_name,u.username) AS display_name,p.avatar_url
          FROM live_stream_viewers v
@@ -198,12 +240,51 @@ module.exports = function registerPublicLiveRoutes(app, db, authenticateToken) {
          LIMIT 3`,
         [streamId]
       );
+      const trend = await db.query(
+        `SELECT
+           COALESCE(t.points,0)
+           + COALESCE(g.gift_points,0)
+           + COALESCE(t.comment_count,0)*2
+           - CASE WHEN g.last_gift_at IS NULL THEN 0
+             ELSE LEAST(COALESCE(g.gift_points,0),
+               FLOOR(GREATEST(0,EXTRACT(EPOCH FROM (NOW()-g.last_gift_at))-5)/3)::bigint)
+             END AS trend_points
+         FROM (SELECT 1) seed
+         LEFT JOIN public_live_daily_trends t ON t.stream_id=$1
+           AND t.trend_date=(NOW() AT TIME ZONE 'Asia/Baghdad')::date
+         LEFT JOIN (
+           SELECT stream_id, SUM(total_coins)*10 AS gift_points, MAX(created_at) AS last_gift_at
+           FROM live_stream_gift_events
+           WHERE stream_id=$1 AND created_at >= (NOW() AT TIME ZONE 'Asia/Baghdad')::date::timestamp AT TIME ZONE 'Asia/Baghdad'
+           GROUP BY stream_id
+         ) g ON g.stream_id=$1`,
+        [streamId]
+      );
+      const trendPoints = Number(trend.rows[0]?.trend_points || 0);
+      const rankResult = await db.query(
+        `SELECT COUNT(*)::int+1 AS region_rank FROM live_streams s
+         LEFT JOIN public_live_daily_trends t ON t.stream_id=s.id
+           AND t.trend_date=(NOW() AT TIME ZONE 'Asia/Baghdad')::date
+         LEFT JOIN (
+           SELECT stream_id,SUM(total_coins)*10 AS gift_points,MAX(created_at) AS last_gift_at
+           FROM live_stream_gift_events
+           WHERE created_at >= (NOW() AT TIME ZONE 'Asia/Baghdad')::date::timestamp AT TIME ZONE 'Asia/Baghdad'
+           GROUP BY stream_id
+         ) g ON g.stream_id=s.id
+         WHERE s.status='live' AND s.id<>$1
+           AND (COALESCE(t.points,0)+COALESCE(t.comment_count,0)*2+COALESCE(g.gift_points,0)
+             - CASE WHEN g.last_gift_at IS NULL THEN 0 ELSE LEAST(COALESCE(g.gift_points,0),
+               FLOOR(GREATEST(0,EXTRACT(EPOCH FROM (NOW()-g.last_gift_at))-5)/3)::bigint) END) > $2`,
+        [streamId, trendPoints]
+      );
       return res.json({
         ok: true,
         ...count.rows[0],
         host_name: stream.host_name,
         host_avatar_url: stream.avatar_url,
-        top_viewers: topViewers.rows
+        top_viewers: topViewers.rows,
+        trend_points: trendPoints,
+        region_rank: rankResult.rows[0]?.region_rank || 1
       });
     } catch (error) {
       console.error("Public live heartbeat:", error.message);
@@ -298,6 +379,26 @@ module.exports = function registerPublicLiveRoutes(app, db, authenticateToken) {
         "INSERT INTO live_stream_messages(stream_id,user_id,message) VALUES($1,$2,$3) RETURNING id,user_id,message,created_at",
         [streamId, req.userId, message]
       );
+      const minuteBucket = Math.floor(Date.now() / 60000);
+      const credited = await db.query(
+        `INSERT INTO public_live_trend_message_minutes(stream_id,user_id,minute_bucket,message_count)
+         VALUES($1,$2,$3,1)
+         ON CONFLICT(stream_id,user_id,minute_bucket) DO UPDATE
+           SET message_count=public_live_trend_message_minutes.message_count+1
+           WHERE public_live_trend_message_minutes.message_count<10
+         RETURNING stream_id`,
+        [streamId, req.userId, minuteBucket]
+      );
+      if (credited.rows.length) {
+        await db.query(
+          `INSERT INTO public_live_daily_trends(stream_id,trend_date,comment_count,points)
+           VALUES($1,(NOW() AT TIME ZONE 'Asia/Baghdad')::date,1,2)
+           ON CONFLICT(stream_id,trend_date) DO UPDATE SET
+             comment_count=public_live_daily_trends.comment_count+1,
+             points=public_live_daily_trends.points+2,updated_at=NOW()`,
+          [streamId]
+        );
+      }
       return res.status(201).json({ message: result.rows[0] });
     } catch (error) {
       console.error("Send public live comment:", error.message);
