@@ -28,7 +28,7 @@ jobs:
           set -euo pipefail
           test -n "$SSH_PRIVATE_KEY"
           install -m 700 -d ~/.ssh
-          printf '%s\\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
           ssh-keyscan -H 185.174.252.118 >> ~/.ssh/known_hosts 2>/dev/null
 
@@ -76,7 +76,7 @@ jobs:
           if (!source.includes(registration)) {
             const listenAt = source.lastIndexOf("app.listen(");
             if (listenAt < 0) throw new Error("Could not find app.listen() in src/server.js; refusing to modify startup code");
-            source = source.slice(0, listenAt) + registration + "\\n\\n" + source.slice(listenAt);
+            source = source.slice(0, listenAt) + registration + "\n\n" + source.slice(listenAt);
             fs.writeFileSync(file, source);
           }
           NODE
