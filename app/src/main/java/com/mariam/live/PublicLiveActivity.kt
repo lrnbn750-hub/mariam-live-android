@@ -383,10 +383,17 @@ class PublicLiveActivity : ComponentActivity() {
             streamTitle = intent.getStringExtra("live_title").orEmpty().ifBlank { "بث مباشر" }.take(120)
             streamCategory = intent.getStringExtra("live_category").orEmpty().ifBlank { "chat" }
             announcement = intent.getBooleanExtra("live_announcement", false)
+            val publicStreamId = intent.getStringExtra("public_stream_id").orEmpty()
             hostName = intent.getStringExtra("host_name").orEmpty()
                 .ifBlank { prefs.getString("display_name", "").orEmpty() }.ifBlank { "أنا" }
-            buildCameraPreviewScreen()
-            requestHostPermissions()
+            if (publicStreamId.isNotBlank()) {
+                // Open an existing public stream as a viewer; do not start a camera broadcast.
+                streamTitle = intent.getStringExtra("live_title").orEmpty()
+                joinStream(publicStreamId, hostName)
+            } else {
+                buildCameraPreviewScreen()
+                requestHostPermissions()
+            }
         }
     }
 
