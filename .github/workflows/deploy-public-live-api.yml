@@ -1,0 +1,103 @@
+name: Deploy BAK LIVE public live API
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/bak-live-public-stream-pk-foundation
+    paths:
+      - backend/public-live.js
+      - backend/public-live-migration.sql
+      - .github/workflows/deploy-public-live-api.yml
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-public-live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Configure SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.MARIAM_SERVER_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$SSH_PRIVATE_KEY"
+          install -m 700 -d ~/.ssh
+          printf '%s\\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H 185.174.252.118 >> ~/.ssh/known_hosts 2>/dev/null
+
+      - name: Upload public live route and migration
+        run: |
+          set -euo pipefail
+          scp -i ~/.ssh/id_ed25519 -o BatchMode=yes backend/public-live.js mariam-admin@185.174.252.118:/tmp/bak-live-public-live.js
+          scp -i ~/.ssh/id_ed25519 -o BatchMode=yes backend/public-live-migration.sql mariam-admin@185.174.252.118:/tmp/bak-live-public-live.sql
+
+      - name: Install route, register it, migrate database and restart API
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes mariam-admin@185.174.252.118 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          cd /opt/mariam-live/backend
+          ENV_FILE=""
+          for candidate in .env /opt/mariam-live/.env .env.production /opt/mariam-live/.env.production; do
+            if [ -f "$candidate" ] && grep -qE '^[[:space:]]*DB_NAME=' "$candidate" && grep -qE '^[[:space:]]*DB_USER=' "$candidate"; then
+              ENV_FILE="$candidate"
+              break
+            fi
+          done
+          test -n "$ENV_FILE" || { echo "Backend database environment file not found"; exit 21; }
+          DB_NAME="$(node -e 'const p=require("dotenv").parse(require("fs").readFileSync(process.argv[1])); process.stdout.write(p.DB_NAME || "")' "$ENV_FILE")"
+          test -n "$DB_NAME" || { echo "DB_NAME is missing"; exit 22; }
+
+          DB_USER="$(node -e 'const p=require("dotenv").parse(require("fs").readFileSync(process.argv[1])); process.stdout.write(p.DB_USER || "")' "$ENV_FILE")"
+          test -n "$DB_USER" || { echo "DB_USER is missing"; exit 23; }
+
+          sudo -n -u postgres psql -v ON_ERROR_STOP=1 -d "$DB_NAME" -v app_role="$DB_USER" -f /tmp/bak-live-public-live.sql
+
+          mkdir -p src/routes
+          if [ -f src/routes/public-live.js ]; then
+            cp -a src/routes/public-live.js "src/routes/public-live.js.backup-$(date +%Y%m%d%H%M%S)"
+          fi
+          install -o mariam-admin -g mariam-admin -m 640 /tmp/bak-live-public-live.js src/routes/public-live.js
+
+          test -f src/server.js
+          cp -a src/server.js "src/server.js.backup-public-live-$(date +%Y%m%d%H%M%S)"
+          node - <<'NODE'
+          const fs = require("fs");
+          const file = "src/server.js";
+          let source = fs.readFileSync(file, "utf8");
+          const registration = 'require("./routes/public-live")(app, db, authenticateToken);';
+          if (!source.includes(registration)) {
+            const listenAt = source.lastIndexOf("app.listen(");
+            if (listenAt < 0) throw new Error("Could not find app.listen() in src/server.js; refusing to modify startup code");
+            source = source.slice(0, listenAt) + registration + "\\n\\n" + source.slice(listenAt);
+            fs.writeFileSync(file, source);
+          }
+          NODE
+          chown mariam-admin:mariam-admin src/server.js src/routes/public-live.js
+          chmod 640 src/server.js src/routes/public-live.js
+          node --check src/routes/public-live.js
+          node --check src/server.js
+
+          rm -f /tmp/bak-live-public-live.js /tmp/bak-live-public-live.sql
+          sudo -n /usr/local/sbin/restart-mariam-live
+
+          healthy=0
+          for attempt in $(seq 1 15); do
+            if curl -fsS --max-time 3 http://127.0.0.1:3000/api/health >/dev/null; then healthy=1; break; fi
+            sleep 2
+          done
+          test "$healthy" -eq 1
+
+          code="$(curl -sS -o /tmp/bak-live-public-live-auth.json -w '%{http_code}' --max-time 8 https://nokiraq.duckdns.org/api/public-live/streams)"
+          cat /tmp/bak-live-public-live-auth.json
+          echo
+          test "$code" = "401" || { echo "Public live route auth check expected 401, received $code"; exit 24; }
+          echo "BAK LIVE public live API deployed; database migration and route auth check passed."
+          REMOTE
