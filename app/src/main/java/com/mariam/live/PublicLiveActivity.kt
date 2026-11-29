@@ -1,30 +1,47 @@
 package com.mariam.live
 
 import android.Manifest
-import androidx.activity.ComponentActivity
-import androidx.activity.result.contract.ActivityResultContracts
+import android.app.AlertDialog
+import android.app.Dialog
+import android.content.Context
 import android.content.pm.PackageManager
-import android.graphics.Color
-import android.graphics.Typeface
+import android.graphics.*
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.view.Gravity
 import android.view.View
+import android.view.Window
+import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.*
-import androidx.core.content.ContextCompat
+import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import io.livekit.android.LiveKit
-import io.livekit.android.room.Room
 import io.livekit.android.events.RoomEvent
 import io.livekit.android.events.collect
+import io.livekit.android.renderer.TextureViewRenderer
+import io.livekit.android.room.Room
 import io.livekit.android.room.track.Track
 import io.livekit.android.room.track.VideoTrack
-import io.livekit.android.renderer.TextureViewRenderer
-import livekit.org.webrtc.RendererCommon
 import kotlinx.coroutines.*
+import livekit.org.webrtc.RendererCommon
+import org.json.JSONArray
 import org.json.JSONObject
 
 class PublicLiveActivity : ComponentActivity() {
@@ -46,6 +63,7 @@ class PublicLiveActivity : ComponentActivity() {
     private var streamTitle = ""
     private var streamCategory = "chat"
     private var announcement = false
+    private var hostName = ""
     private var cameraProvider: ProcessCameraProvider? = null
     private var cameraPreview: PreviewView? = null
     private var useFrontCamera = true
@@ -53,10 +71,32 @@ class PublicLiveActivity : ComponentActivity() {
     private var cameraDisabled = false
     private var leaving = false
     private var livePollingJob: Job? = null
+
+    // ---- live screen views ----
     private lateinit var viewerCountLabel: TextView
     private lateinit var likesCountLabel: TextView
+    private lateinit var beansLabel: TextView
     private lateinit var commentsList: LinearLayout
+    private lateinit var commentsScroll: ScrollView
     private lateinit var commentInput: EditText
+    private lateinit var topViewers: LinearLayout
+    private var composerRow: View? = null
+    private var overlay: FrameLayout? = null
+    private var likeAnchor: View? = null
+    private var regionRankChip: View? = null
+    private var regionRankLabel: TextView? = null
+    private var likesProgressLabel: TextView? = null
+    private var likesTrack: FrameLayout? = null
+    private var likesFill: View? = null
+    private var supportersRow: LinearLayout? = null
+
+    // ---- live state ----
+    private val seenIds = HashSet<String>()
+    private var firstPollDone = false
+    private var lastLikes = -1
+    private var lastMessagesKey = ""
+    private val entryQueue = ArrayDeque<Pair<String, Int>>()
+    private var bannerShowing = false
 
     private val hostPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -66,11 +106,7 @@ class PublicLiveActivity : ComponentActivity() {
         if (cameraGranted && audioGranted) {
             startCameraPreview()
         } else {
-            Toast.makeText(
-                this,
-                "اسمح باستخدام الكاميرا والمايك حتى تتمكن من البث",
-                Toast.LENGTH_LONG
-            ).show()
+            Toast.makeText(this, "اسمح باستخدام الكاميرا والمايك حتى تتمكن من البث", Toast.LENGTH_LONG).show()
             finish()
         }
     }
@@ -79,10 +115,30 @@ class PublicLiveActivity : ComponentActivity() {
         "دردشة" to "chat", "المواعدة" to "dating", "الألعاب" to "games",
         "الاهتمامات" to "interests", "عاطفية" to "emotional"
     )
+
+    // ================= Design tokens =================
+    private val GLASS = 0x66000000.toInt()
+    private val GOLD = 0xFFFFC83D.toInt()
+    private val CYAN = 0xFF00E5CC.toInt()
+    private val CYAN_SOFT = 0xFF7FE3E8.toInt()
+    private val PINK = 0xFFFF4F81.toInt()
+    private val ENTRY_SUFFIX = "is coming!"
+    private val SYSTEM_NOTICE =
+        "مرحباً بك في البث. يرجى الالتزام بقواعد المجتمع، وعند مواجهة أي انتهاكات يرجى الإبلاغ عن المحتوى على الفور."
+    private val avatarPalette = intArrayOf(
+        0xFF5C6BC0.toInt(), 0xFF26A69A.toInt(), 0xFFEF6C00.toInt(),
+        0xFFAB47BC.toInt(), 0xFF42A5F5.toInt(), 0xFFEC407A.toInt()
+    )
+
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun rounded(color: Int, radius: Int = 16) = GradientDrawable().apply {
         setColor(color); cornerRadius = dp(radius).toFloat()
     }
+    private fun pillBg(color: Int, radius: Int = 24, stroke: Int = 0, strokeDp: Int = 0) = GradientDrawable().apply {
+        setColor(color); cornerRadius = dp(radius).toFloat()
+        if (strokeDp > 0) setStroke(dp(strokeDp), stroke)
+    }
+    private fun ovalBg(color: Int) = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) }
     private fun label(value: String, size: Float = 15f, color: Int = Color.WHITE) = TextView(this).apply {
         text = value; textSize = size; setTextColor(color)
     }
@@ -93,11 +149,181 @@ class PublicLiveActivity : ComponentActivity() {
     private fun section(value: String) = label(value, 14f, Color.rgb(224, 211, 192)).apply {
         setPadding(0, dp(15), 0, dp(7)); typeface = Typeface.DEFAULT_BOLD
     }
+    private fun notify(msg: String) {
+        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+        if (::status.isInitialized) { status.text = msg; status.visibility = View.VISIBLE }
+    }
+    private fun comingSoon() = Toast.makeText(this, "قريباً", Toast.LENGTH_SHORT).show()
 
+    private fun avatar(name: String, sizeDp: Int, ring: Int = 0, ringDp: Int = 0) = TextView(this).apply {
+        text = name.trim().take(1).uppercase()
+        gravity = Gravity.CENTER; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
+        textSize = sizeDp * 0.36f
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(avatarPalette[(name.hashCode() and 0x7fffffff) % avatarPalette.size])
+            if (ringDp > 0) setStroke(dp(ringDp), ring)
+        }
+    }
+
+    private fun iconButton(kind: Ic, box: Int, icon: Int, bg: Int = 0, tint: Int = Color.WHITE, onClick: () -> Unit): FrameLayout =
+        FrameLayout(this).apply {
+            if (bg != 0) background = ovalBg(bg)
+            addView(IconView(kind, tint), FrameLayout.LayoutParams(dp(icon), dp(icon), Gravity.CENTER))
+            setOnClickListener { onClick() }
+        }
+
+    // ================= Vector icons (drawn in code, no assets needed) =================
+    private enum class Ic { CLOSE, MENU, CHAT, GIFT, CHEST, LINK, WAND, HEART, LIPS, PLUS, COIN, EMOJI, FLAME, BACK, HOME, CROWN, CHEVRON_UP, BARS, DIAMOND, FLIP }
+
+    private inner class IconView(private val kind: Ic, private val tint: Int = Color.WHITE) : View(this@PublicLiveActivity) {
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        override fun onDraw(c: Canvas) {
+            val s = minOf(width, height).toFloat()
+            c.save(); c.translate((width - s) / 2f, (height - s) / 2f)
+            fun x(v: Float) = v * s
+            fun stroke(color: Int, w: Float) {
+                p.reset(); p.isAntiAlias = true; p.style = Paint.Style.STROKE; p.strokeWidth = w * s
+                p.strokeCap = Paint.Cap.ROUND; p.strokeJoin = Paint.Join.ROUND; p.color = color
+            }
+            fun fill(color: Int) { p.reset(); p.isAntiAlias = true; p.style = Paint.Style.FILL; p.color = color }
+            fun star(cx: Float, cy: Float, r: Float) {
+                val path = Path().apply {
+                    moveTo(x(cx), x(cy - r)); quadTo(x(cx), x(cy), x(cx + r), x(cy))
+                    quadTo(x(cx), x(cy), x(cx), x(cy + r)); quadTo(x(cx), x(cy), x(cx - r), x(cy))
+                    quadTo(x(cx), x(cy), x(cx), x(cy - r)); close()
+                }
+                c.drawPath(path, p)
+            }
+            when (kind) {
+                Ic.CLOSE -> {
+                    stroke(tint, .09f)
+                    c.drawLine(x(.24f), x(.24f), x(.76f), x(.76f), p); c.drawLine(x(.76f), x(.24f), x(.24f), x(.76f), p)
+                }
+                Ic.MENU -> {
+                    stroke(tint, .08f)
+                    for (y in listOf(.32f, .5f, .68f)) c.drawLine(x(.2f), x(y), x(.8f), x(y), p)
+                }
+                Ic.CHAT -> {
+                    stroke(tint, .07f)
+                    c.drawCircle(x(.5f), x(.46f), x(.34f), p)
+                    c.drawPath(Path().apply { moveTo(x(.3f), x(.72f)); lineTo(x(.2f), x(.9f)); lineTo(x(.44f), x(.79f)) }, p)
+                    fill(tint)
+                    for (dx in listOf(.36f, .5f, .64f)) c.drawCircle(x(dx), x(.46f), x(.035f), p)
+                }
+                Ic.GIFT -> {
+                    fill(0xFFFF5C9A.toInt()); c.drawRoundRect(RectF(x(.2f), x(.46f), x(.8f), x(.88f)), x(.05f), x(.05f), p)
+                    fill(0xFFFF8FBA.toInt()); c.drawRoundRect(RectF(x(.14f), x(.32f), x(.86f), x(.5f)), x(.05f), x(.05f), p)
+                    fill(0xFFFFD36B.toInt()); c.drawRect(x(.45f), x(.32f), x(.55f), x(.88f), p)
+                    stroke(0xFFFFD36B.toInt(), .06f)
+                    c.drawCircle(x(.37f), x(.23f), x(.09f), p); c.drawCircle(x(.63f), x(.23f), x(.09f), p)
+                    fill(0xFFB388FF.toInt()); star(.84f, .2f, .1f); star(.14f, .12f, .07f)
+                }
+                Ic.CHEST -> {
+                    fill(0xFFFF9800.toInt()); c.drawRoundRect(RectF(x(.12f), x(.34f), x(.88f), x(.84f)), x(.08f), x(.08f), p)
+                    fill(0xFFFFC107.toInt()); c.drawRoundRect(RectF(x(.12f), x(.22f), x(.88f), x(.46f)), x(.1f), x(.1f), p)
+                    fill(0xFFFFF3C4.toInt()); c.drawRoundRect(RectF(x(.44f), x(.4f), x(.56f), x(.6f)), x(.03f), x(.03f), p)
+                    stroke(0xFFE65100.toInt(), .035f); c.drawLine(x(.12f), x(.5f), x(.88f), x(.5f), p)
+                }
+                Ic.LINK -> {
+                    stroke(if (tint == Color.WHITE) 0xFF1DE9D0.toInt() else tint, .09f)
+                    c.drawCircle(x(.36f), x(.5f), x(.2f), p); c.drawCircle(x(.64f), x(.5f), x(.2f), p)
+                }
+                Ic.WAND -> {
+                    stroke(tint, .07f); c.drawLine(x(.18f), x(.84f), x(.62f), x(.4f), p)
+                    fill(tint); star(.72f, .28f, .16f); star(.3f, .28f, .08f); star(.82f, .64f, .08f)
+                }
+                Ic.HEART -> {
+                    fill(tint)
+                    c.drawPath(Path().apply {
+                        moveTo(x(.5f), x(.86f)); cubicTo(x(.04f), x(.55f), x(.14f), x(.1f), x(.5f), x(.32f))
+                        cubicTo(x(.86f), x(.1f), x(.96f), x(.55f), x(.5f), x(.86f)); close()
+                    }, p)
+                }
+                Ic.LIPS -> {
+                    fill(0xFFE5173F.toInt())
+                    c.drawPath(Path().apply {
+                        moveTo(x(.1f), x(.5f)); cubicTo(x(.3f), x(.26f), x(.42f), x(.32f), x(.5f), x(.4f))
+                        cubicTo(x(.58f), x(.32f), x(.7f), x(.26f), x(.9f), x(.5f)); cubicTo(x(.7f), x(.57f), x(.3f), x(.57f), x(.1f), x(.5f)); close()
+                    }, p)
+                    fill(0xFFFF4B6E.toInt())
+                    c.drawPath(Path().apply {
+                        moveTo(x(.1f), x(.5f)); cubicTo(x(.3f), x(.57f), x(.7f), x(.57f), x(.9f), x(.5f))
+                        cubicTo(x(.8f), x(.8f), x(.2f), x(.8f), x(.1f), x(.5f)); close()
+                    }, p)
+                }
+                Ic.PLUS -> {
+                    stroke(tint, .12f); c.drawLine(x(.5f), x(.2f), x(.5f), x(.8f), p); c.drawLine(x(.2f), x(.5f), x(.8f), x(.5f), p)
+                }
+                Ic.COIN -> {
+                    fill(0xFFFFB300.toInt()); c.drawCircle(x(.5f), x(.5f), x(.44f), p)
+                    stroke(0xFFFFE082.toInt(), .07f); c.drawCircle(x(.5f), x(.5f), x(.28f), p)
+                }
+                Ic.EMOJI -> {
+                    stroke(tint, .06f); c.drawCircle(x(.5f), x(.5f), x(.38f), p)
+                    c.drawArc(RectF(x(.3f), x(.4f), x(.7f), x(.7f)), 20f, 140f, false, p)
+                    fill(tint); c.drawCircle(x(.38f), x(.42f), x(.04f), p); c.drawCircle(x(.62f), x(.42f), x(.04f), p)
+                }
+                Ic.FLAME -> {
+                    fill(0xFFFFC107.toInt())
+                    c.drawPath(Path().apply {
+                        moveTo(x(.5f), x(.08f)); cubicTo(x(.56f), x(.35f), x(.86f), x(.45f), x(.78f), x(.7f))
+                        cubicTo(x(.72f), x(.92f), x(.28f), x(.92f), x(.22f), x(.7f)); cubicTo(x(.18f), x(.5f), x(.4f), x(.45f), x(.5f), x(.08f)); close()
+                    }, p)
+                }
+                Ic.BACK -> {
+                    stroke(tint, .09f)
+                    c.drawPath(Path().apply { moveTo(x(.62f), x(.22f)); lineTo(x(.36f), x(.5f)); lineTo(x(.62f), x(.78f)) }, p)
+                }
+                Ic.HOME -> {
+                    stroke(tint, .07f)
+                    c.drawPath(Path().apply { moveTo(x(.12f), x(.48f)); lineTo(x(.5f), x(.16f)); lineTo(x(.88f), x(.48f)) }, p)
+                    c.drawPath(Path().apply { moveTo(x(.24f), x(.4f)); lineTo(x(.24f), x(.84f)); lineTo(x(.76f), x(.84f)); lineTo(x(.76f), x(.4f)) }, p)
+                    fill(tint)
+                    c.drawPath(Path().apply { moveTo(x(.44f), x(.52f)); lineTo(x(.44f), x(.74f)); lineTo(x(.62f), x(.63f)); close() }, p)
+                }
+                Ic.CROWN -> {
+                    fill(GOLD)
+                    c.drawPath(Path().apply {
+                        moveTo(x(.12f), x(.78f)); lineTo(x(.1f), x(.3f)); lineTo(x(.32f), x(.5f)); lineTo(x(.5f), x(.18f))
+                        lineTo(x(.68f), x(.5f)); lineTo(x(.9f), x(.3f)); lineTo(x(.88f), x(.78f)); close()
+                    }, p)
+                }
+                Ic.CHEVRON_UP -> {
+                    stroke(tint, .1f)
+                    c.drawPath(Path().apply { moveTo(x(.26f), x(.62f)); lineTo(x(.5f), x(.38f)); lineTo(x(.74f), x(.62f)) }, p)
+                }
+                Ic.BARS -> {
+                    fill(GOLD)
+                    c.drawRect(x(.18f), x(.5f), x(.34f), x(.82f), p); c.drawRect(x(.42f), x(.26f), x(.58f), x(.82f), p); c.drawRect(x(.66f), x(.4f), x(.82f), x(.82f), p)
+                }
+                Ic.DIAMOND -> {
+                    fill(if (tint == Color.WHITE) 0xFF4DD0E1.toInt() else tint)
+                    c.drawPath(Path().apply {
+                        moveTo(x(.5f), x(.9f)); lineTo(x(.08f), x(.4f)); lineTo(x(.26f), x(.12f)); lineTo(x(.74f), x(.12f)); lineTo(x(.92f), x(.4f)); close()
+                    }, p)
+                }
+                Ic.FLIP -> {
+                    stroke(tint, .07f); c.drawArc(RectF(x(.2f), x(.2f), x(.8f), x(.8f)), 200f, 240f, false, p)
+                    fill(tint)
+                    c.drawPath(Path().apply { moveTo(x(.84f), x(.14f)); lineTo(x(.88f), x(.44f)); lineTo(x(.58f), x(.34f)); close() }, p)
+                }
+            }
+            c.restore()
+        }
+    }
+
+    // ================= Lifecycle =================
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        authToken = getSharedPreferences("MariamLive", MODE_PRIVATE).getString("token", "").orEmpty()
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val prefs = getSharedPreferences("MariamLive", MODE_PRIVATE)
+        authToken = prefs.getString("token", "").orEmpty()
         root = LinearLayout(this).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(14), dp(18), dp(14))
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
@@ -116,7 +342,8 @@ class PublicLiveActivity : ComponentActivity() {
             streamTitle = intent.getStringExtra("live_title").orEmpty().ifBlank { "بث مباشر" }.take(120)
             streamCategory = intent.getStringExtra("live_category").orEmpty().ifBlank { "chat" }
             announcement = intent.getBooleanExtra("live_announcement", false)
-            window.setFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN, android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN)
+            hostName = intent.getStringExtra("host_name").orEmpty()
+                .ifBlank { prefs.getString("display_name", "").orEmpty() }.ifBlank { "أنا" }
             buildCameraPreviewScreen()
             requestHostPermissions()
         }
@@ -193,6 +420,7 @@ class PublicLiveActivity : ComponentActivity() {
         else startCameraPreview()
     }
 
+    // ================= Pre-live camera screen =================
     private fun buildCameraPreviewScreen() {
         root.removeAllViews()
         root.setPadding(0, 0, 0, 0)
@@ -203,38 +431,43 @@ class PublicLiveActivity : ComponentActivity() {
             scaleType = PreviewView.ScaleType.FILL_CENTER
         }
         frame.addView(cameraPreview, FrameLayout.LayoutParams(-1, -1))
-        val shade = View(this).apply {
+        frame.addView(View(this).apply {
             background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(0x99000000.toInt(), Color.TRANSPARENT, 0xCC000000.toInt()))
-        }
-        frame.addView(shade, FrameLayout.LayoutParams(-1, -1))
-        val top = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-        }
-        top.addView(actionButton("✕") { finish() }, LinearLayout.LayoutParams(dp(48), dp(48)))
-        top.addView(label(streamTitle, 18f).apply { gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD },
-            LinearLayout.LayoutParams(0, dp(48), 1f))
-        frame.addView(top, FrameLayout.LayoutParams(-1, dp(72), Gravity.TOP))
+        }, FrameLayout.LayoutParams(-1, -1))
+
+        val topBar = FrameLayout(this)
+        topBar.addView(iconButton(Ic.CLOSE, 44, 24, GLASS) { finish() },
+            FrameLayout.LayoutParams(dp(44), dp(44), Gravity.LEFT or Gravity.CENTER_VERTICAL).apply { leftMargin = dp(12) })
+        topBar.addView(iconButton(Ic.FLIP, 44, 24, GLASS) {
+            useFrontCamera = !useFrontCamera; startCameraPreview()
+        }, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.RIGHT or Gravity.CENTER_VERTICAL).apply { rightMargin = dp(12) })
+        frame.addView(topBar, FrameLayout.LayoutParams(-1, dp(64), Gravity.TOP))
+
         val bottom = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(18), dp(12), dp(18), dp(24))
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(22), dp(10), dp(22), dp(22))
         }
-        bottom.addView(actionButton("تبديل الكاميرا") {
-            useFrontCamera = !useFrontCamera
-            startCameraPreview()
-        }, LinearLayout.LayoutParams(-1, dp(48)))
-        val start = actionButton("بدء البث المباشر") { startHost() }.apply {
-            textSize = 19f
-            setTextColor(Color.WHITE)
+        bottom.addView(label(streamTitle, 16f).apply {
+            typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(18), 0, dp(18), 0); background = pillBg(GLASS, 20)
+        }, LinearLayout.LayoutParams(-2, dp(40)).apply { bottomMargin = dp(14) })
+        bottom.addView(actionButton("بدء البث المباشر") { startHost() }.apply {
+            textSize = 18f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
             background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Color.rgb(0,205,183), Color.rgb(64,183,239))).apply { cornerRadius = dp(34).toFloat() }
+                intArrayOf(0xFF00E5A8.toInt(), 0xFF00C2FF.toInt())).apply { cornerRadius = dp(30).toFloat() }
+        }, LinearLayout.LayoutParams(-1, dp(56)))
+        frame.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+
+        ViewCompat.setOnApplyWindowInsetsListener(frame) { _, insets ->
+            val sys = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            topBar.setPadding(0, sys.top, 0, 0)
+            bottom.setPadding(dp(22), dp(10), dp(22), dp(22) + sys.bottom)
+            insets
         }
-        bottom.addView(start, LinearLayout.LayoutParams(-1, dp(60)))
-        frame.addView(bottom, FrameLayout.LayoutParams(-1, dp(145), Gravity.BOTTOM))
         root.addView(frame, LinearLayout.LayoutParams(-1, -1))
+        ViewCompat.requestApplyInsets(frame)
     }
 
     private fun startCameraPreview() {
@@ -269,7 +502,7 @@ class PublicLiveActivity : ComponentActivity() {
                     val name = item.optString("host_name", "مستخدم")
                     val title = item.optString("title")
                     val count = item.optInt("viewer_count")
-                    list.addView(actionButton("🔴 $name • $title • $count مشاهد | مشاهدة") { joinStream(id) })
+                    list.addView(actionButton("🔴 $name • $title • $count مشاهد | مشاهدة") { streamTitle = title.ifBlank { streamTitle }; joinStream(id, name) })
                 }
             } catch (e: Exception) {
                 if (::list.isInitialized) list.addView(label(e.message ?: "تعذر تحميل البثوث", 13f, Color.LTGRAY))
@@ -280,7 +513,6 @@ class PublicLiveActivity : ComponentActivity() {
     private fun startHost() {
         cameraProvider?.unbindAll()
         streamTitle = streamTitle.ifBlank { "بث مباشر" }.take(120)
-        status.text = "جارٍ إنشاء البث..."
         scope.launch {
             try {
                 val payload = JSONObject().put("title", streamTitle)
@@ -302,293 +534,467 @@ class PublicLiveActivity : ComponentActivity() {
                     }
                     streamId = ""
                 }
-                status.text = e.message ?: "فشل بدء البث"
+                notify(e.message ?: "فشل بدء البث")
             }
         }
     }
 
+    // =====================================================================
+    //                        LIVE SCREEN (host + viewer)
+    // =====================================================================
     private fun buildLiveScreen() {
         root.removeAllViews()
-        root.setPadding(dp(10), dp(8), dp(10), dp(10))
+        root.setPadding(0, 0, 0, 0)
         root.setBackgroundColor(Color.BLACK)
+        entryQueue.clear(); bannerShowing = false; firstPollDone = false
+        seenIds.clear(); lastLikes = -1; lastMessagesKey = ""
+        regionRankChip = null; regionRankLabel = null
+        likesProgressLabel = null; likesTrack = null; likesFill = null; supportersRow = null
 
-        val header = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(2), 0, dp(2), dp(4))
-        }
-        header.addView(actionButton("✕") { leaveAndFinish() }, LinearLayout.LayoutParams(dp(48), dp(46)))
-        status = label(if (isHost) "🔴 أنت على الهواء الآن" else "تشاهد البث المباشر", 16f)
-            .apply { gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD }
-        header.addView(status, LinearLayout.LayoutParams(0, dp(46), 1f))
-        root.addView(header, LinearLayout.LayoutParams(-1, dp(48)))
-
-        val meta = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), dp(4), dp(10), dp(4))
-            background = rounded(Color.rgb(34, 34, 34), 14)
-        }
-        viewerCountLabel = label("👁 0", 13f, Color.WHITE)
-        likesCountLabel = label("♥ 0", 13f, Color.rgb(255, 145, 165))
-        meta.addView(viewerCountLabel, LinearLayout.LayoutParams(0, dp(30), 1f))
-        meta.addView(likesCountLabel, LinearLayout.LayoutParams(-2, dp(30)))
-        root.addView(meta, LinearLayout.LayoutParams(-1, dp(38)))
+        val stage = FrameLayout(this)
+        root.addView(stage, LinearLayout.LayoutParams(-1, -1))
 
         video = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
-        root.addView(video, LinearLayout.LayoutParams(-1, 0, 1f))
+        stage.addView(video, FrameLayout.LayoutParams(-1, -1))
+        stage.addView(View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0x88000000.toInt(), 0x00000000, 0x00000000, 0xCC000000.toInt()))
+        }, FrameLayout.LayoutParams(-1, -1))
 
-        root.addView(label(streamTitle, 15f).apply {
-            gravity = Gravity.CENTER
-            setPadding(dp(4), dp(6), dp(4), dp(6))
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-        }, LinearLayout.LayoutParams(-1, dp(34)))
-
-        val controls = LinearLayout(this).apply {
-            gravity = Gravity.CENTER
-            orientation = LinearLayout.HORIZONTAL
+        status = label("جارٍ الاتصال بالبث...", 14f).apply {
+            gravity = Gravity.CENTER; setPadding(dp(16), dp(8), dp(16), dp(8)); background = pillBg(GLASS, 18)
         }
-        val micButton = actionButton("🎙 إيقاف المايك") {
-            scope.launch {
-                try {
-                    micMuted = !micMuted
-                    room?.localParticipant?.setMicrophoneEnabled(!micMuted)
-                } catch (_: Exception) {
-                    micMuted = !micMuted
-                    Toast.makeText(this@PublicLiveActivity, "تعذر تغيير المايك", Toast.LENGTH_SHORT).show()
-                }
+        stage.addView(status, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+
+        likesCountLabel = label("0", 15f).apply { typeface = Typeface.DEFAULT_BOLD }
+        beansLabel = label("0", 12f, GOLD).apply { typeface = Typeface.DEFAULT_BOLD }
+
+        // ---------- TOP ----------
+        val topLayer = FrameLayout(this)
+        stage.addView(topLayer, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+
+        val left = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        left.addView(iconButton(Ic.CLOSE, 40, 24) { onClosePressed() }, LinearLayout.LayoutParams(dp(40), dp(40)))
+        viewerCountLabel = label("0", 13f).apply {
+            typeface = Typeface.DEFAULT_BOLD; minWidth = dp(42); setPadding(dp(10), dp(2), dp(10), dp(2))
+            if (isHost) {
+                gravity = Gravity.END or Gravity.BOTTOM
+                background = pillBg(0x00000000, 3, 0xCCFFFFFF.toInt(), 1)
+            } else {
+                gravity = Gravity.CENTER
+                background = pillBg(0x66808080, 16)
             }
         }
-        micButton.isEnabled = isHost
-        controls.addView(micButton, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(4) })
+        left.addView(viewerCountLabel, LinearLayout.LayoutParams(-2, if (isHost) dp(46) else dp(30)).apply { marginEnd = dp(8) })
+        topViewers = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        left.addView(topViewers)
+        topLayer.addView(left, FrameLayout.LayoutParams(-2, dp(52), Gravity.LEFT or Gravity.TOP).apply { leftMargin = dp(10); topMargin = dp(6) })
 
-        val cameraButton = actionButton("📷 إيقاف الكاميرا") {
-            scope.launch {
-                try {
-                    cameraDisabled = !cameraDisabled
-                    room?.localParticipant?.setCameraEnabled(!cameraDisabled)
-                } catch (_: Exception) {
-                    cameraDisabled = !cameraDisabled
-                    Toast.makeText(this@PublicLiveActivity, "تعذر تغيير الكاميرا", Toast.LENGTH_SHORT).show()
-                }
-            }
+        val right = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        if (isHost) {
+            val r = dp(16).toFloat()
+            val badge = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            badge.addView(FrameLayout(this).apply {
+                background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xFFE91E8C.toInt(), 0xFF9C27B0.toInt()))
+                    .apply { cornerRadii = floatArrayOf(r, r, 0f, 0f, 0f, 0f, r, r) }
+                addView(IconView(Ic.HEART, 0xFFFFC1E3.toInt()), FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
+            }, LinearLayout.LayoutParams(dp(50), dp(32)))
+            badge.addView(FrameLayout(this).apply {
+                background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xFF6D4C1F.toInt(), 0xFF8D6A1F.toInt()))
+                    .apply { cornerRadii = floatArrayOf(0f, 0f, r, r, r, r, 0f, 0f) }
+                addView(IconView(Ic.CROWN), FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
+            }, LinearLayout.LayoutParams(dp(50), dp(32)))
+            right.addView(badge, LinearLayout.LayoutParams(-2, dp(32)).apply { marginEnd = dp(10) })
+        } else {
+            val follow = iconButton(Ic.PLUS, 36, 20, CYAN) { comingSoon() /* TODO: follow API */ }
+            right.addView(follow, LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(8) })
         }
-        cameraButton.isEnabled = isHost
-        controls.addView(cameraButton, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginStart = dp(4) })
-        root.addView(controls, LinearLayout.LayoutParams(-1, dp(48)))
-
-        commentsList = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(6), dp(3), dp(6), dp(3))
-        }
-        root.addView(commentsList, LinearLayout.LayoutParams(-1, dp(88)))
-
-        val composer = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+        val pill = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(3), dp(3), dp(3)); background = pillBg(GLASS, 28)
         }
+        val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        info.addView(label(hostName, 14f).apply {
+            typeface = Typeface.DEFAULT_BOLD; isSingleLine = true; maxWidth = dp(110)
+            ellipsize = TextUtils.TruncateAt.END
+        })
+        val beansRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        beansRow.addView(beansLabel)
+        beansRow.addView(IconView(Ic.COIN), LinearLayout.LayoutParams(dp(14), dp(14)).apply { marginStart = dp(3) })
+        info.addView(beansRow)
+        pill.addView(info, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
+        pill.addView(avatar(hostName, 42, if (isHost) 0 else GOLD, if (isHost) 0 else 2), LinearLayout.LayoutParams(dp(42), dp(42)))
+        right.addView(pill, LinearLayout.LayoutParams(-2, dp(48)))
+        topLayer.addView(right, FrameLayout.LayoutParams(-2, dp(52), Gravity.RIGHT or Gravity.TOP).apply { rightMargin = dp(10); topMargin = dp(6) })
+
+        val row2 = FrameLayout(this)
+        topLayer.addView(row2, FrameLayout.LayoutParams(-1, dp(40), Gravity.TOP).apply { topMargin = dp(62) })
+        if (isHost) {
+            val l2 = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            l2.addView(IconView(Ic.BACK, 0xFFE0E0E0.toInt()), LinearLayout.LayoutParams(dp(16), dp(16)))
+            l2.addView(IconView(Ic.HOME), LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginStart = dp(8) })
+            l2.addView(View(this).apply { background = ovalBg(0xFF00E676.toInt()) }, LinearLayout.LayoutParams(dp(6), dp(6)).apply { marginStart = dp(8) })
+            row2.addView(l2, FrameLayout.LayoutParams(-2, -1, Gravity.LEFT).apply { leftMargin = dp(12) })
+            val r2 = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            r2.addView(likesCountLabel)
+            r2.addView(IconView(Ic.FLAME), LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginStart = dp(4) })
+            row2.addView(r2, FrameLayout.LayoutParams(-2, -1, Gravity.RIGHT).apply { rightMargin = dp(16) })
+        } else {
+            val titleChip = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), 0, dp(12), 0); background = pillBg(GLASS, 16)
+            }
+            titleChip.addView(IconView(Ic.BACK, 0xFFE0E0E0.toInt()), LinearLayout.LayoutParams(dp(14), dp(14)))
+            titleChip.addView(label(streamTitle, 12f).apply {
+                isSingleLine = true; maxWidth = dp(110); ellipsize = TextUtils.TruncateAt.MARQUEE
+                marqueeRepeatLimit = -1; isSelected = true; setPadding(dp(4), 0, 0, 0)
+            })
+            row2.addView(titleChip, FrameLayout.LayoutParams(-2, dp(30), Gravity.LEFT or Gravity.CENTER_VERTICAL).apply { leftMargin = dp(10) })
+
+            val chips = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            val rankChip = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), 0, dp(8), 0); background = pillBg(GLASS, 16); visibility = View.GONE
+            }
+            regionRankLabel = label("1 st", 12f).apply { typeface = Typeface.DEFAULT_BOLD }
+            rankChip.addView(regionRankLabel)
+            rankChip.addView(IconView(Ic.CHEST), LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginStart = dp(4) })
+            regionRankChip = rankChip
+            chips.addView(rankChip, LinearLayout.LayoutParams(-2, dp(30)).apply { marginEnd = dp(8) })
+            val regionChip = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), 0, dp(8), 0); background = pillBg(GLASS, 16)
+            }
+            regionChip.addView(label("Region List", 12f))
+            regionChip.addView(IconView(Ic.BARS), LinearLayout.LayoutParams(dp(14), dp(14)).apply { marginStart = dp(6) })
+            chips.addView(regionChip, LinearLayout.LayoutParams(-2, dp(30)))
+            row2.addView(chips, FrameLayout.LayoutParams(-2, -1, Gravity.RIGHT).apply { rightMargin = dp(10) })
+        }
+
+        // ---------- Likes board (viewer only) ----------
+        if (!isHost) {
+            stage.addView(buildLikesPanel(), FrameLayout.LayoutParams(dp(150), -2, Gravity.LEFT or Gravity.BOTTOM).apply {
+                leftMargin = dp(8); bottomMargin = dp(330)
+            })
+        }
+
+        // ---------- BOTTOM ----------
+        val bottomLayer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        stage.addView(bottomLayer, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+
+        commentsList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(4), dp(10), dp(4)) }
+        commentsScroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER
+            isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(dp(36))
+            addView(commentsList, FrameLayout.LayoutParams(-1, -2))
+        }
+        bottomLayer.addView(commentsScroll, LinearLayout.LayoutParams(-1, dp(165)))
+        if (isHost) {
+            commentsList.addView(TextView(this).apply {
+                text = SYSTEM_NOTICE; textSize = 14f; setTextColor(Color.WHITE)
+                textDirection = View.TEXT_DIRECTION_ANY_RTL; textAlignment = View.TEXT_ALIGNMENT_TEXT_START
+                maxWidth = resources.displayMetrics.widthPixels - dp(60); setLineSpacing(0f, 1.2f)
+            }, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.RIGHT })
+        }
+
+        if (isHost) {
+            val finder = FrameLayout(this)
+            finder.addView(label("البحث عن ...", 13f).apply {
+                typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; setPadding(dp(20), 0, dp(20), 0)
+                background = pillBg(CYAN, 18); setOnClickListener { comingSoon() }
+            }, FrameLayout.LayoutParams(-2, dp(36), Gravity.LEFT).apply { leftMargin = dp(86) })
+            bottomLayer.addView(finder, LinearLayout.LayoutParams(-1, dp(44)))
+
+            val composer = commentPill().apply { visibility = View.GONE }
+            composerRow = composer
+            bottomLayer.addView(composer, LinearLayout.LayoutParams(-1, dp(46)).apply { leftMargin = dp(12); rightMargin = dp(12); bottomMargin = dp(6) })
+        }
+
+        val bar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), dp(6), dp(12), dp(12)) }
+        if (isHost) {
+            val barFrame = FrameLayout(this).apply { setPadding(dp(8), dp(6), dp(8), dp(12)) }
+            val l = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            l.addView(iconButton(Ic.GIFT, 46, 32) { comingSoon() }, LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(8) })
+            l.addView(iconButton(Ic.CHEST, 46, 32) { comingSoon() }, LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(8) })
+            l.addView(FrameLayout(this).apply {
+                addView(TextView(this@PublicLiveActivity).apply {
+                    text = "PK"; textSize = 24f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD_ITALIC)
+                    setTextColor(0xFFFFC107.toInt()); setShadowLayer(4f, 0f, 2f, 0xFF7A3E00.toInt()); gravity = Gravity.CENTER
+                }, FrameLayout.LayoutParams(-2, -1, Gravity.CENTER))
+                setOnClickListener { comingSoon() }
+            }, LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(8) })
+            l.addView(iconButton(Ic.LINK, 46, 30) { comingSoon() }, LinearLayout.LayoutParams(dp(46), dp(46)))
+            barFrame.addView(l, FrameLayout.LayoutParams(-2, -2, Gravity.LEFT or Gravity.CENTER_VERTICAL))
+
+            val rr = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            rr.addView(iconButton(Ic.MENU, 46, 28) { showMenuSheet() }, LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(8) })
+            rr.addView(FrameLayout(this).apply {
+                addView(iconButton(Ic.WAND, 46, 28) { comingSoon() }, FrameLayout.LayoutParams(dp(46), dp(46)))
+                addView(View(this@PublicLiveActivity).apply { background = ovalBg(0xFFFF1744.toInt()) },
+                    FrameLayout.LayoutParams(dp(10), dp(10), Gravity.TOP or Gravity.RIGHT).apply { topMargin = dp(4); rightMargin = dp(6) })
+            }, LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(8) })
+            val chatBtn = iconButton(Ic.CHAT, 46, 28) { toggleComposer() }
+            likeAnchor = chatBtn
+            rr.addView(chatBtn, LinearLayout.LayoutParams(dp(46), dp(46)))
+            barFrame.addView(rr, FrameLayout.LayoutParams(-2, -2, Gravity.RIGHT or Gravity.CENTER_VERTICAL))
+            bottomLayer.addView(barFrame, LinearLayout.LayoutParams(-1, -2))
+        } else {
+            val bg = GLASS
+            bar.addView(iconButton(Ic.GIFT, 48, 30, bg) { comingSoon() }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(8) })
+            val likeBtn = iconButton(Ic.LIPS, 48, 30, bg) { likeLive(); likeAnchor?.let { floatHeart(it) } }
+            likeAnchor = likeBtn
+            bar.addView(likeBtn, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(8) })
+            bar.addView(iconButton(Ic.CHEST, 48, 30, bg) { comingSoon() }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(8) })
+            bar.addView(iconButton(Ic.MENU, 48, 26, bg) { showMenuSheet() }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(8) })
+            bar.addView(commentPill(), LinearLayout.LayoutParams(0, dp(48), 1f))
+            bottomLayer.addView(bar, LinearLayout.LayoutParams(-1, -2))
+        }
+
+        // ---------- OVERLAY (entry banners, floating hearts) ----------
+        overlay = FrameLayout(this)
+        stage.addView(overlay, FrameLayout.LayoutParams(-1, -1))
+
+        video.setOnClickListener {
+            hideKeyboard()
+            if (!isHost) { likeLive(); likeAnchor?.let { floatHeart(it) } }
+        }
+
+        ViewCompat.setOnApplyWindowInsetsListener(stage) { _, insets ->
+            val sys = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            topLayer.setPadding(0, sys.top, 0, 0)
+            bottomLayer.setPadding(0, 0, 0, maxOf(sys.bottom, ime.bottom))
+            insets
+        }
+        ViewCompat.requestApplyInsets(stage)
+    }
+
+    private fun commentPill(): LinearLayout {
+        val pill = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(5), 0, dp(14), 0); background = pillBg(GLASS, 26)
+        }
+        pill.addView(iconButton(Ic.EMOJI, 38, 24, 0x33FFFFFF) { commentInput.requestFocus() }, LinearLayout.LayoutParams(dp(38), dp(38)))
         commentInput = EditText(this).apply {
-            hint = "اكتب تعليقاً..."
-            setHintTextColor(Color.LTGRAY)
-            setTextColor(Color.WHITE)
-            textSize = 14f
-            maxLines = 1
-            setPadding(dp(12), 0, dp(12), 0)
-            background = rounded(Color.rgb(48, 48, 48), 24)
-            isEnabled = true
+            hint = "قل مرحباً..."; setHintTextColor(0xCCFFFFFF.toInt()); setTextColor(Color.WHITE)
+            textSize = 14f; isSingleLine = true; maxLines = 1; background = null
+            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), 0, 0, 0)
+            textDirection = View.TEXT_DIRECTION_ANY_RTL; textAlignment = View.TEXT_ALIGNMENT_TEXT_START
+            imeOptions = EditorInfo.IME_ACTION_SEND
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_SEND) { sendLiveComment(); true } else false
+            }
         }
-        composer.addView(commentInput, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(6) })
-        composer.addView(actionButton("إرسال") { sendLiveComment() }, LinearLayout.LayoutParams(dp(76), dp(44)))
-        composer.addView(actionButton("♥") { likeLive() }, LinearLayout.LayoutParams(dp(48), dp(44)))
-        root.addView(composer, LinearLayout.LayoutParams(-1, dp(48)))
+        pill.addView(commentInput, LinearLayout.LayoutParams(0, -1, 1f))
+        return pill
     }
 
-    private fun joinStream(id: String) {
-        status.text = "جارٍ دخول البث..."
+    private fun buildLikesPanel(): View {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(8), dp(8), dp(8), dp(10)); background = pillBg(GLASS, 14)
+        }
+        val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        header.addView(iconButton(Ic.CHEVRON_UP, 22, 16, 0x33FFFFFF) {
+            supportersRow?.let { it.visibility = if (it.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
+        }, LinearLayout.LayoutParams(dp(22), dp(22)))
+        header.addView(label("لوحة الإعجابات", 14f).apply {
+            typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; isSingleLine = true
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        panel.addView(header)
+
+        likesProgressLabel = label("0/5000", 13f).apply {
+            typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+        }
+        panel.addView(likesProgressLabel, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        val track = FrameLayout(this).apply { background = pillBg(0x44FFFFFF, 3) }
+        val fill = View(this).apply { background = pillBg(PINK, 3) }
+        track.addView(fill, FrameLayout.LayoutParams(0, -1))
+        likesTrack = track; likesFill = fill
+        panel.addView(track, LinearLayout.LayoutParams(-1, dp(5)).apply { topMargin = dp(4) })
+
+        supportersRow = LinearLayout(this).apply { gravity = Gravity.CENTER }
+        panel.addView(supportersRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        return panel
+    }
+
+    private fun updateLikesPanel(likes: Int) {
+        val tiers = intArrayOf(1000, 5000, 10000, 50000, 100000, 500000)
+        val target = tiers.firstOrNull { it > likes } ?: tiers.last()
+        likesProgressLabel?.text = "$likes/$target"
+        val track = likesTrack ?: return
+        val fill = likesFill ?: return
+        track.post {
+            val w = (track.width * (likes.coerceAtMost(target).toFloat() / target)).toInt()
+            fill.layoutParams = FrameLayout.LayoutParams(w, -1)
+        }
+    }
+
+    private fun levelBadge(level: Int): View = LinearLayout(this).apply {
+        gravity = Gravity.CENTER_VERTICAL; setPadding(dp(5), 0, dp(7), 0)
+        background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xFFFFC107.toInt(), 0xFFFF9800.toInt()))
+            .apply { cornerRadius = dp(10).toFloat() }
+        addView(IconView(Ic.DIAMOND, 0xFF4DD0E1.toInt()), LinearLayout.LayoutParams(dp(12), dp(12)))
+        addView(label("$level", 11f, Color.WHITE).apply { typeface = Typeface.DEFAULT_BOLD; setPadding(dp(2), 0, 0, 0) })
+    }
+
+    // ---------- comments ----------
+    private fun commentRow(name: String, msg: String, type: String, fromHost: Boolean, level: Int): View {
+        val maxW = resources.displayMetrics.widthPixels - dp(40)
+        fun styled(parts: List<Triple<String, Int, Boolean>>) = SpannableStringBuilder().apply {
+            for ((t, color, bold) in parts) {
+                val start = length; append(t)
+                setSpan(ForegroundColorSpan(color), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                if (bold) setSpan(StyleSpan(Typeface.BOLD), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+        fun tv(text: CharSequence) = TextView(this).apply {
+            this.text = text; textSize = 14f; setTextColor(Color.WHITE); maxWidth = maxW
+            textDirection = View.TEXT_DIRECTION_ANY_RTL; textAlignment = View.TEXT_ALIGNMENT_TEXT_START
+        }
+        val nameColor = if (fromHost) GOLD else CYAN_SOFT
+        return when (type) {
+            "gift" -> tv(styled(listOf(Triple("$name ", GOLD, true), Triple(msg, GOLD, false))))
+                .apply { setShadowLayer(3f, 0f, 1f, Color.BLACK) }
+            "system" -> tv(msg).apply { setShadowLayer(3f, 0f, 1f, Color.BLACK) }
+            "join" -> LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), dp(5), dp(12), dp(5)); background = pillBg(GLASS, 16)
+                addView(levelBadge(level), LinearLayout.LayoutParams(-2, dp(18)).apply { marginEnd = dp(6) })
+                addView(tv(styled(listOf(Triple("$name ", nameColor, true), Triple(msg.ifBlank { "لقد انضمت" }, Color.WHITE, false)))))
+            }
+            else -> tv(styled(listOf(Triple("$name: ", nameColor, true), Triple(msg, Color.WHITE, false)))).apply {
+                setPadding(dp(12), dp(6), dp(12), dp(6)); background = pillBg(GLASS, 16)
+            }
+        }
+    }
+
+    private fun renderMessages(arr: JSONArray?) {
+        if (arr == null) return
+        val key = "${arr.length()}:${arr.optJSONObject(arr.length() - 1)?.optString("id")}"
+        if (key == lastMessagesKey) return
+        lastMessagesKey = key
+        val keepNotice = isHost && commentsList.childCount > 0
+        val notice = if (keepNotice) commentsList.getChildAt(0) else null
+        commentsList.removeAllViews()
+        if (notice != null) commentsList.addView(notice)
+        val counts = LinkedHashMap<String, Int>()
+        val start = (arr.length() - 40).coerceAtLeast(0)
+        for (i in start until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            val id = item.optString("id", "$i")
+            val name = item.optString("display_name", "مستخدم").take(24)
+            val msg = item.optString("message", "").take(140)
+            val type = item.optString("type", "chat")
+            val level = item.optInt("level", 1)
+            val fromHost = item.optBoolean("is_host", false)
+            val isNew = seenIds.add(id)
+            if (type == "join" && isNew && firstPollDone) enqueueEntry(name, level)
+            if (type == "chat") counts[name] = (counts[name] ?: 0) + 1
+            commentsList.addView(commentRow(name, msg, type, fromHost, level),
+                LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.RIGHT; bottomMargin = dp(5) })
+        }
+        firstPollDone = true
+        refreshTopViewers(counts)
+        refreshSupporters(counts)
+        commentsScroll.post { commentsScroll.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private fun rankColors() = intArrayOf(GOLD, 0xFFC0C8D4.toInt(), 0xFFCD7F32.toInt())
+
+    private fun refreshTopViewers(counts: Map<String, Int>) {
+        topViewers.removeAllViews()
+        counts.entries.sortedByDescending { it.value }.take(3).forEachIndexed { idx, e ->
+            val ring = rankColors()[idx]
+            val cell = FrameLayout(this)
+            cell.addView(avatar(e.key, 34, ring, 2), FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER_HORIZONTAL or Gravity.TOP))
+            cell.addView(label("${e.value}", 9f, Color.BLACK).apply {
+                typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+                setPadding(dp(5), 0, dp(5), 0); background = pillBg(ring, 8)
+            }, FrameLayout.LayoutParams(-2, dp(13), Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM))
+            topViewers.addView(cell, LinearLayout.LayoutParams(dp(40), dp(46)).apply { marginEnd = dp(4) })
+        }
+    }
+
+    private fun refreshSupporters(counts: Map<String, Int>) {
+        val row = supportersRow ?: return
+        row.removeAllViews()
+        counts.entries.sortedByDescending { it.value }.take(3).forEachIndexed { idx, e ->
+            val ring = rankColors()[idx]
+            val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+            val cell = FrameLayout(this)
+            cell.addView(avatar(e.key, 38, ring, 2), FrameLayout.LayoutParams(dp(38), dp(38), Gravity.CENTER))
+            cell.addView(label("${idx + 1}", 9f, Color.BLACK).apply {
+                typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; background = ovalBg(ring)
+            }, FrameLayout.LayoutParams(dp(14), dp(14), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+            col.addView(cell, LinearLayout.LayoutParams(dp(42), dp(44)))
+            col.addView(label(e.key, 10f).apply { isSingleLine = true; ellipsize = TextUtils.TruncateAt.END; gravity = Gravity.CENTER })
+            row.addView(col, LinearLayout.LayoutParams(dp(46), -2))
+        }
+    }
+
+    // ---------- entry banner ("xxx is coming!") ----------
+    private fun enqueueEntry(name: String, level: Int) { entryQueue.add(name to level); pumpEntries() }
+
+    private fun pumpEntries() {
+        if (bannerShowing) return
+        val layer = overlay ?: return
+        val (name, level) = entryQueue.removeFirstOrNull() ?: return
+        bannerShowing = true
+        val banner = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(14), dp(8), dp(30), dp(8))
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(0xE64A3217.toInt(), 0xCC2A1B0B.toInt(), 0x33000000)).apply {
+                cornerRadius = dp(32).toFloat(); setStroke(dp(1), 0x88FFD36B.toInt())
+            }
+        }
+        banner.addView(label("Lv$level", 26f, 0x66FFE082).apply {
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD_ITALIC); setPadding(0, 0, dp(16), 0)
+        })
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+        val line1 = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        line1.addView(levelBadge(level), LinearLayout.LayoutParams(-2, dp(18)).apply { marginEnd = dp(6) })
+        line1.addView(label(name, 17f, GOLD).apply {
+            typeface = Typeface.DEFAULT_BOLD; isSingleLine = true; maxWidth = dp(160); ellipsize = TextUtils.TruncateAt.END
+        })
+        col.addView(line1)
+        col.addView(label(ENTRY_SUFFIX, 18f).apply { setPadding(0, dp(2), 0, 0) })
+        banner.addView(col)
+        layer.addView(banner, FrameLayout.LayoutParams(-2, dp(62), Gravity.LEFT or Gravity.TOP).apply { topMargin = dp(215) })
+        banner.translationX = resources.displayMetrics.widthPixels.toFloat()
+        banner.animate().translationX(0f).setDuration(450).setInterpolator(DecelerateInterpolator()).withEndAction {
+            banner.postDelayed({
+                banner.animate().alpha(0f).translationX(-dp(60).toFloat()).setDuration(350).withEndAction {
+                    layer.removeView(banner); bannerShowing = false; pumpEntries()
+                }.start()
+            }, 2200)
+        }.start()
+    }
+
+    // ---------- floating hearts ----------
+    private fun floatHeart(from: View) {
+        val layer = overlay ?: return
+        val size = dp(34)
+        val colors = listOf(PINK, 0xFFFF6B6B.toInt(), GOLD, 0xFF7C4DFF.toInt(), CYAN)
+        val heart = IconView(Ic.HEART, colors.random())
+        val a = IntArray(2); from.getLocationInWindow(a)
+        val b = IntArray(2); layer.getLocationInWindow(b)
+        layer.addView(heart, FrameLayout.LayoutParams(size, size, Gravity.LEFT or Gravity.TOP).apply {
+            leftMargin = a[0] - b[0] + (from.width - size) / 2; topMargin = a[1] - b[1]
+        })
+        heart.animate().translationY(-dp(280).toFloat()).translationX((-dp(40)..dp(40)).random().toFloat())
+            .alpha(0f).scaleX(1.4f).scaleY(1.4f).setDuration(1500).setInterpolator(DecelerateInterpolator())
+            .withEndAction { layer.removeView(heart) }.start()
+    }
+
+    // ---------- actions ----------
+    private fun onClosePressed() {
+        if (isHost) {
+            AlertDialog.Builder(this).setMessage("هل تريد إنهاء البث؟")
+                .setPositiveButton("إنهاء") { _, _ -> leaveAndFinish() }
+                .setNegativeButton("إلغاء", null).show()
+        } else leaveAndFinish()
+    }
+
+    private fun toggleMic() {
         scope.launch {
             try {
-                val joined = withContext(Dispatchers.IO) {
-                    AuthApi.post("/api/public-live/streams/$id/join", JSONObject(), authToken)
-                }
-                if (joined.status !in 200..299) throw Exception(joined.body.optString("error", "تعذر دخول البث"))
-                streamId = id
-                isHost = false
-                buildLiveScreen()
-                connect(joined.body.optString("serverUrl"), joined.body.optString("participantToken"), false)
-            } catch (e: Exception) {
-                try {
-                    withContext(Dispatchers.IO) {
-                        AuthApi.post("/api/public-live/streams/$id/leave", JSONObject(), authToken)
-                    }
-                } catch (_: Exception) { }
-                status.text = e.message ?: "تعذر دخول البث"
-            }
-        }
-    }
-
-    private suspend fun connect(serverUrl: String, token: String, host: Boolean) {
-        isHost = host
-        val liveRoom = LiveKit.create(applicationContext)
-        room = liveRoom
-        scope.launch {
-            liveRoom.events.collect { event ->
-                when (event) {
-                    is RoomEvent.TrackSubscribed -> {
-                        val track = event.track as? VideoTrack
-                        if (track != null && event.publication.source == Track.Source.CAMERA) runOnUiThread { showVideo(track, false) }
-                    }
-                    is RoomEvent.TrackUnsubscribed -> if (event.track === rendererTrack) runOnUiThread { clearVideo() }
-                    else -> Unit
-                }
-            }
-        }
-        liveRoom.connect(serverUrl, token)
-        connected = true
-        if (host) {
-            liveRoom.localParticipant.setMicrophoneEnabled(true)
-            liveRoom.localParticipant.setCameraEnabled(true)
-            val localTrack = liveRoom.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track as? VideoTrack
-            if (localTrack != null) showVideo(localTrack, true)
-            status.text = "🔴 أنت على الهواء الآن"
-        } else status.text = "تشاهد البث المباشر"
-        startLivePolling()
-    }
-
-    private fun startLivePolling() {
-        livePollingJob?.cancel()
-        livePollingJob = scope.launch {
-            while (isActive && streamId.isNotBlank() && !leaving) {
-                try {
-                    val heartbeat = withContext(Dispatchers.IO) {
-                        AuthApi.post("/api/public-live/streams/$streamId/heartbeat", JSONObject(), authToken)
-                    }
-                    if (heartbeat.status in 200..299) {
-                        viewerCountLabel.text = "👁 ${heartbeat.body.optInt("viewer_count")}"
-                        likesCountLabel.text = "♥ ${heartbeat.body.optInt("likes_count")}"
-                    } else if (heartbeat.status == 404) {
-                        status.text = "انتهى البث"
-                        leaveAndFinish()
-                        return@launch
-                    }
-                } catch (_: Exception) { }
-                try {
-                    val response = withContext(Dispatchers.IO) {
-                        AuthApi.get("/api/public-live/streams/$streamId/messages", authToken)
-                    }
-                    if (response.status in 200..299) {
-                        val messages = response.body.optJSONArray("messages")
-                        commentsList.removeAllViews()
-                        if (messages != null) {
-                            val start = (messages.length() - 4).coerceAtLeast(0)
-                            for (i in start until messages.length()) {
-                                val item = messages.optJSONObject(i) ?: continue
-                                val name = item.optString("display_name", "مستخدم").take(24)
-                                val message = item.optString("message", "").take(140)
-                                commentsList.addView(label("$name: $message", 12f, Color.WHITE).apply {
-                                    maxLines = 1
-                                    ellipsize = android.text.TextUtils.TruncateAt.END
-                                    setPadding(dp(3), dp(2), dp(3), dp(2))
-                                })
-                            }
-                        }
-                    }
-                } catch (_: Exception) { }
-                delay(4000)
-            }
-        }
-    }
-
-    private fun sendLiveComment() {
-        val message = commentInput.text.toString().trim().take(500)
-        if (message.isBlank() || streamId.isBlank() || leaving) return
-        commentInput.isEnabled = false
-        scope.launch {
-            try {
-                val response = withContext(Dispatchers.IO) {
-                    AuthApi.post("/api/public-live/streams/$streamId/messages",
-                        JSONObject().put("message", message), authToken)
-                }
-                if (response.status !in 200..299) {
-                    val error = response.body.optString("error", "تعذر إرسال التعليق")
-                    Toast.makeText(this@PublicLiveActivity, error, Toast.LENGTH_SHORT).show()
-                } else {
-                    commentInput.setText("")
-                }
+                micMuted = !micMuted
+                room?.localParticipant?.setMicrophoneEnabled(!micMuted)
             } catch (_: Exception) {
-                Toast.makeText(this@PublicLiveActivity, "تعذر الاتصال لإرسال التعليق", Toast.LENGTH_SHORT).show()
-            } finally {
-                commentInput.isEnabled = true
-            }
-        }
-    }
-
-    private fun likeLive() {
-        if (streamId.isBlank() || leaving) return
-        scope.launch {
-            try {
-                val response = withContext(Dispatchers.IO) {
-                    AuthApi.post("/api/public-live/streams/$streamId/like", JSONObject(), authToken)
-                }
-                if (response.status in 200..299) {
-                    likesCountLabel.text = "♥ ${response.body.optInt("likes_count")}"
-                } else {
-                    Toast.makeText(this@PublicLiveActivity,
-                        response.body.optString("error", "تعذر تسجيل الإعجاب"), Toast.LENGTH_SHORT).show()
-                }
-            } catch (_: Exception) {
-                Toast.makeText(this@PublicLiveActivity, "تعذر تسجيل الإعجاب", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-
-    private fun showVideo(track: VideoTrack, mirror: Boolean) {
-        val liveRoom = room ?: return
-        clearVideo()
-        val view = TextureViewRenderer(this)
-        liveRoom.initVideoRenderer(view)
-        view.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FILL)
-        view.setMirror(mirror)
-        track.addRenderer(view)
-        renderer = view; rendererTrack = track
-        video.addView(view, FrameLayout.LayoutParams(-1, -1))
-    }
-
-    private fun clearVideo() {
-        val view = renderer ?: return
-        try { rendererTrack?.removeRenderer(view) } catch (_: Exception) {}
-        (view.parent as? android.view.ViewGroup)?.removeView(view)
-        try { view.release() } catch (_: Exception) {}
-        renderer = null; rendererTrack = null
-    }
-
-    private fun leaveAndFinish() {
-        if (leaving) return
-        leaving = true
-        livePollingJob?.cancel()
-        scope.launch {
-            val id = streamId
-            try {
-                if (isHost && id.isNotBlank()) withContext(Dispatchers.IO) {
-                    AuthApi.post("/api/public-live/streams/$id/end", JSONObject(), authToken)
-                } else if (id.isNotBlank()) withContext(Dispatchers.IO) {
-                    AuthApi.post("/api/public-live/streams/$id/leave", JSONObject(), authToken)
-                }
-            } catch (_: Exception) {}
-            try { room?.disconnect() } catch (_: Exception) {}
-            connected = false
-            streamId = ""
-            finish()
-        }
-    }
-
-    @Deprecated("Deprecated in Android")
-    override fun onBackPressed() {
-        if (streamId.isNotBlank()) leaveAndFinish() else super.onBackPressed()
-    }
-
-    override fun onDestroy() {
-        livePollingJob?.cancel()
-        clearVideo(); cameraProvider?.unbindAll(); scope.cancel()
-        if (connected) try { room?.disconnect() } catch (_: Exception) {}
-        super.onDestroy()
-    }
-}
+                micMuted = !micMuted
+                Toast.makeText(this@PublicLiveActivity, "تعذر تغيير المايك", Toast.LENGTH_SHORT).show()
