@@ -90,6 +90,7 @@ class PublicLiveActivity : ComponentActivity() {
     // ---- live screen views ----
     private lateinit var viewerCountLabel: TextView
     private lateinit var likesCountLabel: TextView
+    private lateinit var trendPointsLabel: TextView
     private lateinit var beansLabel: TextView
     private lateinit var commentsList: LinearLayout
     private lateinit var commentsScroll: ScrollView
@@ -702,22 +703,19 @@ class PublicLiveActivity : ComponentActivity() {
             l2.addView(IconView(Ic.HOME), LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginStart = dp(8) })
             l2.addView(View(this).apply { background = ovalBg(0xFF00E676.toInt()) }, LinearLayout.LayoutParams(dp(6), dp(6)).apply { marginStart = dp(8) })
             row2.addView(l2, FrameLayout.LayoutParams(-2, -1, Gravity.LEFT).apply { leftMargin = dp(12) })
-            val r2 = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-            r2.addView(likesCountLabel)
-            r2.addView(IconView(Ic.FLAME), LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginStart = dp(4) })
-            val trendChip = LinearLayout(this).apply {
+            val r2 = LinearLayout(this).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(10), 0, dp(10), 0)
                 background = pillBg(GLASS, 16)
                 isClickable = true
                 isFocusable = true
-                contentDescription = "فتح ترتيب ترند البثوث"
-                addView(label("الترند", 12f))
-                addView(IconView(Ic.BARS), LinearLayout.LayoutParams(dp(14), dp(14)).apply { marginStart = dp(5) })
+                contentDescription = "نقاط الترند"
                 setOnClickListener { showPublicLiveTrending() }
             }
-            r2.addView(trendChip, LinearLayout.LayoutParams(-2, dp(30)).apply { marginStart = dp(10) })
-            row2.addView(r2, FrameLayout.LayoutParams(-2, -1, Gravity.RIGHT).apply { rightMargin = dp(16) })
+            trendPointsLabel = label("0", 13f, Color.WHITE).apply { typeface = Typeface.DEFAULT_BOLD }
+            r2.addView(trendPointsLabel)
+            r2.addView(IconView(Ic.FLAME), LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginStart = dp(4) })
+            row2.addView(r2, FrameLayout.LayoutParams(-2, dp(30), Gravity.RIGHT or Gravity.CENTER_VERTICAL).apply { rightMargin = dp(16) })
         } else {
             val titleChip = LinearLayout(this).apply {
                 gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), 0, dp(12), 0); background = pillBg(GLASS, 16)
@@ -1478,7 +1476,9 @@ class PublicLiveActivity : ComponentActivity() {
                             lastTopViewers = heartbeat.body.optJSONArray("top_viewers") ?: JSONArray()
                             refreshTopViewers(lastTopViewers)
                             onLikesChanged(heartbeat.body.optInt("likes_count"))
-                            if (heartbeat.body.has("trend_points")) beansLabel.text = heartbeat.body.optLong("trend_points").toString()
+                            if (::trendPointsLabel.isInitialized && heartbeat.body.has("trend_points")) {
+                                trendPointsLabel.text = heartbeat.body.optLong("trend_points").toString()
+                            }
                             val rank = heartbeat.body.optInt("region_rank", 0)
                             if (rank > 0) { regionRankLabel?.text = ordinal(rank); regionRankChip?.visibility = View.VISIBLE }
                         }
