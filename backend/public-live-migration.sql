@@ -158,4 +158,16 @@ CREATE TABLE IF NOT EXISTS live_pk_gift_contributions (
 CREATE INDEX IF NOT EXISTS live_pk_contributions_match_idx
   ON live_pk_gift_contributions(match_id, id);
 
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
+  live_streams, live_stream_viewers, live_stream_messages, live_stream_likes,
+  live_stream_user_moderation, live_stream_reports, live_stream_gift_events,
+  live_stream_agency_earnings, live_pk_matches, live_pk_gift_contributions
+TO :"app_role";
+
+GRANT USAGE, SELECT ON SEQUENCE
+  live_stream_messages_id_seq, live_stream_user_moderation_id_seq,
+  live_stream_reports_id_seq, live_stream_gift_events_id_seq,
+  live_stream_agency_earnings_id_seq, live_pk_gift_contributions_id_seq
+TO :"app_role";
+
 COMMIT;
