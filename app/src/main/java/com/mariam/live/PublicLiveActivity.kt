@@ -1,7 +1,7 @@
 package com.mariam.live
 
 import android.Manifest
-import android.app.Activity
+import androidx.activity.ComponentActivity
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
@@ -27,7 +27,7 @@ import livekit.org.webrtc.RendererCommon
 import kotlinx.coroutines.*
 import org.json.JSONObject
 
-class PublicLiveActivity : Activity() {
+class PublicLiveActivity : ComponentActivity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var root: LinearLayout
     private lateinit var status: TextView
