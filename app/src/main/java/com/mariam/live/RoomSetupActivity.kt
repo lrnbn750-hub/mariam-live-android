@@ -1074,8 +1074,8 @@ class RoomSetupActivity : Activity() {
         selectedCapacity = if (voice) 8 else 6
         val dur = if (animate) 320L else 0L
 
-        voiceBackdrop.animate().alpha(if (voice) 1f else 0f).setDuration(dur).start()
-        voiceSeats.animate().alpha(if (voice) 1f else 0f).setDuration(dur).start()
+        voiceBackdrop.animate().alpha(if (voice || publicCamera) 1f else 0f).setDuration(dur).start()
+        voiceSeats.animate().alpha(if (voice || publicCamera) 1f else 0f).setDuration(dur).start()
         multiGrid.animate().alpha(if (voice || publicCamera) 0f else 1f).setDuration(dur).start()
 
         val target = if (voice) 76 else 43
@@ -1094,7 +1094,7 @@ class RoomSetupActivity : Activity() {
         }
 
         window.navigationBarColor = Color.parseColor(if (voice) NAV_VOICE else NAV_MULTI)
-        buildToolbar(voice, animate)
+        buildToolbar(voice || publicCamera, animate)
         updateTabs(animate)
     }
 
@@ -1307,6 +1307,7 @@ class RoomSetupActivity : Activity() {
                 .putExtra("live_title", liveTitle)
                 .putExtra("live_category", category)
                 .putExtra("live_announcement", announcement.isNotBlank()))
+            finish()
             return
         }
         val name = titleInput.text.toString().trim()
