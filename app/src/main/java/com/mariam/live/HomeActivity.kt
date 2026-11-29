@@ -47,7 +47,7 @@ class HomeActivity : Activity() {
     private var pendingRoomName = ""
     private val roomImagePicker = 7314
     private val tabsData = listOf(0 to "شائع", 2 to "المميزات", 1 to "استكشف", 3 to "أتابعهم")
-    private data class RoomItem(val id:String,val name:String,val count:Int,val max:Int,val imageUrl:String?,val roomMode:String="audio",val ownerId:String="",val isPublicStream:Boolean=false)
+    private data class RoomItem(val id:String,val name:String,val count:Int,val max:Int,val imageUrl:String?,val roomMode:String="audio",val ownerId:String="",val isPublicStream:Boolean=false,val ownerDisplayName:String="")
     private val liveRooms= mutableListOf<RoomItem>()
     private val followingUserIds = mutableSetOf<String>()
     private var followsLoadInFlight = false
@@ -353,7 +353,7 @@ class HomeActivity : Activity() {
                 clipToOutline=true
                 isClickable=true
                 setOnClickListener{
-                    if(room.isPublicStream) startActivity(Intent(this@HomeActivity,PublicLiveActivity::class.java).putExtra("public_stream_id",room.id).putExtra("host_name",room.name))
+                    if(room.isPublicStream) startActivity(Intent(this@HomeActivity,PublicLiveActivity::class.java).putExtra("public_stream_id",room.id).putExtra("host_name",room.ownerDisplayName).putExtra("live_title",room.name))
                     else joinRoom(room.id,room.name)
                 }
             }
@@ -484,7 +484,8 @@ class HomeActivity : Activity() {
                                 item.optString("avatar_url").takeIf { it.isNotBlank() && it!="null" },
                                 "public_camera",
                                 item.optString("host_user_id"),
-                                true
+                                true,
+                                hostName
                             ))
                         }
                     }
