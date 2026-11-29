@@ -984,7 +984,20 @@ class RoomSetupActivity : Activity() {
         }
         tabMulti = tabLabel("بث متعدد الضيوف").apply { setOnClickListener { if (selectedBroadcastMode != "camera6") applyMode("camera6", true) } }
         tabVoice = tabLabel("بث صوتي").apply { setOnClickListener { if (selectedBroadcastMode != "audio") applyMode("audio", true) } }
-        tabPublicCamera = tabLabel("بث كاميرا").apply { setOnClickListener { if (selectedBroadcastMode != "public_camera") applyMode("public_camera", true) } }
+        tabPublicCamera = tabLabel("بث كاميرا").apply {
+            setOnClickListener {
+                val token = getSharedPreferences("MariamLive", MODE_PRIVATE).getString("token", "").orEmpty()
+                if (token.isBlank()) { toast("سجّل الدخول أولاً"); return@setOnClickListener }
+                val liveTitle = titleInput.text.toString().trim().ifBlank { "بث مباشر" }
+                val category = listOf("emotional", "interests", "games", "dating", "chat")
+                    .getOrElse(selectedCategory) { "chat" }
+                startActivity(Intent(this@RoomSetupActivity, PublicLiveActivity::class.java)
+                    .putExtra("launch_camera_preview", true)
+                    .putExtra("live_title", liveTitle)
+                    .putExtra("live_category", category)
+                    .putExtra("live_announcement", announcement.isNotBlank()))
+            }
+        }
         tabsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             clipChildren = false
