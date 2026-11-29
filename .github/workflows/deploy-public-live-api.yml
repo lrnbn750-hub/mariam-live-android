@@ -45,19 +45,15 @@ jobs:
           ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes mariam-admin@185.174.252.118 'bash -s' <<'REMOTE'
           set -euo pipefail
           cd /opt/mariam-live/backend
-          cd /opt/mariam-live/backend
 
           mkdir -p src/routes
           test -f src/routes/public-live.js || { echo "Existing public-live route is missing; refusing to install without registration review"; exit 23; }
           cp -a src/routes/public-live.js "src/routes/public-live.js.backup-gifts-$(date +%Y%m%d%H%M%S)"
           install -o mariam-admin -g mariam-admin -m 640 /tmp/bak-live-public-live.js src/routes/public-live.js
-          chown mariam-admin:mariam-admin src/routes/public-live.js
-          chmod 640 src/routes/public-live.js
+          rm -f /tmp/bak-live-public-live.js /tmp/bak-live-public-live.sql
           node --check src/routes/public-live.js
 
-          rm -f /tmp/bak-live-public-live.js /tmp/bak-live-public-live.sql
           sudo -n /usr/local/sbin/restart-mariam-live
-
           healthy=0
           for attempt in $(seq 1 15); do
             if curl -fsS --max-time 3 http://127.0.0.1:3000/api/health >/dev/null; then healthy=1; break; fi
@@ -66,23 +62,7 @@ jobs:
           test "$healthy" -eq 1
 
           code="$(curl -sS -o /tmp/bak-live-public-live-auth.json -w '%{http_code}' --max-time 8 https://nokiraq.duckdns.org/api/public-live/streams)"
-          cat /tmp/bak-live-public-live-auth.json
-          echo
-          test "$code" = "401" || { echo "Public live route auth check expected 401, received $code"; exit 24; }
+          test "$code" = "401" || { cat /tmp/bak-live-public-live-auth.json; echo; echo "Public live auth check expected 401, received $code"; exit 24; }
           rm -f /tmp/bak-live-public-live-auth.json
-          echo "BAK LIVE public live gift API deployed; schema, syntax, restart and route auth checks passed."
-          sudo -n /usr/local/sbin/restart-mariam-live
-
-          healthy=0
-          for attempt in $(seq 1 15); do
-            if curl -fsS --max-time 3 http://127.0.0.1:3000/api/health >/dev/null; then healthy=1; break; fi
-            sleep 2
-          done
-          test "$healthy" -eq 1
-
-          code="$(curl -sS -o /tmp/bak-live-public-live-auth.json -w '%{http_code}' --max-time 8 https://nokiraq.duckdns.org/api/public-live/streams)"
-          cat /tmp/bak-live-public-live-auth.json
-          echo
-          test "$code" = "401" || { echo "Public live route auth check expected 401, received $code"; exit 24; }
-          echo "BAK LIVE public live API deployed; database migration and route auth check passed."
+          echo "BAK LIVE public live gift API deployed; syntax, restart and route auth checks passed."
           REMOTE
