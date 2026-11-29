@@ -78,7 +78,10 @@ class PublicLiveActivity : Activity() {
         setContentView(root)
         if (authToken.isBlank()) {
             status.text = "سجّل الدخول أولاً"
-        } else buildSettingsScreen()
+        } else {
+            buildSettingsScreen()
+            if (intent.getBooleanExtra("launch_camera_now", false)) requestHostPermissions()
+        }
     }
 
     private fun buildSettingsScreen() {
@@ -182,9 +185,16 @@ class PublicLiveActivity : Activity() {
     }
 
     private fun startHost() {
-        streamTitle = titleInput.text.toString().trim().ifBlank { "بث مباشر" }.take(120)
-        streamCategory = categories[categorySpinner.selectedItemPosition.coerceIn(categories.indices)] .second
-        announcement = announcementSwitch.isChecked
+        val launchedFromSharedSetup = intent.getBooleanExtra("launch_camera_now", false)
+        streamTitle = if (launchedFromSharedSetup)
+            intent.getStringExtra("live_title").orEmpty().ifBlank { "بث مباشر" }.take(120)
+        else titleInput.text.toString().trim().ifBlank { "بث مباشر" }.take(120)
+        streamCategory = if (launchedFromSharedSetup)
+            intent.getStringExtra("live_category").orEmpty().ifBlank { "chat" }
+        else categories[categorySpinner.selectedItemPosition.coerceIn(categories.indices)].second
+        announcement = if (launchedFromSharedSetup)
+            intent.getBooleanExtra("live_announcement", false)
+        else announcementSwitch.isChecked
         status.text = "جارٍ إنشاء البث..."
         scope.launch {
             try {
