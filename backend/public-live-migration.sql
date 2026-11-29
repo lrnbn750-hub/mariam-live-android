@@ -5,6 +5,8 @@ CREATE TABLE IF NOT EXISTS live_streams (
   host_user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   livekit_room_name varchar(100) NOT NULL UNIQUE,
   title varchar(120) NOT NULL DEFAULT '',
+  category varchar(24) NOT NULL DEFAULT 'chat' CHECK (category IN ('chat','dating','games','interests','emotional')),
+  is_announcement boolean NOT NULL DEFAULT false,
   status varchar(16) NOT NULL DEFAULT 'live'
     CHECK (status IN ('live','ended')),
   viewer_count integer NOT NULL DEFAULT 0 CHECK (viewer_count >= 0),
