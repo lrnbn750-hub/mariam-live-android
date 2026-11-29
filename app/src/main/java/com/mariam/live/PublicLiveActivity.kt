@@ -11,6 +11,11 @@ import android.view.Gravity
 import android.view.View
 import android.widget.*
 import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
 import io.livekit.android.LiveKit
 import io.livekit.android.room.Room
 import io.livekit.android.events.RoomEvent
@@ -41,6 +46,9 @@ class PublicLiveActivity : Activity() {
     private var streamTitle = ""
     private var streamCategory = "chat"
     private var announcement = false
+    private var cameraProvider: ProcessCameraProvider? = null
+    private var cameraPreview: PreviewView? = null
+    private var useFrontCamera = true
 
     private val categories = listOf(
         "دردشة" to "chat", "المواعدة" to "dating", "الألعاب" to "games",
@@ -77,10 +85,15 @@ class PublicLiveActivity : Activity() {
         root.addView(status, LinearLayout.LayoutParams(-1, dp(58)))
         setContentView(root)
         if (authToken.isBlank()) {
-            status.text = "سجّل الدخول أولاً"
+            Toast.makeText(this, "سجّل الدخول أولاً", Toast.LENGTH_LONG).show()
+            finish()
         } else {
-            buildSettingsScreen()
-            if (intent.getBooleanExtra("launch_camera_now", false)) requestHostPermissions()
+            streamTitle = intent.getStringExtra("live_title").orEmpty().ifBlank { "بث مباشر" }.take(120)
+            streamCategory = intent.getStringExtra("live_category").orEmpty().ifBlank { "chat" }
+            announcement = intent.getBooleanExtra("live_announcement", false)
+            window.setFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN, android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN)
+            buildCameraPreviewScreen()
+            requestHostPermissions()
         }
     }
 
@@ -152,13 +165,74 @@ class PublicLiveActivity : Activity() {
         val missing = arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
             .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isNotEmpty()) ActivityCompat.requestPermissions(this, missing.toTypedArray(), 7201)
-        else startHost()
+        else startCameraPreview()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 7201 && grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) startHost()
-        else if (requestCode == 7201) Toast.makeText(this, "يلزم السماح بالكاميرا والمايك لبدء البث", Toast.LENGTH_LONG).show()
+        if (requestCode == 7201 && grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) startCameraPreview()
+        else if (requestCode == 7201) { Toast.makeText(this, "اسمح باستخدام الكاميرا والمايك حتى تتمكن من البث", Toast.LENGTH_LONG).show(); finish() }
+    }
+
+    private fun buildCameraPreviewScreen() {
+        root.removeAllViews()
+        root.setPadding(0, 0, 0, 0)
+        root.setBackgroundColor(Color.BLACK)
+        val frame = FrameLayout(this)
+        cameraPreview = PreviewView(this).apply {
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+        }
+        frame.addView(cameraPreview, FrameLayout.LayoutParams(-1, -1))
+        val shade = View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0x99000000.toInt(), Color.TRANSPARENT, 0xCC000000.toInt()))
+        }
+        frame.addView(shade, FrameLayout.LayoutParams(-1, -1))
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+        }
+        top.addView(actionButton("✕") { finish() }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        top.addView(label(streamTitle, 18f).apply { gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD },
+            LinearLayout.LayoutParams(0, dp(48), 1f))
+        frame.addView(top, FrameLayout.LayoutParams(-1, dp(72), Gravity.TOP))
+        val bottom = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(18), dp(12), dp(18), dp(24))
+        }
+        bottom.addView(actionButton("تبديل الكاميرا") {
+            useFrontCamera = !useFrontCamera
+            startCameraPreview()
+        }, LinearLayout.LayoutParams(-1, dp(48)))
+        val start = actionButton("بدء البث المباشر") { startHost() }.apply {
+            textSize = 19f
+            setTextColor(Color.WHITE)
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.rgb(0,205,183), Color.rgb(64,183,239))).apply { cornerRadius = dp(34).toFloat() }
+        }
+        bottom.addView(start, LinearLayout.LayoutParams(-1, dp(60)))
+        frame.addView(bottom, FrameLayout.LayoutParams(-1, dp(145), Gravity.BOTTOM))
+        root.addView(frame, LinearLayout.LayoutParams(-1, -1))
+    }
+
+    private fun startCameraPreview() {
+        val view = cameraPreview ?: return
+        val future = ProcessCameraProvider.getInstance(this)
+        future.addListener({
+            try {
+                val provider = future.get()
+                cameraProvider = provider
+                val preview = Preview.Builder().build().also { it.setSurfaceProvider(view.surfaceProvider) }
+                val selector = if (useFrontCamera) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+                provider.unbindAll()
+                provider.bindToLifecycle(this, selector, preview)
+            } catch (e: Exception) {
+                Toast.makeText(this, "تعذر تشغيل الكاميرا", Toast.LENGTH_LONG).show()
+            }
+        }, ContextCompat.getMainExecutor(this))
     }
 
     private fun loadStreams() {
@@ -185,16 +259,8 @@ class PublicLiveActivity : Activity() {
     }
 
     private fun startHost() {
-        val launchedFromSharedSetup = intent.getBooleanExtra("launch_camera_now", false)
-        streamTitle = if (launchedFromSharedSetup)
-            intent.getStringExtra("live_title").orEmpty().ifBlank { "بث مباشر" }.take(120)
-        else titleInput.text.toString().trim().ifBlank { "بث مباشر" }.take(120)
-        streamCategory = if (launchedFromSharedSetup)
-            intent.getStringExtra("live_category").orEmpty().ifBlank { "chat" }
-        else categories[categorySpinner.selectedItemPosition.coerceIn(categories.indices)].second
-        announcement = if (launchedFromSharedSetup)
-            intent.getBooleanExtra("live_announcement", false)
-        else announcementSwitch.isChecked
+        cameraProvider?.unbindAll()
+        streamTitle = streamTitle.ifBlank { "بث مباشر" }.take(120)
         status.text = "جارٍ إنشاء البث..."
         scope.launch {
             try {
@@ -304,7 +370,7 @@ class PublicLiveActivity : Activity() {
     }
 
     override fun onDestroy() {
-        clearVideo(); scope.cancel()
+        clearVideo(); cameraProvider?.unbindAll(); scope.cancel()
         if (connected) try { room?.disconnect() } catch (_: Exception) {}
         super.onDestroy()
     }
