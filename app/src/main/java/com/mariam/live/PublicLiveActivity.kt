@@ -49,6 +49,14 @@ class PublicLiveActivity : ComponentActivity() {
     private var cameraProvider: ProcessCameraProvider? = null
     private var cameraPreview: PreviewView? = null
     private var useFrontCamera = true
+    private var micMuted = false
+    private var cameraDisabled = false
+    private var leaving = false
+    private var livePollingJob: Job? = null
+    private lateinit var viewerCountLabel: TextView
+    private lateinit var likesCountLabel: TextView
+    private lateinit var commentsList: LinearLayout
+    private lateinit var commentInput: EditText
 
     private val hostPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -285,6 +293,14 @@ class PublicLiveActivity : ComponentActivity() {
                 buildLiveScreen()
                 connect(created.body.optString("serverUrl"), created.body.optString("participantToken"), true)
             } catch (e: Exception) {
+                val failedStreamId = streamId
+                if (failedStreamId.isNotBlank()) {
+                    withContext(Dispatchers.IO) {
+                        try { AuthApi.post("/api/public-live/streams/$failedStreamId/end", JSONObject(), authToken) }
+                        catch (_: Exception) { }
+                    }
+                    streamId = ""
+                }
                 status.text = e.message ?: "فشل بدء البث"
             }
         }
@@ -292,15 +308,99 @@ class PublicLiveActivity : ComponentActivity() {
 
     private fun buildLiveScreen() {
         root.removeAllViews()
-        val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        header.addView(actionButton("✕") { leaveAndFinish() })
-        status = label("🔴 أنت على الهواء الآن", 18f).apply { gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD }
-        header.addView(status, LinearLayout.LayoutParams(0, dp(48), 1f))
-        root.addView(header)
+        root.setPadding(dp(10), dp(8), dp(10), dp(10))
+        root.setBackgroundColor(Color.BLACK)
+
+        val header = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), 0, dp(2), dp(4))
+        }
+        header.addView(actionButton("✕") { leaveAndFinish() }, LinearLayout.LayoutParams(dp(48), dp(46)))
+        status = label(if (isHost) "🔴 أنت على الهواء الآن" else "تشاهد البث المباشر", 16f)
+            .apply { gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD }
+        header.addView(status, LinearLayout.LayoutParams(0, dp(46), 1f))
+        root.addView(header, LinearLayout.LayoutParams(-1, dp(48)))
+
+        val meta = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            background = rounded(Color.rgb(34, 34, 34), 14)
+        }
+        viewerCountLabel = label("👁 0", 13f, Color.WHITE)
+        likesCountLabel = label("♥ 0", 13f, Color.rgb(255, 145, 165))
+        meta.addView(viewerCountLabel, LinearLayout.LayoutParams(0, dp(30), 1f))
+        meta.addView(likesCountLabel, LinearLayout.LayoutParams(-2, dp(30)))
+        root.addView(meta, LinearLayout.LayoutParams(-1, dp(38)))
+
         video = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         root.addView(video, LinearLayout.LayoutParams(-1, 0, 1f))
-        root.addView(label(streamTitle, 17f).apply { gravity = Gravity.CENTER; setPadding(0, dp(10), 0, dp(10)) })
-        root.addView(actionButton("إنهاء البث") { leaveAndFinish() })
+
+        root.addView(label(streamTitle, 15f).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(4), dp(6), dp(4), dp(6))
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }, LinearLayout.LayoutParams(-1, dp(34)))
+
+        val controls = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val micButton = actionButton("🎙 إيقاف المايك") {
+            scope.launch {
+                try {
+                    micMuted = !micMuted
+                    room?.localParticipant?.setMicrophoneEnabled(!micMuted)
+                    (it as? Button)?.text = if (micMuted) "🎙 تشغيل المايك" else "🎙 إيقاف المايك"
+                } catch (_: Exception) {
+                    micMuted = !micMuted
+                    Toast.makeText(this@PublicLiveActivity, "تعذر تغيير المايك", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        micButton.isEnabled = isHost
+        controls.addView(micButton, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(4) })
+
+        val cameraButton = actionButton("📷 إيقاف الكاميرا") {
+            scope.launch {
+                try {
+                    cameraDisabled = !cameraDisabled
+                    room?.localParticipant?.setCameraEnabled(!cameraDisabled)
+                    (it as? Button)?.text = if (cameraDisabled) "📷 تشغيل الكاميرا" else "📷 إيقاف الكاميرا"
+                } catch (_: Exception) {
+                    cameraDisabled = !cameraDisabled
+                    Toast.makeText(this@PublicLiveActivity, "تعذر تغيير الكاميرا", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        cameraButton.isEnabled = isHost
+        controls.addView(cameraButton, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginStart = dp(4) })
+        root.addView(controls, LinearLayout.LayoutParams(-1, dp(48)))
+
+        commentsList = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(6), dp(3), dp(6), dp(3))
+        }
+        root.addView(commentsList, LinearLayout.LayoutParams(-1, dp(88)))
+
+        val composer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        commentInput = EditText(this).apply {
+            hint = "اكتب تعليقاً..."
+            setHintTextColor(Color.LTGRAY)
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            maxLines = 1
+            setPadding(dp(12), 0, dp(12), 0)
+            background = rounded(Color.rgb(48, 48, 48), 24)
+            isEnabled = true
+        }
+        composer.addView(commentInput, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(6) })
+        composer.addView(actionButton("إرسال") { sendLiveComment() }, LinearLayout.LayoutParams(dp(76), dp(44)))
+        composer.addView(actionButton("♥") { likeLive() }, LinearLayout.LayoutParams(dp(48), dp(44)))
+        root.addView(composer, LinearLayout.LayoutParams(-1, dp(48)))
     }
 
     private fun joinStream(id: String) {
@@ -314,7 +414,14 @@ class PublicLiveActivity : ComponentActivity() {
                 streamId = id
                 buildLiveScreen()
                 connect(joined.body.optString("serverUrl"), joined.body.optString("participantToken"), false)
-            } catch (e: Exception) { status.text = e.message ?: "تعذر دخول البث" }
+            } catch (e: Exception) {
+                try {
+                    withContext(Dispatchers.IO) {
+                        AuthApi.post("/api/public-live/streams/$id/leave", JSONObject(), authToken)
+                    }
+                } catch (_: Exception) { }
+                status.text = e.message ?: "تعذر دخول البث"
+            }
         }
     }
 
@@ -343,6 +450,94 @@ class PublicLiveActivity : ComponentActivity() {
             if (localTrack != null) showVideo(localTrack, true)
             status.text = "🔴 أنت على الهواء الآن"
         } else status.text = "تشاهد البث المباشر"
+        startLivePolling()
+    }
+
+    private fun startLivePolling() {
+        livePollingJob?.cancel()
+        livePollingJob = scope.launch {
+            while (isActive && streamId.isNotBlank() && !leaving) {
+                try {
+                    val heartbeat = withContext(Dispatchers.IO) {
+                        AuthApi.post("/api/public-live/streams/$streamId/heartbeat", JSONObject(), authToken)
+                    }
+                    if (heartbeat.status in 200..299) {
+                        viewerCountLabel.text = "👁 ${heartbeat.body.optInt("viewer_count")}"
+                        likesCountLabel.text = "♥ ${heartbeat.body.optInt("likes_count")}"
+                    } else if (heartbeat.status == 404) {
+                        status.text = "انتهى البث"
+                        leaveAndFinish()
+                        return@launch
+                    }
+                } catch (_: Exception) { }
+                try {
+                    val response = withContext(Dispatchers.IO) {
+                        AuthApi.get("/api/public-live/streams/$streamId/messages", authToken)
+                    }
+                    if (response.status in 200..299) {
+                        val messages = response.body.optJSONArray("messages")
+                        commentsList.removeAllViews()
+                        if (messages != null) {
+                            val start = (messages.length() - 4).coerceAtLeast(0)
+                            for (i in start until messages.length()) {
+                                val item = messages.optJSONObject(i) ?: continue
+                                val name = item.optString("display_name", "مستخدم").take(24)
+                                val message = item.optString("message", "").take(140)
+                                commentsList.addView(label("$name: $message", 12f, Color.WHITE).apply {
+                                    maxLines = 1
+                                    ellipsize = android.text.TextUtils.TruncateAt.END
+                                    setPadding(dp(3), dp(2), dp(3), dp(2))
+                                })
+                            }
+                        }
+                    }
+                } catch (_: Exception) { }
+                delay(4000)
+            }
+        }
+    }
+
+    private fun sendLiveComment() {
+        val message = commentInput.text.toString().trim().take(500)
+        if (message.isBlank() || streamId.isBlank() || leaving) return
+        commentInput.isEnabled = false
+        scope.launch {
+            try {
+                val response = withContext(Dispatchers.IO) {
+                    AuthApi.post("/api/public-live/streams/$streamId/messages",
+                        JSONObject().put("message", message), authToken)
+                }
+                if (response.status !in 200..299) {
+                    val error = response.body.optString("error", "تعذر إرسال التعليق")
+                    Toast.makeText(this@PublicLiveActivity, error, Toast.LENGTH_SHORT).show()
+                } else {
+                    commentInput.setText("")
+                }
+            } catch (_: Exception) {
+                Toast.makeText(this@PublicLiveActivity, "تعذر الاتصال لإرسال التعليق", Toast.LENGTH_SHORT).show()
+            } finally {
+                commentInput.isEnabled = true
+            }
+        }
+    }
+
+    private fun likeLive() {
+        if (streamId.isBlank() || leaving) return
+        scope.launch {
+            try {
+                val response = withContext(Dispatchers.IO) {
+                    AuthApi.post("/api/public-live/streams/$streamId/like", JSONObject(), authToken)
+                }
+                if (response.status in 200..299) {
+                    likesCountLabel.text = "♥ ${response.body.optInt("likes_count")}"
+                } else {
+                    Toast.makeText(this@PublicLiveActivity,
+                        response.body.optString("error", "تعذر تسجيل الإعجاب"), Toast.LENGTH_SHORT).show()
+                }
+            } catch (_: Exception) {
+                Toast.makeText(this@PublicLiveActivity, "تعذر تسجيل الإعجاب", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     private fun showVideo(track: VideoTrack, mirror: Boolean) {
@@ -366,6 +561,9 @@ class PublicLiveActivity : ComponentActivity() {
     }
 
     private fun leaveAndFinish() {
+        if (leaving) return
+        leaving = true
+        livePollingJob?.cancel()
         scope.launch {
             val id = streamId
             try {
@@ -376,11 +574,19 @@ class PublicLiveActivity : ComponentActivity() {
                 }
             } catch (_: Exception) {}
             try { room?.disconnect() } catch (_: Exception) {}
+            connected = false
+            streamId = ""
             finish()
         }
     }
 
+    @Deprecated("Deprecated in Android")
+    override fun onBackPressed() {
+        if (streamId.isNotBlank()) leaveAndFinish() else super.onBackPressed()
+    }
+
     override fun onDestroy() {
+        livePollingJob?.cancel()
         clearVideo(); cameraProvider?.unbindAll(); scope.cancel()
         if (connected) try { room?.disconnect() } catch (_: Exception) {}
         super.onDestroy()
