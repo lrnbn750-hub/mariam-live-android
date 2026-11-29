@@ -641,7 +641,11 @@ class PublicLiveActivity : ComponentActivity() {
             }
         }
         left.addView(viewerCountLabel, LinearLayout.LayoutParams(-2, if (isHost) dp(46) else dp(30)).apply { marginEnd = dp(8) })
-        topViewers = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        viewerCountLabel.setOnClickListener { showOnlineViewers() }
+        topViewers = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setOnClickListener { showOnlineViewers() }
+        }
         left.addView(topViewers)
         topLayer.addView(left, FrameLayout.LayoutParams(-2, dp(52), Gravity.LEFT or Gravity.TOP).apply { leftMargin = dp(10); topMargin = dp(6) })
 
@@ -720,8 +724,12 @@ class PublicLiveActivity : ComponentActivity() {
             val regionChip = LinearLayout(this).apply {
                 gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), 0, dp(8), 0); background = pillBg(GLASS, 16)
             }
-            regionChip.addView(label("Region List", 12f))
+            regionChip.addView(label("الترند", 12f))
             regionChip.addView(IconView(Ic.BARS), LinearLayout.LayoutParams(dp(14), dp(14)).apply { marginStart = dp(6) })
+            regionChip.isClickable = true
+            regionChip.setOnClickListener { showTrendStatus() }
+            rankChip.isClickable = true
+            rankChip.setOnClickListener { showTrendStatus() }
             chips.addView(regionChip, LinearLayout.LayoutParams(-2, dp(30)))
             row2.addView(chips, FrameLayout.LayoutParams(-2, -1, Gravity.RIGHT).apply { rightMargin = dp(10) })
         }
@@ -953,6 +961,33 @@ class PublicLiveActivity : ComponentActivity() {
     }
 
     private fun rankColors() = intArrayOf(GOLD, 0xFFC0C8D4.toInt(), 0xFFCD7F32.toInt())
+
+    private fun showOnlineViewers() {
+        val viewers = lastTopViewers
+        if (viewers.length() == 0) {
+            AlertDialog.Builder(this).setTitle("المتواجدون الآن")
+                .setMessage("لا توجد أسماء متاحة حالياً، يتم تحديث العدد تلقائياً.")
+                .setPositiveButton("حسناً", null).show()
+            return
+        }
+        val rows = ArrayList<String>()
+        for (i in 0 until viewers.length()) {
+            val item = viewers.optJSONObject(i) ?: continue
+            val name = item.optString("display_name").ifBlank { "مستخدم" }
+            rows.add("${i + 1}. $name")
+        }
+        AlertDialog.Builder(this).setTitle("أوائل المتواجدين الآن")
+            .setItems(rows.toTypedArray(), null)
+            .setPositiveButton("إغلاق", null).show()
+    }
+
+    private fun showTrendStatus() {
+        val rank = regionRankLabel?.text?.toString().orEmpty().ifBlank { "—" }
+        val points = beansLabel.text?.toString().orEmpty().ifBlank { "0" }
+        AlertDialog.Builder(this).setTitle("ترند البث العام")
+            .setMessage("ترتيب البث: $rank\nنقاط الترند اليوم: $points")
+            .setPositiveButton("حسناً", null).show()
+    }
 
     private fun refreshTopViewers(viewers: JSONArray) {
         topViewers.removeAllViews()
