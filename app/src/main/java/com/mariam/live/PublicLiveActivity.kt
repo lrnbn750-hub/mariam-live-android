@@ -739,8 +739,9 @@ class PublicLiveActivity : ComponentActivity() {
             val regionChip = LinearLayout(this).apply {
                 gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), 0, dp(8), 0); background = pillBg(GLASS, 16)
             }
-            regionChip.addView(label("الترند", 12f))
-            regionChip.addView(IconView(Ic.BARS), LinearLayout.LayoutParams(dp(14), dp(14)).apply { marginStart = dp(6) })
+            trendPointsLabel = label("0", 13f, Color.WHITE).apply { typeface = Typeface.DEFAULT_BOLD }
+            regionChip.addView(trendPointsLabel)
+            regionChip.addView(IconView(Ic.FLAME), LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginStart = dp(4) })
             regionChip.isClickable = true
             regionChip.setOnClickListener { showPublicLiveTrending() }
             rankChip.isClickable = true
