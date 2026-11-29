@@ -150,7 +150,8 @@ class PublicLiveActivity : Activity() {
         isHost = host
         val liveRoom = LiveKit.create(applicationContext)
         room = liveRoom
-        liveRoom.events.collectIn(scope) { event ->
+        scope.launch {
+          liveRoom.events.collect { event ->
             when (event) {
                 is RoomEvent.TrackSubscribed -> {
                     val track = event.track as? VideoTrack
@@ -161,6 +162,7 @@ class PublicLiveActivity : Activity() {
                 }
                 else -> Unit
             }
+          }
         }
         liveRoom.connect(serverUrl, token)
         connected = true
