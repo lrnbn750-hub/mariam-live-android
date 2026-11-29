@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - feature/bak-live-public-stream-pk-foundation
+      - feature/public-live-trend-online-gifts
     paths:
       - backend/public-live.js
       - backend/public-live-migration.sql
