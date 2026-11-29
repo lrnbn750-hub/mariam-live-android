@@ -855,3 +855,5 @@ module.exports = function registerPublicLiveRoutes(app, db, authenticateToken) {
     }
   });
 };
+
+// BAK LIVE public camera stale-host cleanup deployment trigger
