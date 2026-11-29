@@ -18,6 +18,7 @@ on:
       - feature/bak-live-room-music-chat-fix-2026-11-28
       - feature/bak-live-public-stream-pk-foundation
       - feature/public-live-trend-online-gifts
+      - fix/bak-live-public-camera-cleanup-2026-11-29
       - feature/bak-live-white-room-tools-aladdin-svga
       - branding/bak-live-package
       - feature/live-room-chat-bubbles
