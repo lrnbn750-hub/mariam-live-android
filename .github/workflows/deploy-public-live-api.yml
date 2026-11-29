@@ -44,19 +44,18 @@ jobs:
           ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes mariam-admin@185.174.252.118 'bash -s' <<'REMOTE'
           set -euo pipefail
           cd /opt/mariam-live/backend
-          ENV_FILE=""
-          for candidate in .env /opt/mariam-live/.env .env.production /opt/mariam-live/.env.production; do
-            if [ -f "$candidate" ] && sudo -n grep -qE '^[[:space:]]*DB_NAME=' "$candidate" && sudo -n grep -qE '^[[:space:]]*DB_USER=' "$candidate"; then
-              ENV_FILE="$candidate"
-              break
-            fi
+          DB_NAME=""
+          for candidate_db in $(sudo -n -u postgres psql -d postgres -Atqc "SELECT datname FROM pg_database WHERE datallowconn AND NOT datistemplate AND datname <> 'postgres'"); do
+            has_users="$(sudo -n -u postgres psql -d "$candidate_db" -Atqc "SELECT (to_regclass('public.users') IS NOT NULL AND to_regclass('public.user_profiles') IS NOT NULL)")"
+            if [ "$has_users" = "t" ]; then DB_NAME="$candidate_db"; break; fi
           done
-          test -n "$ENV_FILE" || { echo "Backend database environment file not found"; exit 21; }
-          DB_NAME="$(sudo -n node -e 'const p=require("dotenv").parse(require("fs").readFileSync(process.argv[1])); process.stdout.write(p.DB_NAME || "")' "$ENV_FILE")"
-          test -n "$DB_NAME" || { echo "DB_NAME is missing"; exit 22; }
+          test -n "$DB_NAME" || { echo "Could not identify the BAK LIVE database"; exit 21; }
 
-          DB_USER="$(sudo -n node -e 'const p=require("dotenv").parse(require("fs").readFileSync(process.argv[1])); process.stdout.write(p.DB_USER || "")' "$ENV_FILE")"
-          test -n "$DB_USER" || { echo "DB_USER is missing"; exit 23; }
+          DB_USER="$(sudo -n -u postgres psql -d "$DB_NAME" -Atqc "SELECT usename FROM pg_stat_activity WHERE datname=current_database() AND usename <> 'postgres' GROUP BY usename ORDER BY COUNT(*) DESC LIMIT 1")"
+          if [ -z "$DB_USER" ]; then
+            DB_USER="$(sudo -n -u postgres psql -d "$DB_NAME" -Atqc "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname=current_database()")"
+          fi
+          test -n "$DB_USER" || { echo "Could not identify the BAK LIVE database application role"; exit 22; }
 
           sudo -n -u postgres psql -v ON_ERROR_STOP=1 -d "$DB_NAME" -v app_role="$DB_USER" -f /tmp/bak-live-public-live.sql
 
