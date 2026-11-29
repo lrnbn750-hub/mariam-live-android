@@ -1,5 +1,8 @@
 package com.mariam.live
 
+import com.mariam.live.data.GiftRepository
+import com.mariam.live.model.Gift
+
 // Complete uploaded camera-live activity source.
 
 import android.Manifest
@@ -76,6 +79,10 @@ class PublicLiveActivity : ComponentActivity() {
     private var cameraDisabled = false
     private var leaving = false
     private var livePollingJob: Job? = null
+    private var giftPollingJob: Job? = null
+    private val giftRepository = GiftRepository()
+    private var lastPublicGiftEventId = 0L
+    private var publicGiftFeedInitialized = false
 
     // ---- live screen views ----
     private lateinit var viewerCountLabel: TextView
@@ -779,7 +786,7 @@ class PublicLiveActivity : ComponentActivity() {
         if (isHost) {
             val barFrame = FrameLayout(this).apply { setPadding(dp(8), dp(6), dp(8), dp(12)) }
             val l = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-            l.addView(iconButton(Ic.GIFT, 46, 32) { comingSoon() }, LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(8) })
+            l.addView(iconButton(Ic.GIFT, 46, 32) { showPublicGiftPicker() }, LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(8) })
             l.addView(iconButton(Ic.CHEST, 46, 32) { comingSoon() }, LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(8) })
             l.addView(FrameLayout(this).apply {
                 addView(TextView(this@PublicLiveActivity).apply {
@@ -805,7 +812,7 @@ class PublicLiveActivity : ComponentActivity() {
             bottomLayer.addView(barFrame, LinearLayout.LayoutParams(-1, -2))
         } else {
             val bg = GLASS
-            bar.addView(iconButton(Ic.GIFT, 48, 30, bg) { comingSoon() }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(8) })
+            bar.addView(iconButton(Ic.GIFT, 48, 30, bg) { showPublicGiftPicker() }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(8) })
             val likeBtn = iconButton(Ic.LIPS, 48, 30, bg) { likeLive(); likeAnchor?.let { floatHeart(it) } }
             likeAnchor = likeBtn
             bar.addView(likeBtn, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(8) })
@@ -1289,6 +1296,7 @@ class PublicLiveActivity : ComponentActivity() {
         }
         status.visibility = View.GONE
         startLivePolling()
+        startPublicGiftWatch()
     }
 
     private fun onLikesChanged(likes: Int) {
@@ -1340,6 +1348,117 @@ class PublicLiveActivity : ComponentActivity() {
                 delay(4000)
             }
         }
+    }
+
+    private fun publicGiftArtwork(giftId: String): Int = when (giftId.lowercase()) {
+        "butterfly", "crystal_butterfly" -> R.drawable.gift_crystal_butterfly
+        "rose", "golden_rose", "rose_bouquet" -> R.drawable.gift_rose_bouquet
+        "donut" -> R.drawable.gift_donut
+        "magic_star" -> R.drawable.gift_magic_star
+        "pink_kiss" -> R.drawable.gift_pink_kiss
+        "magic_lantern" -> R.drawable.gift_magic_lantern
+        "ruby_ring" -> R.drawable.gift_ruby_ring
+        "royal_crown" -> R.drawable.gift_royal_crown
+        else -> 0
+    }
+
+    private fun showPublicGiftPicker() {
+        if (streamId.isBlank() || leaving) return
+        if (isHost) {
+            Toast.makeText(this, "أنت صاحب البث، لا يمكنك إرسال هدية لنفسك", Toast.LENGTH_SHORT).show()
+            return
+        }
+        scope.launch {
+            try {
+                val catalogResponse = withContext(Dispatchers.IO) { giftRepository.loadCatalog(authToken) }
+                if (catalogResponse.status !in 200..299) {
+                    Toast.makeText(this@PublicLiveActivity, catalogResponse.body.optString("error", "تعذر تحميل الهدايا"), Toast.LENGTH_LONG).show()
+                    return@launch
+                }
+                val gifts = giftRepository.getGifts()
+                if (gifts.isEmpty()) { Toast.makeText(this@PublicLiveActivity, "لا توجد هدايا متاحة حالياً", Toast.LENGTH_SHORT).show(); return@launch }
+                val walletResponse = withContext(Dispatchers.IO) { AuthApi.get("/api/wallet", authToken) }
+                val wallet = if (walletResponse.status in 200..299) walletResponse.body.optJSONObject("wallet") ?: walletResponse.body else null
+                showPublicGiftCatalog(gifts, wallet?.optLong("recharge_coins"))
+            } catch (_: Exception) { Toast.makeText(this@PublicLiveActivity, "تعذر الاتصال بخادم الهدايا", Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    private fun showPublicGiftCatalog(gifts: List<Gift>, coins: Long?) {
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(12), dp(14), dp(12)); background = pillBg(0xFF19151D.toInt(), 18) }
+        val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        header.addView(label("إرسال هدية إلى $hostName", 15f, Color.WHITE, true), LinearLayout.LayoutParams(0, dp(42), 1f))
+        header.addView(label("🪙 " + (coins?.toString() ?: "—"), 12f, GOLD, true))
+        content.addView(header)
+        val scroll = ScrollView(this)
+        val grid = GridLayout(this).apply { columnCount = 3; useDefaultMargins = false }
+        gifts.forEach { gift ->
+            val tile = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(5), dp(8), dp(5), dp(8)); background = pillBg(0x332FFFFFF, 12); isClickable = true; isFocusable = true }
+            val art = ImageView(this).apply {
+                val res = publicGiftArtwork(gift.id)
+                if (res != 0) setImageResource(res) else setImageDrawable(GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFF49354F.toInt()); setStroke(dp(1), GOLD) })
+                scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = gift.name
+            }
+            tile.addView(art, LinearLayout.LayoutParams(dp(58), dp(58)))
+            tile.addView(label(gift.name, 11f, Color.WHITE, true).apply { gravity = Gravity.CENTER; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(-1, dp(24)))
+            tile.addView(label("${gift.price} 🪙", 10f, GOLD).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(-1, dp(20)))
+            tile.setOnClickListener { showPublicGiftQuantity(gift) }
+            grid.addView(tile, GridLayout.LayoutParams().apply { width = 0; height = dp(112); columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f); setMargins(dp(3), dp(3), dp(3), dp(3)) })
+        }
+        scroll.addView(grid)
+        content.addView(scroll, LinearLayout.LayoutParams(-1, dp(330)))
+        AlertDialog.Builder(this).setView(content).setNegativeButton("إغلاق", null).show()
+    }
+
+    private fun showPublicGiftQuantity(gift: Gift) {
+        val input = EditText(this).apply { inputType = android.text.InputType.TYPE_CLASS_NUMBER; setText("1"); gravity = Gravity.CENTER; setSelectAllOnFocus = true }
+        AlertDialog.Builder(this).setTitle(gift.name)
+            .setMessage("السعر: ${gift.price} عملة للواحدة\nالمستلم: $hostName")
+            .setView(input).setPositiveButton("إرسال") { _, _ ->
+                val quantity = input.text.toString().toIntOrNull() ?: 0
+                if (quantity !in 1..99) Toast.makeText(this, "اختر كمية من 1 إلى 99", Toast.LENGTH_SHORT).show() else sendPublicGift(gift, quantity)
+            }.setNegativeButton("إلغاء", null).show()
+    }
+
+    private fun sendPublicGift(gift: Gift, quantity: Int) {
+        if (streamId.isBlank() || leaving || isHost) return
+        scope.launch {
+            try {
+                val response = withContext(Dispatchers.IO) { giftRepository.sendPublicGift(streamId, gift.id, quantity, authToken) }
+                if (response.status in 200..299) Toast.makeText(this@PublicLiveActivity, "تم إرسال ${gift.name} ×$quantity إلى $hostName", Toast.LENGTH_SHORT).show()
+                else Toast.makeText(this@PublicLiveActivity, response.body.optString("error", "تعذر إرسال الهدية"), Toast.LENGTH_LONG).show()
+            } catch (_: Exception) { Toast.makeText(this@PublicLiveActivity, "تعذر الاتصال بالخادم، لم نؤكد إرسال الهدية", Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    private fun startPublicGiftWatch() {
+        giftPollingJob?.cancel(); lastPublicGiftEventId = 0L; publicGiftFeedInitialized = false
+        giftPollingJob = scope.launch {
+            while (isActive && connected && streamId.isNotBlank() && !leaving) {
+                try {
+                    val (response, events) = withContext(Dispatchers.IO) { giftRepository.loadPublicEvents(streamId, lastPublicGiftEventId, authToken) }
+                    if (response.status in 200..299) {
+                        if (!publicGiftFeedInitialized) { lastPublicGiftEventId = events.maxOfOrNull { it.id } ?: 0L; publicGiftFeedInitialized = true }
+                        else events.forEach { event -> if (event.id > lastPublicGiftEventId) { showPublicGiftEvent(event); lastPublicGiftEventId = event.id } }
+                    }
+                } catch (_: CancellationException) { break } catch (_: Exception) { }
+                delay(2500)
+            }
+        }
+    }
+
+    private fun showPublicGiftEvent(event: GiftRepository.GiftEvent) {
+        val layer = overlay ?: return
+        if (isFinishing || isDestroyed) return
+        val card = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), dp(8), dp(14), dp(8)); background = pillBg(0xE6221828.toInt(), 22); elevation = dp(8).toFloat() }
+        val art = ImageView(this).apply { val res = publicGiftArtwork(event.giftId); if (res != 0) setImageResource(res); scaleType = ImageView.ScaleType.FIT_CENTER }
+        card.addView(art, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(8) })
+        card.addView(label("${event.senderName} أرسل ${event.name} ×${event.quantity}", 13f, GOLD, true).apply { maxLines = 2 }, LinearLayout.LayoutParams(0, -2, 1f))
+        layer.addView(card, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER).apply { leftMargin = dp(24); rightMargin = dp(24) })
+        card.alpha = 0f; card.scaleX = 0.82f; card.scaleY = 0.82f
+        card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(DecelerateInterpolator()).withEndAction {
+            card.postDelayed({ card.animate().alpha(0f).translationY(-dp(18).toFloat()).setDuration(220).withEndAction { layer.removeView(card) }.start() }, 2300)
+        }.start()
     }
 
     private fun sendLiveComment() {
@@ -1413,6 +1532,7 @@ class PublicLiveActivity : ComponentActivity() {
         if (leaving) return
         leaving = true
         livePollingJob?.cancel()
+        giftPollingJob?.cancel()
         scope.launch {
             val id = streamId
             try {
@@ -1436,6 +1556,7 @@ class PublicLiveActivity : ComponentActivity() {
 
     override fun onDestroy() {
         livePollingJob?.cancel()
+        giftPollingJob?.cancel()
         clearVideo(); cameraProvider?.unbindAll(); scope.cancel()
         if (connected) try { room?.disconnect() } catch (_: Exception) {}
         super.onDestroy()
