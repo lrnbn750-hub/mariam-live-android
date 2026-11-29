@@ -244,7 +244,6 @@ module.exports = function registerPublicLiveRoutes(app, db, authenticateToken) {
         `SELECT
            COALESCE(t.points,0)
            + COALESCE(g.gift_points,0)
-           + COALESCE(t.comment_count,0)*2
            - CASE WHEN g.last_gift_at IS NULL THEN 0
              ELSE LEAST(COALESCE(g.gift_points,0),
                FLOOR(GREATEST(0,EXTRACT(EPOCH FROM (NOW()-g.last_gift_at))-5)/3)::bigint)
@@ -272,7 +271,7 @@ module.exports = function registerPublicLiveRoutes(app, db, authenticateToken) {
            GROUP BY stream_id
          ) g ON g.stream_id=s.id
          WHERE s.status='live' AND s.id<>$1
-           AND (COALESCE(t.points,0)+COALESCE(t.comment_count,0)*2+COALESCE(g.gift_points,0)
+           AND (COALESCE(t.points,0)+COALESCE(g.gift_points,0)
              - CASE WHEN g.last_gift_at IS NULL THEN 0 ELSE LEAST(COALESCE(g.gift_points,0),
                FLOOR(GREATEST(0,EXTRACT(EPOCH FROM (NOW()-g.last_gift_at))-5)/3)::bigint) END) > $2`,
         [streamId, trendPoints]
