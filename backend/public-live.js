@@ -57,7 +57,7 @@ module.exports = function registerPublicLiveRoutes(app, db, authenticateToken) {
   app.get("/api/public-live/streams", authenticateToken, async (req, res) => {
     try {
       const result = await db.query(
-        `SELECT s.id,s.host_user_id,s.livekit_room_name,s.title,s.viewer_count,s.likes_count,s.started_at,
+        `SELECT s.id,s.host_user_id,s.livekit_room_name,s.title,(SELECT COUNT(*)::int FROM live_stream_viewers v WHERE v.stream_id=s.id AND v.last_seen_at>NOW()-INTERVAL '45 seconds') AS viewer_count,s.likes_count,s.started_at,
                 COALESCE(p.display_name,u.username) AS host_name,p.avatar_url
          FROM live_streams s JOIN users u ON u.id=s.host_user_id
          LEFT JOIN user_profiles p ON p.user_id=u.id
@@ -215,6 +215,7 @@ module.exports = function registerPublicLiveRoutes(app, db, authenticateToken) {
       );
       if (!result.rows.length) return fail(res, 404, "Active stream not found or you are not its host");
       await db.query("DELETE FROM live_stream_viewers WHERE stream_id=$1", [streamId]);
+      await db.query("UPDATE live_pk_matches SET status=CASE WHEN status='active' THEN 'completed' ELSE 'cancelled' END, completed_at=NOW(), winner_user_id=CASE WHEN status='active' AND score_a>score_b THEN host_a_id WHEN status='active' AND score_b>score_a THEN host_b_id ELSE NULL END WHERE (stream_a_id=$1 OR stream_b_id=$1) AND status IN ('pending','countdown','active')", [streamId]);
       if (roomService) {
         try { await roomService.deleteRoom(result.rows[0].livekit_room_name); }
         catch (error) { console.warn("Delete public live room:", error.message); }
@@ -311,6 +312,7 @@ module.exports = function registerPublicLiveRoutes(app, db, authenticateToken) {
       const target = await getStream(targetStreamId);
       if (!target) return fail(res, 404, "Target live stream not found");
       if (String(target.host_user_id) === String(req.userId)) return fail(res, 400, "You cannot invite yourself");
+      await db.query("UPDATE live_pk_matches SET status='expired',completed_at=NOW() WHERE status='pending' AND invited_at<=NOW()-INTERVAL '30 seconds'");
       const result = await db.query(
         `INSERT INTO live_pk_matches(stream_a_id,stream_b_id,host_a_id,host_b_id,invited_by)
          VALUES($1,$2,$3,$4,$3) RETURNING *`,
