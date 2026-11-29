@@ -598,12 +598,8 @@ class HomeActivity : Activity() {
             .setPositiveButton("بحث"){_,_->searchQuery=input.text.toString().trim();buildCards()}.show()
     }
     private fun showCreateRoomDialog(){
-        android.app.AlertDialog.Builder(this)
-            .setTitle("إنشاء بث أو غرفة")
-            .setItems(arrayOf("بث مباشر بالكاميرا", "غرفة صوتية")) { _, which ->
-                if (which == 0) startActivity(Intent(this, PublicLiveActivity::class.java))
-                else startActivity(Intent(this, RoomSetupActivity::class.java))
-            }.setNegativeButton("إلغاء", null).show()
+        // زر المايك يفتح إعداد البث مباشرة؛ اختيار النوع يتم داخل الصفحة نفسها.
+        startActivity(Intent(this, RoomSetupActivity::class.java))
     }
     @Deprecated("Deprecated in Android API; retained for broad device compatibility")
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
