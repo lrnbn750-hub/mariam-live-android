@@ -427,7 +427,7 @@ private class LiveCameraView(private val act: Activity) : TextureView(act), Text
             if (id == null) id = manager.cameraIdList.firstOrNull() ?: return
             val ch = manager.getCameraCharacteristics(id)
             usingFront = ch.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_FRONT
-            afContinuous = ch.get(CameraCharacteristics.CONTROL_AVAILABLE_AF_MODES)
+            afContinuous = ch.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)
                 ?.contains(CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE) == true
             val map = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: return
             val sizes = map.getOutputSizes(SurfaceTexture::class.java) ?: return
