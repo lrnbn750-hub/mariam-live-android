@@ -1393,7 +1393,7 @@ class PublicLiveActivity : ComponentActivity() {
         val scroll = ScrollView(this)
         val grid = GridLayout(this).apply { columnCount = 3; useDefaultMargins = false }
         gifts.forEach { gift ->
-            val tile = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(5), dp(8), dp(5), dp(8)); background = pillBg(0x332FFFFFF, 12); isClickable = true; isFocusable = true }
+            val tile = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(5), dp(8), dp(5), dp(8)); background = pillBg(0x33FFFFFF, 12); isClickable = true; isFocusable = true }
             val art = ImageView(this).apply {
                 val res = publicGiftArtwork(gift.id)
                 if (res != 0) setImageResource(res) else setImageDrawable(GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFF49354F.toInt()); setStroke(dp(1), GOLD) })
