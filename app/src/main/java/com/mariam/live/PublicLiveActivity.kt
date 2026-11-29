@@ -79,6 +79,8 @@ class PublicLiveActivity : ComponentActivity() {
     private var cameraDisabled = false
     private var leaving = false
     private var livePollingJob: Job? = null
+    private var heartbeatJob: Job? = null
+    private var heartbeatFailures = 0
     private var giftPollingJob: Job? = null
     private val giftRepository = GiftRepository()
     private var lastPublicGiftEventId = 0L
@@ -1326,33 +1328,72 @@ class PublicLiveActivity : ComponentActivity() {
 
     private fun startLivePolling() {
         livePollingJob?.cancel()
-        livePollingJob = scope.launch {
+        heartbeatJob?.cancel()
+        heartbeatFailures = 0
+
+        // Keep the host/viewer lease alive independently of comment loading.
+        heartbeatJob = scope.launch {
             while (isActive && streamId.isNotBlank() && !leaving) {
                 try {
                     val heartbeat = withContext(Dispatchers.IO) {
                         AuthApi.post("/api/public-live/streams/$streamId/heartbeat", JSONObject(), authToken)
                     }
-                    if (heartbeat.status in 200..299) {
-                        viewerCountLabel.text = "${heartbeat.body.optInt("viewer_count")}"
-                        lastTopViewers = heartbeat.body.optJSONArray("top_viewers") ?: JSONArray()
-                        refreshTopViewers(lastTopViewers)
-                        onLikesChanged(heartbeat.body.optInt("likes_count"))
-                        if (heartbeat.body.has("trend_points")) beansLabel.text = heartbeat.body.optLong("trend_points").toString()
-                        val rank = heartbeat.body.optInt("region_rank", 0)
-                        if (rank > 0) { regionRankLabel?.text = ordinal(rank); regionRankChip?.visibility = View.VISIBLE }
-                    } else if (heartbeat.status == 404) {
-                        notify("انتهى البث")
-                        leaveAndFinish()
-                        return@launch
+                    when {
+                        heartbeat.status in 200..299 -> {
+                            heartbeatFailures = 0
+                            viewerCountLabel.text = "${heartbeat.body.optInt("viewer_count")}"
+                            lastTopViewers = heartbeat.body.optJSONArray("top_viewers") ?: JSONArray()
+                            refreshTopViewers(lastTopViewers)
+                            onLikesChanged(heartbeat.body.optInt("likes_count"))
+                            if (heartbeat.body.has("trend_points")) beansLabel.text = heartbeat.body.optLong("trend_points").toString()
+                            val rank = heartbeat.body.optInt("region_rank", 0)
+                            if (rank > 0) { regionRankLabel?.text = ordinal(rank); regionRankChip?.visibility = View.VISIBLE }
+                        }
+                        heartbeat.status == 404 || heartbeat.status == 410 -> {
+                            notify("انتهى البث")
+                            leaveAndFinish()
+                            return@launch
+                        }
+                        heartbeat.status == 401 -> {
+                            notify("انتهت الجلسة، سجّل الدخول")
+                            leaveAndFinish()
+                            return@launch
+                        }
+                        heartbeat.status == 403 -> {
+                            notify("لم يعد مسموحاً لك بالبقاء في هذا البث")
+                            leaveAndFinish()
+                            return@launch
+                        }
+                        else -> heartbeatFailures++
                     }
-                } catch (_: Exception) { }
+                } catch (_: CancellationException) {
+                    return@launch
+                } catch (_: Exception) {
+                    heartbeatFailures++
+                }
+
+                if (heartbeatFailures >= 3) {
+                    status.text = "الاتصال ضعيف... جاري إعادة المحاولة"
+                    status.visibility = View.VISIBLE
+                } else if (heartbeatFailures == 0 && status.visibility == View.VISIBLE && connected) {
+                    status.visibility = View.GONE
+                }
+                delay(5000)
+            }
+        }
+
+        // Comments are polled separately so a slow comment request cannot delay heartbeat.
+        livePollingJob = scope.launch {
+            while (isActive && streamId.isNotBlank() && !leaving) {
                 try {
                     val response = withContext(Dispatchers.IO) {
                         AuthApi.get("/api/public-live/streams/$streamId/messages", authToken)
                     }
                     if (response.status in 200..299) renderMessages(response.body.optJSONArray("messages"))
+                } catch (_: CancellationException) {
+                    return@launch
                 } catch (_: Exception) { }
-                delay(4000)
+                delay(3000)
             }
         }
     }
@@ -1539,6 +1580,7 @@ class PublicLiveActivity : ComponentActivity() {
         if (leaving) return
         leaving = true
         livePollingJob?.cancel()
+        heartbeatJob?.cancel()
         giftPollingJob?.cancel()
         scope.launch {
             val id = streamId
@@ -1563,6 +1605,7 @@ class PublicLiveActivity : ComponentActivity() {
 
     override fun onDestroy() {
         livePollingJob?.cancel()
+        heartbeatJob?.cancel()
         giftPollingJob?.cancel()
         clearVideo(); cameraProvider?.unbindAll(); scope.cancel()
         if (connected) try { room?.disconnect() } catch (_: Exception) {}
