@@ -56,7 +56,7 @@ jobs:
           node --check src/routes/public-live.js
 
           rm -f /tmp/bak-live-public-live.js /tmp/bak-live-public-live.sql
-          pm2 restart mariam-live-api --update-env
+          sudo -n /usr/local/sbin/restart-mariam-live
 
           healthy=0
           for attempt in $(seq 1 15); do
