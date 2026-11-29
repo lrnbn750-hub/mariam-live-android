@@ -6,6 +6,7 @@ on:
     branches:
       - feature/bak-live-public-stream-pk-foundation
       - feature/public-live-trend-online-gifts
+      - fix/bak-live-public-camera-cleanup-2026-11-29
     paths:
       - backend/public-live.js
       - backend/public-live-migration.sql
