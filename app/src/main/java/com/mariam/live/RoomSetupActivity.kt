@@ -704,6 +704,7 @@ class RoomSetupActivity : Activity() {
     private lateinit var tabsRow: LinearLayout
     private lateinit var tabMulti: TextView
     private lateinit var tabVoice: TextView
+    private lateinit var tabPublicCamera: TextView
     private lateinit var startButton: FrameLayout
     private lateinit var startLabel: TextView
     private lateinit var statusCover: View
@@ -719,7 +720,7 @@ class RoomSetupActivity : Activity() {
     private var placeholder: Bitmap? = null
     private var announcement = ""
     private var cardAlpha = 76
-    private var selectedBroadcastMode = "audio" // "audio" = 8 seats, "camera6" = multi-guest camera
+    private var selectedBroadcastMode = "audio" // audio, camera6 (multi-guest), public_camera
     private var selectedCapacity = 8
 
     private companion object {
@@ -983,11 +984,26 @@ class RoomSetupActivity : Activity() {
         }
         tabMulti = tabLabel("بث متعدد الضيوف").apply { setOnClickListener { if (selectedBroadcastMode != "camera6") applyMode("camera6", true) } }
         tabVoice = tabLabel("بث صوتي").apply { setOnClickListener { if (selectedBroadcastMode != "audio") applyMode("audio", true) } }
+        tabPublicCamera = tabLabel("بث كاميرا").apply {
+            setOnClickListener {
+                val auth = getSharedPreferences("MariamLive", MODE_PRIVATE).getString("token", "").orEmpty()
+                if (auth.isBlank()) { toast("سجّل الدخول أولاً"); return@setOnClickListener }
+                val liveTitle = titleInput.text.toString().trim().ifBlank { "بث مباشر" }
+                val category = listOf("emotional", "interests", "games", "dating", "chat")
+                    .getOrElse(selectedCategory) { "chat" }
+                startActivity(Intent(this@RoomSetupActivity, PublicLiveActivity::class.java)
+                    .putExtra("launch_camera_preview", true)
+                    .putExtra("live_title", liveTitle)
+                    .putExtra("live_category", category)
+                    .putExtra("live_announcement", announcement.isNotBlank()))
+            }
+        }
         tabsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             clipChildren = false
             addView(tabMulti, LinearLayout.LayoutParams(-2, -2))
             addView(tabVoice, LinearLayout.LayoutParams(-2, -2))
+            addView(tabPublicCamera, LinearLayout.LayoutParams(-2, -2))
         }
         val tabsHost = FrameLayout(this).apply {
             clipChildren = false
@@ -1066,13 +1082,14 @@ class RoomSetupActivity : Activity() {
 
     private fun applyMode(mode: String, animate: Boolean) {
         val voice = mode == "audio"
+        val publicCamera = mode == "public_camera"
         selectedBroadcastMode = mode
         selectedCapacity = if (voice) 8 else 6
         val dur = if (animate) 320L else 0L
 
-        voiceBackdrop.animate().alpha(if (voice) 1f else 0f).setDuration(dur).start()
-        voiceSeats.animate().alpha(if (voice) 1f else 0f).setDuration(dur).start()
-        multiGrid.animate().alpha(if (voice) 0f else 1f).setDuration(dur).start()
+        voiceBackdrop.animate().alpha(if (voice || publicCamera) 1f else 0f).setDuration(dur).start()
+        voiceSeats.animate().alpha(if (voice || publicCamera) 1f else 0f).setDuration(dur).start()
+        multiGrid.animate().alpha(if (voice || publicCamera) 0f else 1f).setDuration(dur).start()
 
         val target = if (voice) 76 else 43
         if (animate) {
@@ -1090,7 +1107,7 @@ class RoomSetupActivity : Activity() {
         }
 
         window.navigationBarColor = Color.parseColor(if (voice) NAV_VOICE else NAV_MULTI)
-        buildToolbar(voice, animate)
+        buildToolbar(voice || publicCamera, animate)
         updateTabs(animate)
     }
 
@@ -1099,13 +1116,19 @@ class RoomSetupActivity : Activity() {
             tabsRow.post { updateTabs(false) }
             return
         }
-        val voice = selectedBroadcastMode == "audio"
-        val sel = if (voice) tabVoice else tabMulti
-        val other = if (voice) tabMulti else tabVoice
+        val selected = when (selectedBroadcastMode) {
+            "audio" -> tabVoice
+            "public_camera" -> tabPublicCamera
+            else -> tabMulti
+        }
         val dur = if (animate) 300L else 0L
-        val shift = screenW / 2f - (sel.left + sel.width / 2f)
-        sel.animate().scaleX(1.38f).scaleY(1.38f).alpha(1f).setDuration(dur).start()
-        other.animate().scaleX(1f).scaleY(1f).alpha(0.55f).setDuration(dur).start()
+        val shift = screenW / 2f - (selected.left + selected.width / 2f)
+        listOf(tabVoice, tabMulti, tabPublicCamera).forEach { tab ->
+            val active = tab === selected
+            tab.animate().scaleX(if (active) 1.28f else 1f)
+                .scaleY(if (active) 1.28f else 1f)
+                .alpha(if (active) 1f else 0.55f).setDuration(dur).start()
+        }
         tabsRow.animate().translationX(shift).setDuration(dur).setInterpolator(DecelerateInterpolator()).start()
     }
 
@@ -1286,6 +1309,20 @@ class RoomSetupActivity : Activity() {
     }
 
     private fun createAndStart(token: String) {
+        if (selectedBroadcastMode == "public_camera") {
+            val liveTitle = titleInput.text.toString().trim().ifBlank { "بث مباشر" }
+            if (token.isBlank()) { toast("سجّل الدخول أولاً"); finish(); return }
+            clearTitleFocus()
+            val category = listOf("emotional", "interests", "games", "dating", "chat")
+                .getOrElse(selectedCategory) { "chat" }
+            startActivity(Intent(this, PublicLiveActivity::class.java)
+                .putExtra("launch_camera_now", true)
+                .putExtra("live_title", liveTitle)
+                .putExtra("live_category", category)
+                .putExtra("live_announcement", announcement.isNotBlank()))
+            finish()
+            return
+        }
         val name = titleInput.text.toString().trim()
         if (name.length < 2) {
             Toast.makeText(this, "اكتب عنوان البث (حرفان على الأقل)", Toast.LENGTH_SHORT).show(); return
