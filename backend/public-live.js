@@ -23,6 +23,7 @@ module.exports = function registerPublicLiveRoutes(app, db, authenticateToken) {
         `UPDATE live_streams
          SET status='ended',ended_at=NOW(),end_reason=$2,viewer_count=0,updated_at=NOW()
          WHERE id=$1 AND status='live'
+           AND last_heartbeat_at < NOW()-INTERVAL '30 seconds'
          RETURNING livekit_room_name`,
         [streamId, reason]
       );
