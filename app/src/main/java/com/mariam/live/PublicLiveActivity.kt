@@ -2,6 +2,7 @@ package com.mariam.live
 
 import android.Manifest
 import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
@@ -10,7 +11,6 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.widget.*
-import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.Preview
@@ -49,6 +49,23 @@ class PublicLiveActivity : ComponentActivity() {
     private var cameraProvider: ProcessCameraProvider? = null
     private var cameraPreview: PreviewView? = null
     private var useFrontCamera = true
+
+    private val hostPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val cameraGranted = grants[Manifest.permission.CAMERA] == true
+        val audioGranted = grants[Manifest.permission.RECORD_AUDIO] == true
+        if (cameraGranted && audioGranted) {
+            startCameraPreview()
+        } else {
+            Toast.makeText(
+                this,
+                "اسمح باستخدام الكاميرا والمايك حتى تتمكن من البث",
+                Toast.LENGTH_LONG
+            ).show()
+            finish()
+        }
+    }
 
     private val categories = listOf(
         "دردشة" to "chat", "المواعدة" to "dating", "الألعاب" to "games",
@@ -164,14 +181,8 @@ class PublicLiveActivity : ComponentActivity() {
     private fun requestHostPermissions() {
         val missing = arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
             .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-        if (missing.isNotEmpty()) ActivityCompat.requestPermissions(this, missing.toTypedArray(), 7201)
+        if (missing.isNotEmpty()) hostPermissionLauncher.launch(missing.toTypedArray())
         else startCameraPreview()
-    }
-
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 7201 && grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) startCameraPreview()
-        else if (requestCode == 7201) { Toast.makeText(this, "اسمح باستخدام الكاميرا والمايك حتى تتمكن من البث", Toast.LENGTH_LONG).show(); finish() }
     }
 
     private fun buildCameraPreviewScreen() {
