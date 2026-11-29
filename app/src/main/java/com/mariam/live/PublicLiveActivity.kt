@@ -66,6 +66,7 @@ class PublicLiveActivity : ComponentActivity() {
     private var streamCategory = "chat"
     private var announcement = false
     private var hostName = ""
+    private var hostUserId = ""
     private var hostAvatarUrl = ""
     private var lastTopViewers = JSONArray()
     private var cameraProvider: ProcessCameraProvider? = null
@@ -576,6 +577,7 @@ class PublicLiveActivity : ComponentActivity() {
                 val stream = created.body.optJSONObject("stream")
                 streamId = stream?.optString("id").orEmpty()
                 hostName = stream?.optString("host_name").orEmpty().ifBlank { hostName }
+                hostUserId = stream?.optString("host_user_id").orEmpty()
                 hostAvatarUrl = stream?.optString("avatar_url").orEmpty()
                 isHost = true
                 buildLiveScreen()
@@ -1130,6 +1132,79 @@ class PublicLiveActivity : ComponentActivity() {
             .hideSoftInputFromWindow(commentInput.windowToken, 0)
     }
 
+    private fun reportPublicLive() {
+        if (streamId.isBlank() || hostUserId.isBlank()) {
+            Toast.makeText(this, "تعذر تحديد صاحب البث", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val reasons = arrayOf("مضايقة أو تحرش", "محتوى غير لائق", "عنف", "احتيال أو إزعاج", "قاصر", "سبب آخر")
+        val keys = arrayOf("harassment", "nudity", "violence", "spam", "underage", "other")
+        AlertDialog.Builder(this).setTitle("الإبلاغ عن البث")
+            .setItems(reasons) { _, which ->
+                scope.launch {
+                    try {
+                        val response = withContext(Dispatchers.IO) {
+                            AuthApi.post("/api/public-live/streams/$streamId/report",
+                                JSONObject().put("reported_user_id", hostUserId)
+                                    .put("reason", keys[which]), authToken)
+                        }
+                        Toast.makeText(this@PublicLiveActivity,
+                            if (response.status in 200..299) "تم إرسال البلاغ للمراجعة"
+                            else response.body.optString("error", "تعذر إرسال البلاغ"),
+                            Toast.LENGTH_LONG).show()
+                    } catch (_: Exception) {
+                        Toast.makeText(this@PublicLiveActivity, "تعذر الاتصال لإرسال البلاغ", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }.setNegativeButton("إلغاء", null).show()
+    }
+
+    private fun moderatePublicViewer(viewer: JSONObject) {
+        val userId = viewer.optString("user_id")
+        val name = viewer.optString("display_name").ifBlank { "مستخدم" }
+        if (userId.isBlank() || userId == "null") return
+        val actions = arrayOf("كتم 5 دقائق", "حظر من البث", "إلغاء الكتم", "إلغاء الحظر")
+        val keys = arrayOf("mute", "ban", "unmute", "unban")
+        AlertDialog.Builder(this).setTitle("إدارة $name")
+            .setItems(actions) { _, which ->
+                scope.launch {
+                    try {
+                        val payload = JSONObject().put("user_id", userId).put("action", keys[which])
+                        if (which == 0) payload.put("duration_seconds", 300)
+                        val response = withContext(Dispatchers.IO) {
+                            AuthApi.post("/api/public-live/streams/$streamId/moderation", payload, authToken)
+                        }
+                        Toast.makeText(this@PublicLiveActivity,
+                            if (response.status in 200..299) "تم تنفيذ الإجراء"
+                            else response.body.optString("error", "تعذر تنفيذ الإجراء"),
+                            Toast.LENGTH_LONG).show()
+                    } catch (_: Exception) {
+                        Toast.makeText(this@PublicLiveActivity, "تعذر الاتصال بالإدارة", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }.setNegativeButton("إلغاء", null).show()
+    }
+
+    private fun showPublicModerationTargets() {
+        val viewers = lastTopViewers
+        if (viewers.length() == 0) {
+            Toast.makeText(this, "لا توجد أسماء مشاهدين متاحة حالياً", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val entries = ArrayList<JSONObject>()
+        val names = ArrayList<String>()
+        for (i in 0 until viewers.length()) {
+            val item = viewers.optJSONObject(i) ?: continue
+            if (item.optString("user_id").isBlank()) continue
+            entries.add(item)
+            names.add(item.optString("display_name").ifBlank { "مستخدم" })
+        }
+        if (entries.isEmpty()) return
+        AlertDialog.Builder(this).setTitle("اختر مشاهداً لإدارته")
+            .setItems(names.toTypedArray()) { _, which -> moderatePublicViewer(entries[which]) }
+            .setNegativeButton("إغلاق", null).show()
+    }
+
     private fun showMenuSheet() {
         val dialog = Dialog(this)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -1146,10 +1221,11 @@ class PublicLiveActivity : ComponentActivity() {
         if (isHost) {
             row(if (micMuted) "تشغيل المايك" else "إيقاف المايك") { toggleMic() }
             row(if (cameraDisabled) "تشغيل الكاميرا" else "إيقاف الكاميرا") { toggleCamera() }
+            row("إدارة المشاهدين") { showPublicModerationTargets() }
             row("إنهاء البث", 0xFFFF5252.toInt()) { onClosePressed() }
         } else {
             row("مشاركة") { comingSoon() }
-            row("إبلاغ", 0xFFFF5252.toInt()) { comingSoon() }
+            row("إبلاغ", 0xFFFF5252.toInt()) { reportPublicLive() }
             row("مغادرة البث") { leaveAndFinish() }
         }
         dialog.setContentView(sheet)
@@ -1172,6 +1248,7 @@ class PublicLiveActivity : ComponentActivity() {
                 isHost = false
                 val stream = joined.body.optJSONObject("stream")
                 hostName = name.ifBlank { stream?.optString("host_name").orEmpty() }.ifBlank { "مستخدم" }
+                hostUserId = stream?.optString("host_user_id").orEmpty()
                 hostAvatarUrl = stream?.optString("avatar_url").orEmpty()
                 buildLiveScreen()
                 connect(joined.body.optString("serverUrl"), joined.body.optString("participantToken"), false)
