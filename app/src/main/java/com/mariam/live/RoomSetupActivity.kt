@@ -2,7 +2,21 @@ package com.mariam.live
 
 import android.animation.ValueAnimator
 import android.app.Activity
+import android.Manifest
 import android.app.AlertDialog
+import android.content.pm.PackageManager
+import android.graphics.SurfaceTexture
+import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraDevice
+import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CaptureRequest
+import android.os.Handler
+import android.os.HandlerThread
+import android.util.Size
+import android.view.Surface
+import android.view.TextureView
+import kotlin.math.abs
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -169,6 +183,19 @@ private class SetupIconView(
                 c.drawLine(12f, 17.5f, 12f, 20.5f, p)
                 c.drawLine(8f, 20.5f, 16f, 20.5f, p)
             }
+            "flip" -> {
+                c.drawPath(Path().apply {
+                    moveTo(14f, 3.5f); lineTo(7.5f, 3.5f); quadTo(3.5f, 3.5f, 3.5f, 7.5f); lineTo(3.5f, 10f)
+                }, p)
+                c.drawPath(Path().apply {
+                    moveTo(10f, 20.5f); lineTo(16.5f, 20.5f); quadTo(20.5f, 20.5f, 20.5f, 16.5f); lineTo(20.5f, 14f)
+                }, p)
+                c.drawPath(Path().apply { moveTo(15.8f, 1.6f); lineTo(13.6f, 3.5f); lineTo(15.8f, 5.4f) }, p)
+                c.drawPath(Path().apply { moveTo(8.2f, 18.6f); lineTo(10.4f, 20.5f); lineTo(8.2f, 22.4f) }, p)
+                c.drawCircle(12f, 12f, 3.4f, p)
+            }
+            "chevup" -> c.drawPath(Path().apply { moveTo(6f, 15f); lineTo(12f, 9f); lineTo(18f, 15f) }, p)
+            "chevdown" -> c.drawPath(Path().apply { moveTo(6f, 9f); lineTo(12f, 15f); lineTo(18f, 9f) }, p)
             "megaphone" -> {
                 c.drawLine(2.5f, 8.5f, 5.5f, 8.5f, p)
                 c.drawLine(2.5f, 12f, 5.5f, 12f, p)
@@ -299,6 +326,192 @@ private class CategoryIconView(ctx: Context, private val kind: String) : View(ct
         }
         c.restore()
     }
+}
+
+/* ═════════════════════════ "Magic" effect thumbnail (toolbar, live-camera mode) ═════════════════════════ */
+
+private class MagicThumbView(ctx: Context) : View(ctx) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val clip = Path()
+
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        clip.reset()
+        clip.addRoundRect(RectF(0f, 0f, w, h), w * 0.14f, w * 0.14f, Path.Direction.CW)
+        c.save()
+        c.clipPath(clip)
+        p.style = Paint.Style.FILL
+        p.shader = LinearGradient(
+            0f, 0f, 0f, h, Color.parseColor("#3C5BB8"), Color.parseColor("#E8772E"), Shader.TileMode.CLAMP
+        )
+        c.drawRect(0f, 0f, w, h, p)
+        p.shader = null
+        p.color = Color.parseColor("#C8452B")
+        c.drawOval(RectF(w * 0.18f, h * 0.55f, w * 0.82f, h * 1.15f), p)
+        p.color = Color.parseColor("#F4C98B")
+        c.drawCircle(w * 0.5f, h * 0.42f, w * 0.2f, p)
+        p.color = Color.parseColor("#E23D3D")
+        c.drawPath(Path().apply {
+            moveTo(w * 0.28f, h * 0.32f); lineTo(w * 0.5f, h * 0.08f); lineTo(w * 0.72f, h * 0.32f); close()
+        }, p)
+        c.restore()
+    }
+}
+
+/* ═════════════════════════ Live camera preview (Camera2, no extra dependency) ═════════════════════════ */
+
+private class LiveCameraView(private val act: Activity) : TextureView(act), TextureView.SurfaceTextureListener {
+    private val manager = act.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+    private var device: CameraDevice? = null
+    private var session: CameraCaptureSession? = null
+    private var thread: HandlerThread? = null
+    private var handler: Handler? = null
+    private var front = true
+    private var usingFront = true
+    private var afContinuous = false
+    private var wanted = false
+    private var gen = 0
+    private var previewSize: Size? = null
+
+    init { surfaceTextureListener = this }
+
+    fun hasPermission(): Boolean =
+        Build.VERSION.SDK_INT < 23 || act.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+
+    fun startCamera() {
+        wanted = true
+        if (thread == null) {
+            val t = HandlerThread("LiveCamera")
+            t.start()
+            thread = t
+            handler = Handler(t.looper)
+        }
+        if (isAvailable) openCamera()
+    }
+
+    fun stopCamera() {
+        wanted = false
+        closeCamera()
+        thread?.quitSafely()
+        thread = null
+        handler = null
+    }
+
+    fun flipCamera() {
+        front = !front
+        if (wanted && isAvailable) openCamera() else closeCamera()
+    }
+
+    private fun closeCamera() {
+        gen++
+        try { session?.close() } catch (_: Exception) {}
+        session = null
+        try { device?.close() } catch (_: Exception) {}
+        device = null
+    }
+
+    @Suppress("MissingPermission")
+    private fun openCamera() {
+        if (!hasPermission()) return
+        val h = handler ?: return
+        closeCamera()
+        val myGen = gen
+        try {
+            val wantFacing = if (front) CameraCharacteristics.LENS_FACING_FRONT else CameraCharacteristics.LENS_FACING_BACK
+            var id: String? = null
+            for (cid in manager.cameraIdList) {
+                if (manager.getCameraCharacteristics(cid).get(CameraCharacteristics.LENS_FACING) == wantFacing) { id = cid; break }
+            }
+            if (id == null) id = manager.cameraIdList.firstOrNull() ?: return
+            val ch = manager.getCameraCharacteristics(id)
+            usingFront = ch.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_FRONT
+            afContinuous = ch.get(CameraCharacteristics.CONTROL_AVAILABLE_AF_MODES)
+                ?.contains(CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE) == true
+            val map = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: return
+            val sizes = map.getOutputSizes(SurfaceTexture::class.java) ?: return
+            val target = max(width, height).toFloat() / max(1, min(width, height))
+            previewSize = sizes.filter { it.width <= 1920 && it.height <= 1440 }
+                .sortedWith(compareBy<Size>(
+                    { (abs(it.width.toFloat() / it.height - target) * 50).toInt() },
+                    { -(it.width * it.height) }
+                )).firstOrNull() ?: sizes[0]
+            manager.openCamera(id, object : CameraDevice.StateCallback() {
+                override fun onOpened(cam: CameraDevice) {
+                    if (!wanted || myGen != gen) { cam.close(); return }
+                    device = cam
+                    startSession(cam, myGen)
+                }
+
+                override fun onDisconnected(cam: CameraDevice) {
+                    cam.close(); if (device === cam) device = null
+                }
+
+                override fun onError(cam: CameraDevice, error: Int) {
+                    cam.close(); if (device === cam) device = null
+                }
+            }, h)
+            post { applyTransform() }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun startSession(cam: CameraDevice, myGen: Int) {
+        val st = surfaceTexture ?: return
+        val ps = previewSize ?: return
+        st.setDefaultBufferSize(ps.width, ps.height)
+        val surface = Surface(st)
+        try {
+            val req = cam.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
+            req.addTarget(surface)
+            if (afContinuous) req.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
+            cam.createCaptureSession(listOf(surface), object : CameraCaptureSession.StateCallback() {
+                override fun onConfigured(s: CameraCaptureSession) {
+                    if (!wanted || myGen != gen) { s.close(); return }
+                    session = s
+                    try { s.setRepeatingRequest(req.build(), null, handler) } catch (_: Exception) {}
+                }
+
+                override fun onConfigureFailed(s: CameraCaptureSession) {}
+            }, handler)
+        } catch (_: Exception) {
+        }
+    }
+
+    /** Fills the view (centre-crop), keeps the right aspect ratio, and mirrors the front camera. */
+    private fun applyTransform() {
+        val ps = previewSize ?: return
+        val vw = width.toFloat()
+        val vh = height.toFloat()
+        if (vw <= 0f || vh <= 0f) return
+        val cx = vw / 2f
+        val cy = vh / 2f
+        @Suppress("DEPRECATION")
+        val rot = act.windowManager.defaultDisplay.rotation
+        val m = Matrix()
+        if (rot == Surface.ROTATION_90 || rot == Surface.ROTATION_270) {
+            val viewRect = RectF(0f, 0f, vw, vh)
+            val bufferRect = RectF(0f, 0f, ps.height.toFloat(), ps.width.toFloat())
+            bufferRect.offset(cx - bufferRect.centerX(), cy - bufferRect.centerY())
+            m.setRectToRect(viewRect, bufferRect, Matrix.ScaleToFit.FILL)
+            val scale = max(vh / ps.height, vw / ps.width)
+            m.postScale(scale, scale, cx, cy)
+            m.postRotate(90f * (rot - 2), cx, cy)
+        } else {
+            val a = ps.height.toFloat() / ps.width
+            val v = vw / vh
+            if (a > v) m.postScale(a / v, 1f, cx, cy) else m.postScale(1f, v / a, cx, cy)
+            if (rot == Surface.ROTATION_180) m.postRotate(180f, cx, cy)
+        }
+        if (usingFront) m.postScale(-1f, 1f, cx, cy)
+        setTransform(m)
+    }
+
+    override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) { if (wanted) openCamera() }
+    override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) { applyTransform() }
+    override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean { closeCamera(); return true }
+    override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
 }
 
 /* ═════════════════════════ Backdrops ═════════════════════════ */
@@ -709,6 +922,17 @@ class RoomSetupActivity : Activity() {
     private lateinit var startLabel: TextView
     private lateinit var statusCover: View
     private lateinit var layer: FrameLayout
+    private lateinit var multiBackdrop: View
+    private lateinit var topCard: FrameLayout
+    private lateinit var cameraPane: FrameLayout
+    private lateinit var camTitleInput: EditText
+    private lateinit var camAvatar: ImageView
+    private lateinit var camTagLabel: TextView
+    private lateinit var tabGames: TextView
+    private var camTagChosen = false
+    private lateinit var cameraLayer: FrameLayout
+    private lateinit var liveCamera: LiveCameraView
+    private val categoryTitles = listOf("عاطفية", "الاهتمامات", "الألعاب", "المواعدة", "دردشة")
 
     private val chipBoxes = mutableListOf<FrameLayout>()
     private val chipLabels = mutableListOf<TextView>()
@@ -725,8 +949,10 @@ class RoomSetupActivity : Activity() {
 
     private companion object {
         const val REQ_PICK = 4101
+        const val REQ_CAM = 4102
         const val NAV_VOICE = "#2A190E"
         const val NAV_MULTI = "#29286F"
+        const val NAV_CAMERA = "#000000"
     }
 
     /* ─────────── helpers ─────────── */
@@ -806,6 +1032,84 @@ class RoomSetupActivity : Activity() {
         titleInput.clearFocus()
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         imm.hideSoftInputFromWindow(titleInput.windowToken, 0)
+        if (::camTitleInput.isInitialized) {
+            camTitleInput.clearFocus()
+            imm.hideSoftInputFromWindow(camTitleInput.windowToken, 0)
+        }
+    }
+
+    private fun makeAvatarBox(img: ImageView): FrameLayout = FrameLayout(this).apply {
+        isClickable = true
+        clipToOutline = true
+        outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                outline.setRoundRect(0, 0, view.width, view.height, uf(12f))
+            }
+        }
+        pressable(0.97f)
+        setOnClickListener { pickImage() }
+        addView(img, FrameLayout.LayoutParams(-1, -1))
+        addView(
+            label("تبديل صورة...", 19f, Color.WHITE, 0).apply {
+                gravity = Gravity.CENTER
+                setBackgroundColor(Color.argb(120, 0, 0, 0))
+                maxLines = 1
+            },
+            FrameLayout.LayoutParams(-1, u(26f), Gravity.BOTTOM)
+        )
+    }
+
+    private fun showTagDialog() {
+        clearTitleFocus()
+        AlertDialog.Builder(this)
+            .setTitle("إختيار علامة")
+            .setSingleChoiceItems(categoryTitles.toTypedArray(), if (camTagChosen) selectedCategory else -1) { dialog, which ->
+                selectCategory(which)
+                camTagChosen = true
+                camTagLabel.text = categoryTitles[which]
+                dialog.dismiss()
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun ensureCamera() {
+        if (liveCamera.hasPermission()) liveCamera.startCamera()
+        else if (Build.VERSION.SDK_INT >= 23) requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAM)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQ_CAM) return
+        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+            if (selectedBroadcastMode == "public_camera") liveCamera.startCamera()
+        } else {
+            toast("اسمح بالكاميرا لتظهر المعاينة")
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::liveCamera.isInitialized && selectedBroadcastMode == "public_camera" && liveCamera.hasPermission()) {
+            liveCamera.startCamera()
+        }
+    }
+
+    override fun onPause() {
+        if (::liveCamera.isInitialized) liveCamera.stopCamera()
+        super.onPause()
+    }
+
+    private fun fade(v: View, show: Boolean, dur: Long) {
+        v.animate().cancel()
+        if (dur == 0L) {
+            v.alpha = if (show) 1f else 0f
+            v.visibility = if (show) View.VISIBLE else View.GONE
+            return
+        }
+        if (show) v.visibility = View.VISIBLE
+        v.animate().alpha(if (show) 1f else 0f).setDuration(dur)
+            .withEndAction { if (!show) v.visibility = View.GONE }.start()
     }
 
     /* ─────────── lifecycle / UI ─────────── */
@@ -830,12 +1134,31 @@ class RoomSetupActivity : Activity() {
         }
 
         // backdrops
-        root.addView(MultiBackdrop(this), FrameLayout.LayoutParams(-1, -1))
+        multiBackdrop = MultiBackdrop(this)
+        root.addView(multiBackdrop, FrameLayout.LayoutParams(-1, -1))
         val bgRes = resources.getIdentifier("bg_voice_room", "drawable", packageName)
         voiceBackdrop = if (bgRes != 0) {
             ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setImageResource(bgRes) }
         } else VoiceBackdrop(this)
         root.addView(voiceBackdrop, FrameLayout.LayoutParams(-1, -1))
+
+        // live camera preview (public-camera mode) + soft scrims so the UI stays readable
+        liveCamera = LiveCameraView(this)
+        cameraLayer = FrameLayout(this).apply { alpha = 0f; visibility = View.GONE }
+        cameraLayer.addView(liveCamera, FrameLayout.LayoutParams(-1, -1))
+        cameraLayer.addView(
+            View(this).apply {
+                background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.argb(110, 0, 0, 0), Color.TRANSPARENT))
+            },
+            FrameLayout.LayoutParams(-1, u(420f), Gravity.TOP)
+        )
+        cameraLayer.addView(
+            View(this).apply {
+                background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(Color.argb(150, 0, 0, 0), Color.TRANSPARENT))
+            },
+            FrameLayout.LayoutParams(-1, u(620f), Gravity.BOTTOM)
+        )
+        root.addView(cameraLayer, FrameLayout.LayoutParams(-1, -1))
 
         layer = FrameLayout(this).apply { clipChildren = false }
         root.addView(layer, FrameLayout.LayoutParams(-1, -1))
@@ -852,6 +1175,7 @@ class RoomSetupActivity : Activity() {
         // ── Top card
         cardBg = GradientDrawable().apply { cornerRadius = uf(36f); setColor(Color.argb(cardAlpha, 0, 0, 0)) }
         val card = FrameLayout(this).apply { background = cardBg; clipChildren = false }
+        topCard = card
         layer.addView(
             card,
             FrameLayout.LayoutParams(u(668f), u(261f), Gravity.CENTER_HORIZONTAL or Gravity.TOP).apply { topMargin = u(93f) }
@@ -862,26 +1186,7 @@ class RoomSetupActivity : Activity() {
             scaleType = ImageView.ScaleType.CENTER_CROP
             setImageBitmap(placeholder)
         }
-        val avatarBox = FrameLayout(this).apply {
-            isClickable = true
-            clipToOutline = true
-            outlineProvider = object : ViewOutlineProvider() {
-                override fun getOutline(view: View, outline: Outline) {
-                    outline.setRoundRect(0, 0, view.width, view.height, uf(12f))
-                }
-            }
-            pressable(0.97f)
-            setOnClickListener { pickImage() }
-            addView(cardAvatar, FrameLayout.LayoutParams(-1, -1))
-            addView(
-                label("تبديل صورة...", 19f, Color.WHITE, 0).apply {
-                    gravity = Gravity.CENTER
-                    setBackgroundColor(Color.argb(120, 0, 0, 0))
-                    maxLines = 1
-                },
-                FrameLayout.LayoutParams(-1, u(26f), Gravity.BOTTOM)
-            )
-        }
+        val avatarBox = makeAvatarBox(cardAvatar)
         card.addView(
             avatarBox,
             FrameLayout.LayoutParams(u(105f), u(105f), Gravity.RIGHT or Gravity.TOP).apply {
@@ -944,6 +1249,73 @@ class RoomSetupActivity : Activity() {
             }
         )
 
+        // ── Public camera pane (title + thumbnail + divider + tag picker)
+        cameraPane = FrameLayout(this).apply { clipChildren = false; alpha = 0f; visibility = View.GONE }
+        layer.addView(cameraPane, FrameLayout.LayoutParams(-1, u(340f), Gravity.TOP))
+
+        camAvatar = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            setImageBitmap(placeholder)
+        }
+        cameraPane.addView(
+            makeAvatarBox(camAvatar),
+            FrameLayout.LayoutParams(u(105f), u(105f), Gravity.RIGHT or Gravity.TOP).apply {
+                rightMargin = u(44f); topMargin = u(112f)
+            }
+        )
+
+        camTitleInput = EditText(this).apply {
+            hint = "أضف عنوان للدردشة"
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, uf(30f))
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#7E7E83"))
+            highlightColor = Color.argb(90, 255, 255, 255)
+            setSingleLine(true)
+            filters = arrayOf(InputFilter.LengthFilter(40))
+            background = null
+            setPadding(0, 0, 0, 0)
+            includeFontPadding = false
+            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+            textDirection = View.TEXT_DIRECTION_RTL
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_DONE) { clearTitleFocus(); true } else false
+            }
+            if (Build.VERSION.SDK_INT >= 29) {
+                textCursorDrawable = GradientDrawable().apply { setColor(Color.WHITE); setSize(max(2, u(3f)), -1) }
+            }
+        }
+        cameraPane.addView(
+            camTitleInput,
+            FrameLayout.LayoutParams(u(470f), u(56f), Gravity.RIGHT or Gravity.TOP).apply {
+                rightMargin = u(175f); topMargin = u(109f)
+            }
+        )
+
+        cameraPane.addView(
+            View(this).apply { setBackgroundColor(Color.parseColor("#2C2C30")) },
+            FrameLayout.LayoutParams(u(632f), max(1, u(1.5f)), Gravity.CENTER_HORIZONTAL or Gravity.TOP).apply {
+                topMargin = u(235f)
+            }
+        )
+
+        camTagLabel = label("إختيار علامة", 24f, Color.WHITE, 0)
+        val tagRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isClickable = true
+            pressable(0.96f)
+            setOnClickListener { showTagDialog() }
+            addView(icon("chevdown", Color.WHITE, 2f), LinearLayout.LayoutParams(u(28f), u(28f)).apply { rightMargin = u(12f) })
+            addView(camTagLabel)
+        }
+        cameraPane.addView(
+            tagRow,
+            FrameLayout.LayoutParams(-2, u(44f), Gravity.RIGHT or Gravity.TOP).apply {
+                rightMargin = u(44f); topMargin = u(253f)
+            }
+        )
+
         // ── Seat layouts
         multiGrid = MultiGridView(this)
         layer.addView(multiGrid, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { topMargin = u(392f) })
@@ -976,7 +1348,7 @@ class RoomSetupActivity : Activity() {
             FrameLayout.LayoutParams(u(525f), u(84f), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = u(116f) }
         )
 
-        // ── Mode tabs: صوتي + متعدد الضيوف + بث كاميرا
+        // ── Mode tabs: متعدد الضيوف | بث مباشر | صوتي | العاب البث
         fun tabLabel(s: String) = label(s, 24f, Color.WHITE, 1).apply {
             setPadding(u(32f), u(8f), u(32f), u(8f))
             isClickable = true
@@ -984,26 +1356,17 @@ class RoomSetupActivity : Activity() {
         }
         tabMulti = tabLabel("بث متعدد الضيوف").apply { setOnClickListener { if (selectedBroadcastMode != "camera6") applyMode("camera6", true) } }
         tabVoice = tabLabel("بث صوتي").apply { setOnClickListener { if (selectedBroadcastMode != "audio") applyMode("audio", true) } }
-        tabPublicCamera = tabLabel("بث كاميرا").apply {
-            setOnClickListener {
-                val token = getSharedPreferences("MariamLive", MODE_PRIVATE).getString("token", "").orEmpty()
-                if (token.isBlank()) { toast("سجّل الدخول أولاً"); return@setOnClickListener }
-                val liveTitle = titleInput.text.toString().trim().ifBlank { "بث مباشر" }
-                val category = listOf("emotional", "interests", "games", "dating", "chat")
-                    .getOrElse(selectedCategory) { "chat" }
-                startActivity(Intent(this@RoomSetupActivity, PublicLiveActivity::class.java)
-                    .putExtra("launch_camera_preview", true)
-                    .putExtra("live_title", liveTitle)
-                    .putExtra("live_category", category)
-                    .putExtra("live_announcement", announcement.isNotBlank()))
-            }
+        tabPublicCamera = tabLabel("بث مباشر").apply {
+            setOnClickListener { if (selectedBroadcastMode != "public_camera") applyMode("public_camera", true) }
         }
+        tabGames = tabLabel("العاب البث").apply { setOnClickListener { toast("قريباً") } }
         tabsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             clipChildren = false
             addView(tabMulti, LinearLayout.LayoutParams(-2, -2))
-            addView(tabVoice, LinearLayout.LayoutParams(-2, -2))
             addView(tabPublicCamera, LinearLayout.LayoutParams(-2, -2))
+            addView(tabVoice, LinearLayout.LayoutParams(-2, -2))
+            addView(tabGames, LinearLayout.LayoutParams(-2, -2))
         }
         val tabsHost = FrameLayout(this).apply {
             clipChildren = false
@@ -1087,9 +1450,15 @@ class RoomSetupActivity : Activity() {
         selectedCapacity = if (voice) 8 else 6
         val dur = if (animate) 320L else 0L
 
-        voiceBackdrop.animate().alpha(if (voice || publicCamera) 1f else 0f).setDuration(dur).start()
-        voiceSeats.animate().alpha(if (voice || publicCamera) 1f else 0f).setDuration(dur).start()
-        multiGrid.animate().alpha(if (voice || publicCamera) 0f else 1f).setDuration(dur).start()
+        multiBackdrop.animate().alpha(if (publicCamera) 0f else 1f).setDuration(dur).start()
+        voiceBackdrop.animate().alpha(if (voice) 1f else 0f).setDuration(dur).start()
+        voiceSeats.animate().alpha(if (voice) 1f else 0f).setDuration(dur).start()
+        multiGrid.animate().alpha(if (mode == "camera6") 1f else 0f).setDuration(dur).start()
+        fade(topCard, !publicCamera, dur)
+        fade(cameraPane, publicCamera, dur)
+        fade(cameraLayer, publicCamera, dur)
+        if (publicCamera) ensureCamera() else liveCamera.stopCamera()
+        if (publicCamera) clearTitleFocus()
 
         val target = if (voice) 76 else 43
         if (animate) {
@@ -1106,8 +1475,10 @@ class RoomSetupActivity : Activity() {
             cardBg.setColor(Color.argb(cardAlpha, 0, 0, 0))
         }
 
-        window.navigationBarColor = Color.parseColor(if (voice) NAV_VOICE else NAV_MULTI)
-        buildToolbar(voice || publicCamera, animate)
+        window.navigationBarColor = Color.parseColor(
+            when (mode) { "audio" -> NAV_VOICE; "public_camera" -> NAV_CAMERA; else -> NAV_MULTI }
+        )
+        buildToolbar(mode, animate)
         updateTabs(animate)
     }
 
@@ -1123,7 +1494,7 @@ class RoomSetupActivity : Activity() {
         }
         val dur = if (animate) 300L else 0L
         val shift = screenW / 2f - (selected.left + selected.width / 2f)
-        listOf(tabVoice, tabMulti, tabPublicCamera).forEach { tab ->
+        listOf(tabVoice, tabMulti, tabPublicCamera, tabGames).forEach { tab ->
             val active = tab === selected
             tab.animate().scaleX(if (active) 1.28f else 1f)
                 .scaleY(if (active) 1.28f else 1f)
@@ -1132,21 +1503,32 @@ class RoomSetupActivity : Activity() {
         tabsRow.animate().translationX(shift).setDuration(dur).setInterpolator(DecelerateInterpolator()).start()
     }
 
-    private fun buildToolbar(voice: Boolean, animate: Boolean) {
+    private fun buildToolbar(mode: String, animate: Boolean) {
         toolbar.removeAllViews()
-        val items = if (voice) listOf(
-            Triple("settings", "اعدادات", false),
-            Triple("creator", "مركز المبدعين", false),
-            Triple("mixer", "دامج الصوت", false),
-            Triple("shirt", "مظهر", false),
-            Triple("seat", "المقاعد", false)
-        ) else listOf(
-            Triple("settings", "اعدادات", false),
-            Triple("magic", "سحر", true),
-            Triple("beauty", "تجميل", false),
-            Triple("shirt", "مظهر", false),
-            Triple("seat", "المقاعد", false)
-        )
+        // listed left → right
+        val items = when (mode) {
+            "audio" -> listOf(
+                Triple("settings", "اعدادات", false),
+                Triple("creator", "مركز المبدعين", false),
+                Triple("mixer", "دامج الصوت", false),
+                Triple("shirt", "مظهر", false),
+                Triple("seat", "المقاعد", false)
+            )
+            "public_camera" -> listOf(
+                Triple("zoom", "تكبير", false),
+                Triple("creator", "مركز المبدعين", false),
+                Triple("magicthumb", "سحر", true),
+                Triple("beauty", "تجميل", false),
+                Triple("flip", "تبديل", false)
+            )
+            else -> listOf(
+                Triple("settings", "اعدادات", false),
+                Triple("magic", "سحر", true),
+                Triple("beauty", "تجميل", false),
+                Triple("shirt", "مظهر", false),
+                Triple("seat", "المقاعد", false)
+            )
+        }
         items.forEach { (k, l, d) -> toolbar.addView(toolItem(k, l, d), LinearLayout.LayoutParams(0, -2, 1f)) }
         if (animate) {
             toolbar.alpha = 0f
@@ -1179,11 +1561,25 @@ class RoomSetupActivity : Activity() {
             isClickable = true
             pressable(0.92f)
             setOnClickListener {
-                if (kind == "seat") showAudioSeatCapacityDialog() else toast("قريباً")
+                when (kind) {
+                    "seat" -> showAudioSeatCapacityDialog()
+                    "flip" -> liveCamera.flipCamera()
+                    else -> toast("قريباً")
+                }
             }
         }
         val wrap = FrameLayout(this).apply { clipChildren = false }
-        wrap.addView(icon(kind, Color.WHITE, 1.7f), FrameLayout.LayoutParams(u(44f), u(44f), Gravity.CENTER))
+        when (kind) {
+            "magicthumb" -> wrap.addView(MagicThumbView(this), FrameLayout.LayoutParams(u(46f), u(46f), Gravity.CENTER))
+            "zoom" -> wrap.addView(
+                FrameLayout(this).apply {
+                    background = oval(Color.parseColor("#2A2A2E"))
+                    addView(icon("chevup", Color.WHITE, 2.4f), FrameLayout.LayoutParams(u(26f), u(26f), Gravity.CENTER))
+                },
+                FrameLayout.LayoutParams(u(38f), u(38f), Gravity.CENTER)
+            )
+            else -> wrap.addView(icon(kind, Color.WHITE, 1.7f), FrameLayout.LayoutParams(u(44f), u(44f), Gravity.CENTER))
+        }
         if (dot) {
             wrap.addView(
                 View(this).apply {
@@ -1281,6 +1677,7 @@ class RoomSetupActivity : Activity() {
 
     private fun applyAvatar(bmp: Bitmap) {
         cardAvatar.setImageBitmap(bmp)
+        camAvatar.setImageBitmap(bmp)
         voiceSeats.setAvatar(bmp)
     }
 
@@ -1310,9 +1707,10 @@ class RoomSetupActivity : Activity() {
 
     private fun createAndStart(token: String) {
         if (selectedBroadcastMode == "public_camera") {
-            val liveTitle = titleInput.text.toString().trim().ifBlank { "بث مباشر" }
+            val liveTitle = camTitleInput.text.toString().trim().ifBlank { "بث مباشر" }
             if (token.isBlank()) { toast("سجّل الدخول أولاً"); finish(); return }
             clearTitleFocus()
+            liveCamera.stopCamera()
             val category = listOf("emotional", "interests", "games", "dating", "chat")
                 .getOrElse(selectedCategory) { "chat" }
             startActivity(Intent(this, PublicLiveActivity::class.java)
