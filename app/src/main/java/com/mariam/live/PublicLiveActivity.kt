@@ -997,4 +997,4 @@ class PublicLiveActivity : ComponentActivity() {
                 room?.localParticipant?.setMicrophoneEnabled(!micMuted)
             } catch (_: Exception) {
                 micMuted = !micMuted
-                Toast.makeText(this@PublicLiveActivity, "تعذر تغيير المايك", Toast.LENGTH_SHORT).show()
+                // Preserve previous microphone state if LiveKit rejects the toggle.
