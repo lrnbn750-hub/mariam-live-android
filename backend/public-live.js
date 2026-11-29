@@ -57,7 +57,7 @@ module.exports = function registerPublicLiveRoutes(app, db, authenticateToken) {
   app.get("/api/public-live/streams", authenticateToken, async (req, res) => {
     try {
       const result = await db.query(
-        `SELECT s.id,s.host_user_id,s.livekit_room_name,s.title,(SELECT COUNT(*)::int FROM live_stream_viewers v WHERE v.stream_id=s.id AND v.last_seen_at>NOW()-INTERVAL '45 seconds') AS viewer_count,s.likes_count,s.started_at,
+        `SELECT s.id,s.host_user_id,s.livekit_room_name,s.title,s.category,s.is_announcement,(SELECT COUNT(*)::int FROM live_stream_viewers v WHERE v.stream_id=s.id AND v.last_seen_at>NOW()-INTERVAL '45 seconds') AS viewer_count,s.likes_count,s.started_at,
                 COALESCE(p.display_name,u.username) AS host_name,p.avatar_url
          FROM live_streams s JOIN users u ON u.id=s.host_user_id
          LEFT JOIN user_profiles p ON p.user_id=u.id
@@ -74,6 +74,10 @@ module.exports = function registerPublicLiveRoutes(app, db, authenticateToken) {
   // Start a standalone public camera stream. This never creates or joins voice_rooms.
   app.post("/api/public-live/streams", authenticateToken, async (req, res) => {
     const title = text(req.body && req.body.title, 120);
+    const allowedCategories = new Set(["chat","dating","games","interests","emotional"]);
+    const requestedCategory = text(req.body && req.body.category, 24);
+    const category = allowedCategories.has(requestedCategory) ? requestedCategory : "chat";
+    const isAnnouncement = req.body && req.body.is_announcement === true;
     if (!apiKey || !apiSecret) return fail(res, 503, "LiveKit is not configured");
     const streamId = crypto.randomUUID();
     const roomName = "public_live_" + streamId;
@@ -84,10 +88,10 @@ module.exports = function registerPublicLiveRoutes(app, db, authenticateToken) {
       );
       if (active.rows.length) return fail(res, 409, "You already have an active public live stream");
       const result = await db.query(
-        `INSERT INTO live_streams(id,host_user_id,livekit_room_name,title)
-         VALUES($1,$2,$3,$4)
-         RETURNING id,host_user_id,livekit_room_name,title,status,viewer_count,likes_count,started_at`,
-        [streamId, req.userId, roomName, title]
+        `INSERT INTO live_streams(id,host_user_id,livekit_room_name,title,category,is_announcement)
+         VALUES($1,$2,$3,$4,$5,$6)
+         RETURNING id,host_user_id,livekit_room_name,title,category,is_announcement,status,viewer_count,likes_count,started_at`,
+        [streamId, req.userId, roomName, title, category, isAnnouncement]
       );
       const participantToken = await tokenFor(roomName, req.userId, true);
       return res.status(201).json({
