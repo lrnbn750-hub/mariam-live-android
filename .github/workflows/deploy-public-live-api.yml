@@ -46,16 +46,16 @@ jobs:
           cd /opt/mariam-live/backend
           ENV_FILE=""
           for candidate in .env /opt/mariam-live/.env .env.production /opt/mariam-live/.env.production; do
-            if [ -f "$candidate" ] && grep -qE '^[[:space:]]*DB_NAME=' "$candidate" && grep -qE '^[[:space:]]*DB_USER=' "$candidate"; then
+            if [ -f "$candidate" ] && sudo -n grep -qE '^[[:space:]]*DB_NAME=' "$candidate" && sudo -n grep -qE '^[[:space:]]*DB_USER=' "$candidate"; then
               ENV_FILE="$candidate"
               break
             fi
           done
           test -n "$ENV_FILE" || { echo "Backend database environment file not found"; exit 21; }
-          DB_NAME="$(node -e 'const p=require("dotenv").parse(require("fs").readFileSync(process.argv[1])); process.stdout.write(p.DB_NAME || "")' "$ENV_FILE")"
+          DB_NAME="$(sudo -n node -e 'const p=require("dotenv").parse(require("fs").readFileSync(process.argv[1])); process.stdout.write(p.DB_NAME || "")' "$ENV_FILE")"
           test -n "$DB_NAME" || { echo "DB_NAME is missing"; exit 22; }
 
-          DB_USER="$(node -e 'const p=require("dotenv").parse(require("fs").readFileSync(process.argv[1])); process.stdout.write(p.DB_USER || "")' "$ENV_FILE")"
+          DB_USER="$(sudo -n node -e 'const p=require("dotenv").parse(require("fs").readFileSync(process.argv[1])); process.stdout.write(p.DB_USER || "")' "$ENV_FILE")"
           test -n "$DB_USER" || { echo "DB_USER is missing"; exit 23; }
 
           sudo -n -u postgres psql -v ON_ERROR_STOP=1 -d "$DB_NAME" -v app_role="$DB_USER" -f /tmp/bak-live-public-live.sql
