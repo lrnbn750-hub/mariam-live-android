@@ -30,4 +30,9 @@ CREATE TABLE IF NOT EXISTS public.public_live_trend_host_sessions (
   PRIMARY KEY (stream_id, trend_date)
 );
 
+-- Grant the API database role access to the trend data.
+GRANT SELECT, INSERT, UPDATE ON public.public_live_daily_trends TO :"app_role";
+GRANT SELECT, INSERT, UPDATE ON public.public_live_trend_host_sessions TO :"app_role";
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.public_live_trend_message_minutes TO :"app_role";
+
 COMMIT;
