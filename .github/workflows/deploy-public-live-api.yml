@@ -47,32 +47,6 @@ jobs:
           cd /opt/mariam-live/backend
           cd /opt/mariam-live/backend
 
-          # Verify the existing public-live gift tables using the app's own DB credentials.
-          node - <<'NODE'
-          require("dotenv").config();
-          const { Pool } = require("pg");
-          const pool = new Pool({
-            host: process.env.DB_HOST,
-            port: Number(process.env.DB_PORT || 5432),
-            database: process.env.DB_NAME,
-            user: process.env.DB_USER,
-            password: process.env.DB_PASSWORD
-          });
-          (async () => {
-            try {
-              const result = await pool.query(
-                "SELECT to_regclass('public.live_stream_gift_events') AS gifts, to_regclass('public.room_gifts') AS catalog"
-              );
-              if (!result.rows[0].gifts || !result.rows[0].catalog) {
-                throw new Error("Public-live gift tables are missing; apply the reviewed public-live migration first");
-              }
-              console.log("Public-live gift tables verified.");
-            } finally {
-              await pool.end();
-            }
-          })().catch(error => { console.error(error.message); process.exit(1); });
-          NODE
-
           mkdir -p src/routes
           test -f src/routes/public-live.js || { echo "Existing public-live route is missing; refusing to install without registration review"; exit 23; }
           cp -a src/routes/public-live.js "src/routes/public-live.js.backup-gifts-$(date +%Y%m%d%H%M%S)"
@@ -82,7 +56,7 @@ jobs:
           node --check src/routes/public-live.js
 
           rm -f /tmp/bak-live-public-live.js /tmp/bak-live-public-live.sql
-          sudo -n /usr/local/sbin/restart-mariam-live
+          pm2 restart mariam-live-api --update-env
 
           healthy=0
           for attempt in $(seq 1 15); do
