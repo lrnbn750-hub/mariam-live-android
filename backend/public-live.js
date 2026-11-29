@@ -93,9 +93,15 @@ module.exports = function registerPublicLiveRoutes(app, db, authenticateToken) {
          RETURNING id,host_user_id,livekit_room_name,title,category,is_announcement,status,viewer_count,likes_count,started_at`,
         [streamId, req.userId, roomName, title, category, isAnnouncement]
       );
+      const hostProfile = await db.query(
+        `SELECT COALESCE(p.display_name,u.username) AS host_name,p.avatar_url
+         FROM users u LEFT JOIN user_profiles p ON p.user_id=u.id
+         WHERE u.id=$1`,
+        [req.userId]
+      );
       const participantToken = await tokenFor(roomName, req.userId, true);
       return res.status(201).json({
-        stream: result.rows[0],
+        stream: { ...result.rows[0], ...(hostProfile.rows[0] || {}) },
         serverUrl: liveKitUrl,
         participantToken,
         role: "host"
@@ -182,7 +188,23 @@ module.exports = function registerPublicLiveRoutes(app, db, authenticateToken) {
          RETURNING viewer_count,likes_count`,
         [streamId]
       );
-      return res.json({ ok: true, ...count.rows[0] });
+      const topViewers = await db.query(
+        `SELECT v.user_id,COALESCE(p.display_name,u.username) AS display_name,p.avatar_url
+         FROM live_stream_viewers v
+         JOIN users u ON u.id=v.user_id
+         LEFT JOIN user_profiles p ON p.user_id=u.id
+         WHERE v.stream_id=$1 AND v.last_seen_at>NOW()-INTERVAL '45 seconds'
+         ORDER BY v.joined_at ASC
+         LIMIT 3`,
+        [streamId]
+      );
+      return res.json({
+        ok: true,
+        ...count.rows[0],
+        host_name: stream.host_name,
+        host_avatar_url: stream.avatar_url,
+        top_viewers: topViewers.rows
+      });
     } catch (error) {
       console.error("Public live heartbeat:", error.message);
       return fail(res, 500, "Heartbeat failed");
