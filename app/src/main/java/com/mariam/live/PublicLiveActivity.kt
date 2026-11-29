@@ -81,6 +81,7 @@ class PublicLiveActivity : ComponentActivity() {
     private var livePollingJob: Job? = null
     private var heartbeatJob: Job? = null
     private var heartbeatFailures = 0
+    private var activityInForeground = false
     private var giftPollingJob: Job? = null
     private val giftRepository = GiftRepository()
     private var lastPublicGiftEventId = 0L
@@ -668,21 +669,7 @@ class PublicLiveActivity : ComponentActivity() {
         topLayer.addView(left, FrameLayout.LayoutParams(-2, dp(52), Gravity.LEFT or Gravity.TOP).apply { leftMargin = dp(10); topMargin = dp(6) })
 
         val right = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        if (isHost) {
-            val r = dp(16).toFloat()
-            val badge = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-            badge.addView(FrameLayout(this).apply {
-                background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xFFE91E8C.toInt(), 0xFF9C27B0.toInt()))
-                    .apply { cornerRadii = floatArrayOf(r, r, 0f, 0f, 0f, 0f, r, r) }
-                addView(IconView(Ic.HEART, 0xFFFFC1E3.toInt()), FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
-            }, LinearLayout.LayoutParams(dp(50), dp(32)))
-            badge.addView(FrameLayout(this).apply {
-                background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xFF6D4C1F.toInt(), 0xFF8D6A1F.toInt()))
-                    .apply { cornerRadii = floatArrayOf(0f, 0f, r, r, r, r, 0f, 0f) }
-                addView(IconView(Ic.CROWN), FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
-            }, LinearLayout.LayoutParams(dp(50), dp(32)))
-            right.addView(badge, LinearLayout.LayoutParams(-2, dp(32)).apply { marginEnd = dp(10) })
-        } else {
+        if (!isHost) {
             val follow = iconButton(Ic.PLUS, 36, 20, CYAN) { comingSoon() /* TODO: follow API */ }
             right.addView(follow, LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(8) })
         }
@@ -718,6 +705,18 @@ class PublicLiveActivity : ComponentActivity() {
             val r2 = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
             r2.addView(likesCountLabel)
             r2.addView(IconView(Ic.FLAME), LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginStart = dp(4) })
+            val trendChip = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(10), 0, dp(10), 0)
+                background = pillBg(GLASS, 16)
+                isClickable = true
+                isFocusable = true
+                contentDescription = "فتح ترتيب ترند البثوث"
+                addView(label("الترند", 12f))
+                addView(IconView(Ic.BARS), LinearLayout.LayoutParams(dp(14), dp(14)).apply { marginStart = dp(5) })
+                setOnClickListener { showPublicLiveTrending() }
+            }
+            r2.addView(trendChip, LinearLayout.LayoutParams(-2, dp(30)).apply { marginStart = dp(10) })
             row2.addView(r2, FrameLayout.LayoutParams(-2, -1, Gravity.RIGHT).apply { rightMargin = dp(16) })
         } else {
             val titleChip = LinearLayout(this).apply {
@@ -745,9 +744,9 @@ class PublicLiveActivity : ComponentActivity() {
             regionChip.addView(label("الترند", 12f))
             regionChip.addView(IconView(Ic.BARS), LinearLayout.LayoutParams(dp(14), dp(14)).apply { marginStart = dp(6) })
             regionChip.isClickable = true
-            regionChip.setOnClickListener { showTrendStatus() }
+            regionChip.setOnClickListener { showPublicLiveTrending() }
             rankChip.isClickable = true
-            rankChip.setOnClickListener { showTrendStatus() }
+            rankChip.setOnClickListener { showPublicLiveTrending() }
             chips.addView(regionChip, LinearLayout.LayoutParams(-2, dp(30)))
             row2.addView(chips, FrameLayout.LayoutParams(-2, -1, Gravity.RIGHT).apply { rightMargin = dp(10) })
         }
@@ -997,6 +996,137 @@ class PublicLiveActivity : ComponentActivity() {
         AlertDialog.Builder(this).setTitle("أوائل المتواجدين الآن")
             .setItems(rows.toTypedArray(), null)
             .setPositiveButton("إغلاق", null).show()
+    }
+
+    private fun showPublicLiveTrending() {
+        if (leaving || isFinishing) return
+        scope.launch {
+            try {
+                val response = withContext(Dispatchers.IO) {
+                    AuthApi.get("/api/public-live/trending", authToken)
+                }
+                if (response.status !in 200..299) {
+                    Toast.makeText(this@PublicLiveActivity, "تعذر تحميل ترند البثوث", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+                val streams = response.body.optJSONArray("streams") ?: JSONArray()
+                if (streams.length() == 0) {
+                    AlertDialog.Builder(this@PublicLiveActivity)
+                        .setTitle("ترند البثوث")
+                        .setMessage("لا توجد بثوث نشطة في الترند حالياً")
+                        .setPositiveButton("حسناً", null).show()
+                    return@launch
+                }
+                val dialog = Dialog(this@PublicLiveActivity)
+                val density = resources.displayMetrics.density
+                fun px(v: Int) = (v * density).toInt()
+                val ink = Color.rgb(30, 32, 38)
+                val muted = Color.rgb(140, 144, 152)
+                fun tv(value: String, size: Float, color: Int, bold: Boolean = false) =
+                    TextView(this@PublicLiveActivity).apply {
+                        text = value; textSize = size; setTextColor(color); gravity = Gravity.CENTER
+                        typeface = Typeface.create("sans-serif", if (bold) Typeface.BOLD else Typeface.NORMAL)
+                    }
+                fun compact(value: Long) = if (value >= 1000L) String.format(java.util.Locale.US, "%.1fk", value / 1000.0) else value.toString()
+                fun avatar(item: JSONObject, size: Int): View {
+                    val name = item.optString("host_name").ifBlank { "مستخدم" }
+                    val image = profileAvatar(name, item.optString("avatar_url"), size, GOLD, 2)
+                    return image
+                }
+                fun openStream(item: JSONObject) {
+                    val selected = item.optString("id")
+                    dialog.dismiss()
+                    if (selected.isNotBlank() && selected != streamId) {
+                        streamTitle = item.optString("title").ifBlank { "بث مباشر" }
+                        joinStream(selected, item.optString("host_name").ifBlank { "مستخدم" })
+                    }
+                }
+                val root = LinearLayout(this@PublicLiveActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutDirection = View.LAYOUT_DIRECTION_RTL
+                    background = GradientDrawable().apply {
+                        setColor(Color.WHITE)
+                        val radius = px(24).toFloat()
+                        cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
+                    }
+                }
+                val header = FrameLayout(this@PublicLiveActivity)
+                header.addView(tv("ترند البثوث المباشرة", 17f, ink, true), FrameLayout.LayoutParams(-1, px(54), Gravity.CENTER))
+                header.addView(iconButton(Ic.CLOSE, 38, 20, Color.TRANSPARENT) { dialog.dismiss() },
+                    FrameLayout.LayoutParams(px(38), px(38), Gravity.LEFT or Gravity.CENTER_VERTICAL).apply { leftMargin = px(10) })
+                root.addView(header, LinearLayout.LayoutParams(-1, px(58)))
+                root.addView(View(this@PublicLiveActivity).apply {
+                    background = GradientDrawable().apply { cornerRadius = px(2).toFloat(); setColor(CYAN) }
+                }, LinearLayout.LayoutParams(px(24), px(3)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = px(10) })
+                val scroll = ScrollView(this@PublicLiveActivity).apply { overScrollMode = View.OVER_SCROLL_NEVER }
+                val content = LinearLayout(this@PublicLiveActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(px(14), px(6), px(14), px(10))
+                }
+                val podium = LinearLayout(this@PublicLiveActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM; layoutDirection = View.LAYOUT_DIRECTION_RTL
+                }
+                val slots = listOf(1, 0, 2)
+                val colors = listOf(0xFFE4EAF5.toInt(), 0xFFFFE8A3.toInt(), 0xFFF4D8CB.toInt())
+                for ((slot, index) in slots.withIndex()) {
+                    val item = streams.optJSONObject(index)
+                    val card = LinearLayout(this@PublicLiveActivity).apply {
+                        orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+                        setPadding(px(4), px(12), px(4), px(10))
+                        background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                            intArrayOf(colors[index], 0xFFF9FAFC.toInt())).apply { cornerRadius = px(16).toFloat() }
+                        isClickable = item != null
+                        if (item != null) setOnClickListener { openStream(item) }
+                    }
+                    if (item != null) {
+                        card.addView(tv((index + 1).toString(), 14f, Color.WHITE, true).apply {
+                            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(colors[index]) }
+                        }, LinearLayout.LayoutParams(px(28), px(28)).apply { bottomMargin = px(7) })
+                        card.addView(avatar(item, if (index == 0) 76 else 64),
+                            LinearLayout.LayoutParams(px(if (index == 0) 76 else 64), px(if (index == 0) 76 else 64)))
+                        card.addView(tv(item.optString("host_name").ifBlank { "مستخدم" }, 12f, ink, true).apply {
+                            maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                        }, LinearLayout.LayoutParams(-1, px(28)))
+                        card.addView(tv("🔥 " + compact(item.optLong("trend_points")), 12f, ink, true),
+                            LinearLayout.LayoutParams(-1, px(22)))
+                    } else card.addView(tv("—", 20f, muted), LinearLayout.LayoutParams(-1, px(70)))
+                    podium.addView(card, LinearLayout.LayoutParams(0, px(if (index == 0) 220 else 190), if (index == 0) 1.1f else 1f).apply {
+                        if (slot > 0) marginStart = px(7)
+                    })
+                }
+                content.addView(podium, LinearLayout.LayoutParams(-1, px(220)).apply { bottomMargin = px(8) })
+                for (index in 3 until streams.length()) {
+                    val item = streams.optJSONObject(index) ?: continue
+                    val row = LinearLayout(this@PublicLiveActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                        layoutDirection = View.LAYOUT_DIRECTION_RTL
+                        setPadding(px(6), px(6), px(6), px(6))
+                        background = GradientDrawable().apply { cornerRadius = px(13).toFloat(); setColor(Color.WHITE) }
+                        isClickable = true; setOnClickListener { openStream(item) }
+                    }
+                    row.addView(tv((index + 1).toString(), 14f, muted, true), LinearLayout.LayoutParams(px(38), px(50)))
+                    row.addView(avatar(item, 46), LinearLayout.LayoutParams(px(46), px(46)))
+                    val info = LinearLayout(this@PublicLiveActivity).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL }
+                    info.addView(tv(item.optString("host_name").ifBlank { "مستخدم" }, 14f, ink, true).apply { gravity = Gravity.RIGHT; maxLines = 1 })
+                    info.addView(tv(item.optString("title").ifBlank { "بث مباشر" }, 11f, muted).apply { gravity = Gravity.RIGHT; maxLines = 1 })
+                    row.addView(info, LinearLayout.LayoutParams(0, px(50), 1f).apply { marginStart = px(8); marginEnd = px(8) })
+                    row.addView(tv("🔥 " + compact(item.optLong("trend_points")), 12f, ink, true), LinearLayout.LayoutParams(-2, px(50)))
+                    content.addView(row, LinearLayout.LayoutParams(-1, px(62)).apply { bottomMargin = px(5) })
+                }
+                scroll.addView(content)
+                root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+                dialog.setContentView(root)
+                dialog.setCanceledOnTouchOutside(true)
+                dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+                dialog.window?.setDimAmount(0.45f)
+                dialog.show()
+                dialog.window?.setLayout(-1, (resources.displayMetrics.heightPixels * 0.80f).toInt())
+                dialog.window?.setGravity(Gravity.BOTTOM)
+            } catch (error: Exception) {
+                android.util.Log.e("BAK_PUBLIC_TREND", "Could not load public live trend", error)
+                Toast.makeText(this@PublicLiveActivity, "تعذر تحميل الترند، حاول مرة أخرى", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     private fun showTrendStatus() {
@@ -1343,6 +1473,7 @@ class PublicLiveActivity : ComponentActivity() {
                     when {
                         heartbeat.status in 200..299 -> {
                             heartbeatFailures = 0
+                            if (::status.isInitialized && status.visibility == View.VISIBLE) status.visibility = View.GONE
                             viewerCountLabel.text = "${heartbeat.body.optInt("viewer_count")}"
                             lastTopViewers = heartbeat.body.optJSONArray("top_viewers") ?: JSONArray()
                             refreshTopViewers(lastTopViewers)
@@ -1374,7 +1505,7 @@ class PublicLiveActivity : ComponentActivity() {
                     heartbeatFailures++
                 }
 
-                if (heartbeatFailures >= 3) {
+                if (heartbeatFailures >= 3 && activityInForeground) {
                     status.text = "الاتصال ضعيف... جاري إعادة المحاولة"
                     status.visibility = View.VISIBLE
                 } else if (heartbeatFailures == 0 && status.visibility == View.VISIBLE && connected) {
@@ -1603,6 +1734,19 @@ class PublicLiveActivity : ComponentActivity() {
     @Deprecated("Deprecated in Android")
     override fun onBackPressed() {
         if (streamId.isNotBlank()) onClosePressed() else super.onBackPressed()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        activityInForeground = true
+        heartbeatFailures = 0
+        if (connected && ::status.isInitialized) status.visibility = View.GONE
+    }
+
+    override fun onPause() {
+        activityInForeground = false
+        heartbeatFailures = 0
+        super.onPause()
     }
 
     override fun onDestroy() {
