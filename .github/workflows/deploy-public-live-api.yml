@@ -9,6 +9,7 @@ on:
     paths:
       - backend/public-live.js
       - backend/public-live-migration.sql
+      - backend/public-live-cleanup-migration.sql
       - .github/workflows/deploy-public-live-api.yml
 
 permissions:
@@ -38,6 +39,7 @@ jobs:
           set -euo pipefail
           scp -i ~/.ssh/id_ed25519 -o BatchMode=yes backend/public-live.js mariam-admin@185.174.252.118:/tmp/bak-live-public-live.js
           scp -i ~/.ssh/id_ed25519 -o BatchMode=yes backend/public-live-migration.sql mariam-admin@185.174.252.118:/tmp/bak-live-public-live.sql
+          scp -i ~/.ssh/id_ed25519 -o BatchMode=yes backend/public-live-cleanup-migration.sql mariam-admin@185.174.252.118:/tmp/bak-live-public-live-cleanup.sql
 
       - name: Install route, register it, migrate database and restart API
         run: |
@@ -46,11 +48,25 @@ jobs:
           set -euo pipefail
           cd /opt/mariam-live/backend
 
+          # Apply the additive heartbeat lease migration before installing code that reads it.
+          ENV_FILE=""
+          for candidate in /opt/mariam-live/backend/.env /opt/mariam-live/.env /opt/mariam-live/backend/.env.production /opt/mariam-live/.env.production; do
+            if [ -f "$candidate" ] && grep -qE '^[[:space:]]*DB_NAME=' "$candidate" && grep -qE '^[[:space:]]*DB_USER=' "$candidate"; then
+              ENV_FILE="$candidate"
+              break
+            fi
+          done
+          test -n "$ENV_FILE" || { echo "Could not locate backend DB environment file"; exit 21; }
+          DB_NAME="$(node -e 'const p=require("dotenv").parse(require("fs").readFileSync(process.argv[1])); process.stdout.write(p.DB_NAME || "")' "$ENV_FILE")"
+          DB_USER="$(node -e 'const p=require("dotenv").parse(require("fs").readFileSync(process.argv[1])); process.stdout.write(p.DB_USER || "")' "$ENV_FILE")"
+          test -n "$DB_NAME" && test -n "$DB_USER"
+          sudo -n -u postgres psql -v ON_ERROR_STOP=1 -d "$DB_NAME" -v app_role="$DB_USER" -f /tmp/bak-live-public-live-cleanup.sql
+
           mkdir -p src/routes
           test -f src/routes/public-live.js || { echo "Existing public-live route is missing; refusing to install without registration review"; exit 23; }
           cp -a src/routes/public-live.js "src/routes/public-live.js.backup-gifts-$(date +%Y%m%d%H%M%S)"
           install -o mariam-admin -g mariam-admin -m 640 /tmp/bak-live-public-live.js src/routes/public-live.js
-          rm -f /tmp/bak-live-public-live.js /tmp/bak-live-public-live.sql
+          rm -f /tmp/bak-live-public-live.js /tmp/bak-live-public-live.sql /tmp/bak-live-public-live-cleanup.sql
           node --check src/routes/public-live.js
 
           sudo -n /usr/local/sbin/restart-mariam-live
