@@ -1,5 +1,7 @@
 package com.mariam.live
 
+// Complete uploaded camera-live activity source.
+
 import android.Manifest
 import android.app.AlertDialog
 import android.app.Dialog
