@@ -528,6 +528,175 @@ module.exports = function registerPublicLiveRoutes(app, db, authenticateToken) {
     }
   });
 
+  // Public-live gifts reuse the same catalog, wallet rules and earnings settings as voice-room gifts.
+  // The public stream ID is kept separate from voice_rooms.room_id.
+  app.get("/api/public-live/streams/:streamId/gifts", authenticateToken, async (req, res) => {
+    const streamId = req.params.streamId;
+    const afterId = Math.max(0, Number(req.query.after_id) || 0);
+    if (!validId(streamId)) return fail(res, 400, "Invalid stream ID");
+    try {
+      const stream = await getStream(streamId);
+      if (!stream) return fail(res, 404, "Live stream not found");
+      if (String(stream.host_user_id) !== String(req.userId)) {
+        const viewer = await db.query(
+          "SELECT 1 FROM live_stream_viewers WHERE stream_id=$1 AND user_id=$2 AND last_seen_at>NOW()-INTERVAL '45 seconds'",
+          [streamId, req.userId]
+        );
+        if (!viewer.rows.length) return fail(res, 403, "Join this live stream before loading gifts");
+      }
+      const result = await db.query(
+        `SELECT e.id,e.stream_id,e.stream_id AS room_id,e.sender_id,e.recipient_id,e.gift_id,
+                e.quantity,e.total_coins,e.created_at,g.name,g.animation_url,
+                COALESCE(sp.display_name,su.username) AS sender_name,
+                COALESCE(rp.display_name,ru.username) AS recipient_name
+         FROM live_stream_gift_events e
+         JOIN room_gifts g ON g.gift_id=e.gift_id
+         JOIN users su ON su.id=e.sender_id
+         JOIN users ru ON ru.id=e.recipient_id
+         LEFT JOIN user_profiles sp ON sp.user_id=su.id
+         LEFT JOIN user_profiles rp ON rp.user_id=ru.id
+         WHERE e.stream_id=$1 AND e.id>$2
+         ORDER BY e.id ASC LIMIT 30`,
+        [streamId, afterId]
+      );
+      return res.json({ events: result.rows });
+    } catch (error) {
+      console.error("Public live gift feed:", error.message);
+      return fail(res, 500, "Could not load public live gifts");
+    }
+  });
+
+  app.post("/api/public-live/streams/:streamId/gifts", authenticateToken, async (req, res) => {
+    const streamId = req.params.streamId;
+    const giftId = String(req.body && req.body.gift_id || "");
+    const quantity = Number(req.body && req.body.quantity);
+    const requestKey = String(req.body && req.body.request_id || "");
+    if (!validId(streamId)) return fail(res, 400, "Invalid stream ID");
+    if (!/^[a-zA-Z0-9_-]{8,100}$/.test(requestKey)) return fail(res, 400, "Invalid request ID");
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 99) return fail(res, 400, "Quantity must be between 1 and 99");
+    if (!/^[a-z0-9_-]{2,64}$/.test(giftId)) return fail(res, 400, "Invalid gift");
+
+    const client = await db.connect();
+    try {
+      await client.query("BEGIN");
+      const eventKey = "public-gift:" + String(req.userId) + ":" + requestKey;
+      const prior = await client.query("SELECT id FROM live_stream_gift_events WHERE event_key=$1", [eventKey]);
+      if (prior.rows.length) {
+        await client.query("ROLLBACK");
+        return fail(res, 409, "This gift request was already processed");
+      }
+      const stream = await getStream(streamId, true, client);
+      if (!stream) {
+        await client.query("ROLLBACK");
+        return fail(res, 404, "Live stream is not active");
+      }
+      const recipientId = String(stream.host_user_id);
+      if (String(req.userId) === recipientId) {
+        await client.query("ROLLBACK");
+        return fail(res, 400, "You cannot send a gift to yourself");
+      }
+      const viewer = await client.query(
+        "SELECT 1 FROM live_stream_viewers WHERE stream_id=$1 AND user_id=$2 AND last_seen_at>NOW()-INTERVAL '45 seconds'",
+        [streamId, req.userId]
+      );
+      if (!viewer.rows.length) {
+        await client.query("ROLLBACK");
+        return fail(res, 403, "Join this live stream before sending a gift");
+      }
+      const giftResult = await client.query(
+        "SELECT gift_id,name,price_coins,gift_units FROM room_gifts WHERE gift_id=$1 AND active=TRUE FOR SHARE",
+        [giftId]
+      );
+      if (!giftResult.rows.length) {
+        await client.query("ROLLBACK");
+        return fail(res, 404, "Gift is not available");
+      }
+      const gift = giftResult.rows[0];
+      const settings = await client.query(
+        "SELECT setting_key,setting_value FROM wallet_settings WHERE setting_key IN ('gift_earnings','platform_share')"
+      );
+      const config = Object.fromEntries(settings.rows.map(row => [row.setting_key, row.setting_value]));
+      const unitsPerGift = Number(config.gift_earnings && config.gift_earnings.diamonds_per_gift_unit);
+      const usdCentsPerUnit = Number(config.gift_earnings && config.gift_earnings.usd_cents_per_gift_unit);
+      const creatorPercent = Number(config.platform_share && config.platform_share.creator_percent);
+      const platformPercent = Number(config.platform_share && config.platform_share.platform_percent);
+      if (![unitsPerGift, usdCentsPerUnit, creatorPercent, platformPercent].every(Number.isFinite) ||
+          !Number.isInteger(unitsPerGift) || !Number.isInteger(usdCentsPerUnit) ||
+          !Number.isInteger(creatorPercent) || !Number.isInteger(platformPercent) ||
+          unitsPerGift <= 0 || usdCentsPerUnit <= 0 || creatorPercent < 0 || platformPercent < 0 ||
+          creatorPercent + platformPercent !== 100) {
+        await client.query("ROLLBACK");
+        return fail(res, 503, "Gift earnings settings are not configured");
+      }
+      const totalCoins = BigInt(gift.price_coins) * BigInt(quantity);
+      const units = BigInt(gift.gift_units) * BigInt(quantity);
+      const diamonds = units * BigInt(unitsPerGift);
+      const totalEarningsCents = units * BigInt(usdCentsPerUnit);
+      const creatorCents = totalEarningsCents * BigInt(creatorPercent) / 100n;
+      const platformCents = totalEarningsCents - creatorCents;
+      if ([totalCoins, diamonds, creatorCents, platformCents].some(value => value > BigInt(Number.MAX_SAFE_INTEGER))) {
+        throw new Error("Gift amount overflow");
+      }
+
+      await client.query(
+        "INSERT INTO wallet_accounts(user_id) VALUES($1),($2) ON CONFLICT(user_id) DO NOTHING",
+        [req.userId, recipientId]
+      );
+      const accounts = await client.query(
+        "SELECT user_id,diamonds_balance FROM wallet_accounts WHERE user_id=ANY($1::uuid[]) ORDER BY user_id FOR UPDATE",
+        [[req.userId, recipientId]]
+      );
+      const sender = accounts.rows.find(row => String(row.user_id) === String(req.userId));
+      if (!sender || BigInt(sender.diamonds_balance) < totalCoins) {
+        await client.query("ROLLBACK");
+        return fail(res, 400, "Insufficient coin balance");
+      }
+      await client.query(
+        "UPDATE wallet_accounts SET diamonds_balance=diamonds_balance-$2,updated_at=NOW() WHERE user_id=$1",
+        [req.userId, totalCoins.toString()]
+      );
+      await client.query(
+        `UPDATE wallet_accounts SET earned_diamonds=earned_diamonds+$2,
+           withdrawable_usd_cents=withdrawable_usd_cents+$3,
+           lifetime_earned_usd_cents=lifetime_earned_usd_cents+$3,updated_at=NOW()
+         WHERE user_id=$1`,
+        [recipientId, diamonds.toString(), creatorCents.toString()]
+      );
+      const event = await client.query(
+        `INSERT INTO live_stream_gift_events
+          (stream_id,sender_id,recipient_id,gift_id,quantity,total_coins,diamonds_awarded,
+           creator_earnings_usd_cents,agency_id,agency_earnings_usd_cents,platform_share_usd_cents,event_key)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,NULL,0,$9,$10)
+         RETURNING id,stream_id,stream_id AS room_id,sender_id,recipient_id,gift_id,quantity,total_coins,created_at`,
+        [streamId,req.userId,recipientId,giftId,quantity,totalCoins.toString(),diamonds.toString(),
+          creatorCents.toString(),platformCents.toString(),eventKey]
+      );
+      await client.query(
+        `INSERT INTO wallet_transactions(user_id,transaction_type,amount,currency,status,event_key,related_user_id,metadata)
+         VALUES($1,'gift_sent',$2,'diamonds','completed',$3,$4,$5)`,
+        [req.userId,totalCoins.toString(),eventKey+":sender",recipientId,JSON.stringify({stream_id:streamId,gift_id:giftId,quantity})]
+      );
+      await client.query(
+        `INSERT INTO wallet_transactions(user_id,transaction_type,amount,currency,status,event_key,related_user_id,metadata)
+         VALUES($1,'gift_received',$2,'diamonds','completed',$3,$4,$5)`,
+        [recipientId,diamonds.toString(),eventKey+":recipient",req.userId,
+          JSON.stringify({stream_id:streamId,gift_id:giftId,quantity,creator_earnings_usd_cents:creatorCents.toString(),platform_share_usd_cents:platformCents.toString()})]
+      );
+      await client.query("COMMIT");
+      return res.status(201).json({
+        message:"Gift sent",event:event.rows[0],total_coins:totalCoins.toString(),
+        diamonds_awarded:diamonds.toString()
+      });
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {});
+      if (error.code === "23505") return fail(res, 409, "This gift request was already processed");
+      console.error("Send public live gift:", error.message);
+      return fail(res, 500, "Could not send public live gift");
+    } finally {
+      client.release();
+    }
+  });
+
   app.post("/api/public-live/streams/:streamId/report", authenticateToken, async (req, res) => {
     const streamId = req.params.streamId;
     const reason = text(req.body && req.body.reason, 40);
