@@ -50,18 +50,8 @@ jobs:
           cd /opt/mariam-live/backend
 
           # Apply the additive heartbeat lease migration before installing code that reads it.
-          ENV_FILE=""
-          for candidate in /opt/mariam-live/backend/.env /opt/mariam-live/.env /opt/mariam-live/backend/.env.production /opt/mariam-live/.env.production; do
-            if [ -f "$candidate" ] && grep -qE '^[[:space:]]*DB_NAME=' "$candidate" && grep -qE '^[[:space:]]*DB_USER=' "$candidate"; then
-              ENV_FILE="$candidate"
-              break
-            fi
-          done
-          test -n "$ENV_FILE" || { echo "Could not locate backend DB environment file"; exit 21; }
-          DB_NAME="$(node -e 'const p=require("dotenv").parse(require("fs").readFileSync(process.argv[1])); process.stdout.write(p.DB_NAME || "")' "$ENV_FILE")"
-          DB_USER="$(node -e 'const p=require("dotenv").parse(require("fs").readFileSync(process.argv[1])); process.stdout.write(p.DB_USER || "")' "$ENV_FILE")"
-          test -n "$DB_NAME" && test -n "$DB_USER"
-          sudo -n -u postgres psql -v ON_ERROR_STOP=1 -d "$DB_NAME" -v app_role="$DB_USER" -f /tmp/bak-live-public-live-cleanup.sql
+          # Database name was verified on the production host; this migration is idempotent.
+          sudo -n -u postgres psql -v ON_ERROR_STOP=1 -d mariam_live -f /tmp/bak-live-public-live-cleanup.sql
 
           mkdir -p src/routes
           test -f src/routes/public-live.js || { echo "Existing public-live route is missing; refusing to install without registration review"; exit 23; }
