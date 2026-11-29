@@ -47,7 +47,7 @@ class HomeActivity : Activity() {
     private var pendingRoomName = ""
     private val roomImagePicker = 7314
     private val tabsData = listOf(0 to "شائع", 2 to "المميزات", 1 to "استكشف", 3 to "أتابعهم")
-    private data class RoomItem(val id:String,val name:String,val count:Int,val max:Int,val imageUrl:String?,val roomMode:String="audio",val ownerId:String="")
+    private data class RoomItem(val id:String,val name:String,val count:Int,val max:Int,val imageUrl:String?,val roomMode:String="audio",val ownerId:String="",val isPublicStream:Boolean=false)
     private val liveRooms= mutableListOf<RoomItem>()
     private val followingUserIds = mutableSetOf<String>()
     private var followsLoadInFlight = false
@@ -352,7 +352,10 @@ class HomeActivity : Activity() {
                     intArrayOf(Color.rgb(255,243,208),Color.rgb(246,216,140))).apply{cornerRadius=dp(14).toFloat()}
                 clipToOutline=true
                 isClickable=true
-                setOnClickListener{joinRoom(room.id,room.name)}
+                setOnClickListener{
+                    if(room.isPublicStream) startActivity(Intent(this@HomeActivity,PublicLiveActivity::class.java).putExtra("public_stream_id",room.id).putExtra("host_name",room.name))
+                    else joinRoom(room.id,room.name)
+                }
             }
             // أيقونة بديلة إذا لا توجد صورة
             frame.addView(LineIcon(this,"mic",Color.argb(140,210,150,40)),FrameLayout.LayoutParams(dp(52),dp(52),Gravity.CENTER))
@@ -384,7 +387,7 @@ class HomeActivity : Activity() {
                 }
                 elevation=dp(2).toFloat()
                 addView(label(
-                    if(room.roomMode=="camera" || room.roomMode=="camera6" || room.roomMode=="video") "غرفة الفيديو" else "غرفة صوتية",
+                    if(room.isPublicStream) "بث كاميرا مباشر" else if(room.roomMode=="camera" || room.roomMode=="camera6" || room.roomMode=="video") "غرفة الفيديو" else "غرفة صوتية",
                     10.5f,Color.WHITE,true
                 ).apply{gravity=Gravity.CENTER;includeFontPadding=false},
                     LinearLayout.LayoutParams(-2,dp(17)))
@@ -462,6 +465,30 @@ class HomeActivity : Activity() {
                         ))
                     }
                 } else errorMessage=result.body.optString("error","تعذر تحميل الغرف")
+                // Public camera streams are independent from voice rooms; merge both feeds on Home.
+                try {
+                    val publicResult=AuthApi.get("/api/public-live/streams",token)
+                    val publicArray=publicResult.body.optJSONArray("streams")
+                    if(publicResult.status in 200..299 && publicArray!=null) {
+                        for(i in 0 until publicArray.length()) {
+                            val item=publicArray.optJSONObject(i)?:continue
+                            val streamId=item.optString("id")
+                            if(streamId.isBlank()) continue
+                            val hostName=item.optString("host_name").ifBlank { "بث مباشر" }
+                            val title=item.optString("title").ifBlank { hostName }
+                            parsed.add(RoomItem(
+                                streamId,
+                                title,
+                                item.optInt("viewer_count",0),
+                                0,
+                                item.optString("avatar_url").takeIf { it.isNotBlank() && it!="null" },
+                                "public_camera",
+                                item.optString("host_user_id"),
+                                true
+                            ))
+                        }
+                    }
+                } catch(_:Exception) { /* Keep voice rooms visible if public-live is temporarily unavailable. */ }
             }catch(_:Exception){ errorMessage="تعذر الاتصال بالخادم" }
             runOnUiThread{
                 if (!isFinishing && !isDestroyed) {
