@@ -142,6 +142,40 @@ module.exports = function registerPublicLiveRoutes(app, db, authenticateToken) {
     return token.toJwt();
   }
 
+  // Daily public camera-live leaderboard, using the same points already credited by heartbeat/comments/gifts.
+  app.get("/api/public-live/trending", authenticateToken, async (req, res) => {
+    try {
+      const result = await db.query(
+        `SELECT s.id,s.host_user_id,s.title,s.category,s.viewer_count,s.started_at,
+                COALESCE(p.display_name,u.username) AS host_name,p.avatar_url,
+                COALESCE(t.points,0)+COALESCE(g.gift_points,0)
+                  - CASE WHEN g.last_gift_at IS NULL THEN 0
+                    ELSE LEAST(COALESCE(g.gift_points,0),
+                      FLOOR(GREATEST(0,EXTRACT(EPOCH FROM (NOW()-g.last_gift_at))-5)/3)::bigint)
+                    END AS trend_points
+         FROM live_streams s
+         JOIN users u ON u.id=s.host_user_id
+         LEFT JOIN user_profiles p ON p.user_id=u.id
+         LEFT JOIN public_live_daily_trends t ON t.stream_id=s.id
+           AND t.trend_date=(NOW() AT TIME ZONE 'Asia/Baghdad')::date
+         LEFT JOIN (
+           SELECT stream_id,SUM(total_coins)*10 AS gift_points,MAX(created_at) AS last_gift_at
+           FROM live_stream_gift_events
+           WHERE created_at >= (NOW() AT TIME ZONE 'Asia/Baghdad')::date::timestamp AT TIME ZONE 'Asia/Baghdad'
+           GROUP BY stream_id
+         ) g ON g.stream_id=s.id
+         WHERE s.status='live'
+           AND s.last_heartbeat_at>NOW()-INTERVAL '40 seconds'
+         ORDER BY trend_points DESC,s.viewer_count DESC,s.started_at ASC
+         LIMIT 100`
+      );
+      return res.json({ streams: result.rows });
+    } catch (error) {
+      console.error("Public live trending:", error.message);
+      return fail(res, 500, "Could not load public live trend");
+    }
+  });
+
   // Public stream discovery. Counts are leases refreshed by viewer heartbeats.
   app.get("/api/public-live/streams", authenticateToken, async (req, res) => {
     try {
