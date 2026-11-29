@@ -1,4 +1,4 @@
-const { AccessToken, RoomServiceClient } = require("livekit-server-sdk");
+const { AccessToken, RoomServiceClient, TrackSource } = require("livekit-server-sdk");
 const crypto = require("crypto");
 
 module.exports = function registerPublicLiveRoutes(app, db, authenticateToken) {
@@ -48,7 +48,7 @@ module.exports = function registerPublicLiveRoutes(app, db, authenticateToken) {
       canSubscribe: true,
       canPublish: !!publish,
       canPublishData: true,
-      canPublishSources: publish ? ["camera", "microphone"] : []
+      canPublishSources: publish ? [TrackSource.CAMERA, TrackSource.MICROPHONE] : []
     });
     return token.toJwt();
   }
@@ -74,6 +74,7 @@ module.exports = function registerPublicLiveRoutes(app, db, authenticateToken) {
   // Start a standalone public camera stream. This never creates or joins voice_rooms.
   app.post("/api/public-live/streams", authenticateToken, async (req, res) => {
     const title = text(req.body && req.body.title, 120);
+    if (!apiKey || !apiSecret) return fail(res, 503, "LiveKit is not configured");
     const streamId = crypto.randomUUID();
     const roomName = "public_live_" + streamId;
     try {
