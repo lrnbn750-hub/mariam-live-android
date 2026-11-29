@@ -1261,17 +1261,19 @@ class PublicLiveActivity : ComponentActivity() {
                 }
                 if (joined.status !in 200..299) throw Exception(joined.body.optString("error", "تعذر دخول البث"))
                 streamId = id
-                isHost = false
+                // The server is authoritative: the owner may reopen their own live card.
+                isHost = joined.body.optString("role") == "host"
                 val stream = joined.body.optJSONObject("stream")
                 hostName = name.ifBlank { stream?.optString("host_name").orEmpty() }.ifBlank { "مستخدم" }
                 hostUserId = stream?.optString("host_user_id").orEmpty()
                 hostAvatarUrl = stream?.optString("avatar_url").orEmpty()
                 buildLiveScreen()
-                connect(joined.body.optString("serverUrl"), joined.body.optString("participantToken"), false)
+                connect(joined.body.optString("serverUrl"), joined.body.optString("participantToken"), isHost)
             } catch (e: Exception) {
                 try {
                     withContext(Dispatchers.IO) {
-                        AuthApi.post("/api/public-live/streams/$id/leave", JSONObject(), authToken)
+                        val action = if (isHost) "end" else "leave"
+                        AuthApi.post("/api/public-live/streams/$id/$action", JSONObject(), authToken)
                     }
                 } catch (_: Exception) { }
                 notify(e.message ?: "تعذر دخول البث")
