@@ -997,4 +997,266 @@ class PublicLiveActivity : ComponentActivity() {
                 room?.localParticipant?.setMicrophoneEnabled(!micMuted)
             } catch (_: Exception) {
                 micMuted = !micMuted
-                // Preserve previous microphone state if LiveKit rejects the toggle.
+                Toast.makeText(this@PublicLiveActivity, "تعذر تغيير المايك", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun toggleCamera() {
+        scope.launch {
+            try {
+                cameraDisabled = !cameraDisabled
+                room?.localParticipant?.setCameraEnabled(!cameraDisabled)
+            } catch (_: Exception) {
+                cameraDisabled = !cameraDisabled
+                Toast.makeText(this@PublicLiveActivity, "تعذر تغيير الكاميرا", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun toggleComposer() {
+        val row = composerRow ?: return
+        if (row.visibility == View.VISIBLE) { hideComposer(); return }
+        row.visibility = View.VISIBLE
+        commentInput.requestFocus()
+        (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(commentInput, 0)
+    }
+
+    private fun hideComposer() { composerRow?.visibility = View.GONE; hideKeyboard() }
+
+    private fun hideKeyboard() {
+        if (!::commentInput.isInitialized) return
+        (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+            .hideSoftInputFromWindow(commentInput.windowToken, 0)
+    }
+
+    private fun showMenuSheet() {
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val r = dp(22).toFloat()
+        val sheet = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(10), dp(16), dp(24))
+            background = GradientDrawable().apply { setColor(0xF2161616.toInt()); cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f) }
+        }
+        fun row(text: String, color: Int = Color.WHITE, action: () -> Unit) {
+            sheet.addView(label(text, 16f, color).apply {
+                gravity = Gravity.CENTER; setOnClickListener { dialog.dismiss(); action() }
+            }, LinearLayout.LayoutParams(-1, dp(52)))
+        }
+        if (isHost) {
+            row(if (micMuted) "تشغيل المايك" else "إيقاف المايك") { toggleMic() }
+            row(if (cameraDisabled) "تشغيل الكاميرا" else "إيقاف الكاميرا") { toggleCamera() }
+            row("إنهاء البث", 0xFFFF5252.toInt()) { onClosePressed() }
+        } else {
+            row("مشاركة") { comingSoon() }
+            row("إبلاغ", 0xFFFF5252.toInt()) { comingSoon() }
+            row("مغادرة البث") { leaveAndFinish() }
+        }
+        dialog.setContentView(sheet)
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT)); setGravity(Gravity.BOTTOM)
+            setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT)
+        }
+        dialog.show()
+    }
+
+    // ================= Networking / LiveKit =================
+    private fun joinStream(id: String, name: String = "") {
+        scope.launch {
+            try {
+                val joined = withContext(Dispatchers.IO) {
+                    AuthApi.post("/api/public-live/streams/$id/join", JSONObject(), authToken)
+                }
+                if (joined.status !in 200..299) throw Exception(joined.body.optString("error", "تعذر دخول البث"))
+                streamId = id
+                isHost = false
+                hostName = name.ifBlank { joined.body.optJSONObject("stream")?.optString("host_name").orEmpty() }.ifBlank { "مستخدم" }
+                buildLiveScreen()
+                connect(joined.body.optString("serverUrl"), joined.body.optString("participantToken"), false)
+            } catch (e: Exception) {
+                try {
+                    withContext(Dispatchers.IO) {
+                        AuthApi.post("/api/public-live/streams/$id/leave", JSONObject(), authToken)
+                    }
+                } catch (_: Exception) { }
+                notify(e.message ?: "تعذر دخول البث")
+            }
+        }
+    }
+
+    private suspend fun connect(serverUrl: String, token: String, host: Boolean) {
+        isHost = host
+        val liveRoom = LiveKit.create(applicationContext)
+        room = liveRoom
+        scope.launch {
+            liveRoom.events.collect { event ->
+                when (event) {
+                    is RoomEvent.TrackSubscribed -> {
+                        val track = event.track as? VideoTrack
+                        if (track != null && event.publication.source == Track.Source.CAMERA) runOnUiThread { showVideo(track, false) }
+                    }
+                    is RoomEvent.TrackUnsubscribed -> if (event.track === rendererTrack) runOnUiThread { clearVideo() }
+                    else -> Unit
+                }
+            }
+        }
+        liveRoom.connect(serverUrl, token)
+        connected = true
+        if (host) {
+            liveRoom.localParticipant.setMicrophoneEnabled(true)
+            liveRoom.localParticipant.setCameraEnabled(true)
+            val localTrack = liveRoom.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track as? VideoTrack
+            if (localTrack != null) showVideo(localTrack, true)
+        }
+        status.visibility = View.GONE
+        startLivePolling()
+    }
+
+    private fun onLikesChanged(likes: Int) {
+        likesCountLabel.text = "$likes"
+        updateLikesPanel(likes)
+        if (isHost && lastLikes >= 0 && likes > lastLikes) {
+            val anchor = likeAnchor
+            if (anchor != null) repeat(minOf(likes - lastLikes, 5)) { i -> anchor.postDelayed({ floatHeart(anchor) }, i * 150L) }
+        }
+        lastLikes = likes
+    }
+
+    private fun ordinal(n: Int) = when {
+        n % 100 in 11..13 -> "$n th"
+        n % 10 == 1 -> "$n st"
+        n % 10 == 2 -> "$n nd"
+        n % 10 == 3 -> "$n rd"
+        else -> "$n th"
+    }
+
+    private fun startLivePolling() {
+        livePollingJob?.cancel()
+        livePollingJob = scope.launch {
+            while (isActive && streamId.isNotBlank() && !leaving) {
+                try {
+                    val heartbeat = withContext(Dispatchers.IO) {
+                        AuthApi.post("/api/public-live/streams/$streamId/heartbeat", JSONObject(), authToken)
+                    }
+                    if (heartbeat.status in 200..299) {
+                        viewerCountLabel.text = "${heartbeat.body.optInt("viewer_count")}"
+                        onLikesChanged(heartbeat.body.optInt("likes_count"))
+                        if (heartbeat.body.has("beans")) beansLabel.text = heartbeat.body.optLong("beans").toString()
+                        val rank = heartbeat.body.optInt("region_rank", 0)
+                        if (rank > 0) { regionRankLabel?.text = ordinal(rank); regionRankChip?.visibility = View.VISIBLE }
+                    } else if (heartbeat.status == 404) {
+                        notify("انتهى البث")
+                        leaveAndFinish()
+                        return@launch
+                    }
+                } catch (_: Exception) { }
+                try {
+                    val response = withContext(Dispatchers.IO) {
+                        AuthApi.get("/api/public-live/streams/$streamId/messages", authToken)
+                    }
+                    if (response.status in 200..299) renderMessages(response.body.optJSONArray("messages"))
+                } catch (_: Exception) { }
+                delay(4000)
+            }
+        }
+    }
+
+    private fun sendLiveComment() {
+        val message = commentInput.text.toString().trim().take(500)
+        if (message.isBlank() || streamId.isBlank() || leaving) return
+        commentInput.isEnabled = false
+        scope.launch {
+            try {
+                val response = withContext(Dispatchers.IO) {
+                    AuthApi.post("/api/public-live/streams/$streamId/messages",
+                        JSONObject().put("message", message), authToken)
+                }
+                if (response.status !in 200..299) {
+                    val error = response.body.optString("error", "تعذر إرسال التعليق")
+                    Toast.makeText(this@PublicLiveActivity, error, Toast.LENGTH_SHORT).show()
+                } else {
+                    commentInput.setText("")
+                    if (isHost) hideComposer()
+                }
+            } catch (_: Exception) {
+                Toast.makeText(this@PublicLiveActivity, "تعذر الاتصال لإرسال التعليق", Toast.LENGTH_SHORT).show()
+            } finally {
+                commentInput.isEnabled = true
+            }
+        }
+    }
+
+    private fun likeLive() {
+        if (streamId.isBlank() || leaving) return
+        scope.launch {
+            try {
+                val response = withContext(Dispatchers.IO) {
+                    AuthApi.post("/api/public-live/streams/$streamId/like", JSONObject(), authToken)
+                }
+                if (response.status in 200..299) {
+                    val likes = response.body.optInt("likes_count")
+                    likesCountLabel.text = "$likes"
+                    updateLikesPanel(likes)
+                    lastLikes = likes
+                } else {
+                    Toast.makeText(this@PublicLiveActivity,
+                        response.body.optString("error", "تعذر تسجيل الإعجاب"), Toast.LENGTH_SHORT).show()
+                }
+            } catch (_: Exception) {
+                Toast.makeText(this@PublicLiveActivity, "تعذر تسجيل الإعجاب", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun showVideo(track: VideoTrack, mirror: Boolean) {
+        val liveRoom = room ?: return
+        clearVideo()
+        val view = TextureViewRenderer(this)
+        liveRoom.initVideoRenderer(view)
+        view.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FILL)
+        view.setMirror(mirror)
+        track.addRenderer(view)
+        renderer = view; rendererTrack = track
+        video.addView(view, FrameLayout.LayoutParams(-1, -1))
+    }
+
+    private fun clearVideo() {
+        val view = renderer ?: return
+        try { rendererTrack?.removeRenderer(view) } catch (_: Exception) {}
+        (view.parent as? android.view.ViewGroup)?.removeView(view)
+        try { view.release() } catch (_: Exception) {}
+        renderer = null; rendererTrack = null
+    }
+
+    private fun leaveAndFinish() {
+        if (leaving) return
+        leaving = true
+        livePollingJob?.cancel()
+        scope.launch {
+            val id = streamId
+            try {
+                if (isHost && id.isNotBlank()) withContext(Dispatchers.IO) {
+                    AuthApi.post("/api/public-live/streams/$id/end", JSONObject(), authToken)
+                } else if (id.isNotBlank()) withContext(Dispatchers.IO) {
+                    AuthApi.post("/api/public-live/streams/$id/leave", JSONObject(), authToken)
+                }
+            } catch (_: Exception) {}
+            try { room?.disconnect() } catch (_: Exception) {}
+            connected = false
+            streamId = ""
+            finish()
+        }
+    }
+
+    @Deprecated("Deprecated in Android")
+    override fun onBackPressed() {
+        if (streamId.isNotBlank()) onClosePressed() else super.onBackPressed()
+    }
+
+    override fun onDestroy() {
+        livePollingJob?.cancel()
+        clearVideo(); cameraProvider?.unbindAll(); scope.cancel()
+        if (connected) try { room?.disconnect() } catch (_: Exception) {}
+        super.onDestroy()
+    }
+}
