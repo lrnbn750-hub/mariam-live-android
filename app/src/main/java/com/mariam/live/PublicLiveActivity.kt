@@ -66,6 +66,8 @@ class PublicLiveActivity : ComponentActivity() {
     private var streamCategory = "chat"
     private var announcement = false
     private var hostName = ""
+    private var hostAvatarUrl = ""
+    private var lastTopViewers = JSONArray()
     private var cameraProvider: ProcessCameraProvider? = null
     private var cameraPreview: PreviewView? = null
     private var useFrontCamera = true
@@ -166,6 +168,35 @@ class PublicLiveActivity : ComponentActivity() {
             setColor(avatarPalette[(name.hashCode() and 0x7fffffff) % avatarPalette.size])
             if (ringDp > 0) setStroke(dp(ringDp), ring)
         }
+    }
+
+    private fun profileAvatar(name: String, url: String, sizeDp: Int, ring: Int = 0, ringDp: Int = 0): FrameLayout {
+        val frame = FrameLayout(this)
+        frame.addView(avatar(name, sizeDp, ring, ringDp), FrameLayout.LayoutParams(-1, -1))
+        if (url.isBlank()) return frame
+        val image = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = ovalBg(Color.TRANSPARENT)
+            clipToOutline = true
+            visibility = View.INVISIBLE
+        }
+        frame.addView(image, FrameLayout.LayoutParams(-1, -1))
+        scope.launch {
+            val bitmap = withContext(Dispatchers.IO) {
+                try {
+                    val connection = java.net.URL(url).openConnection().apply {
+                        connectTimeout = 8000
+                        readTimeout = 8000
+                    }
+                    connection.getInputStream().use { BitmapFactory.decodeStream(it) }
+                } catch (_: Exception) { null }
+            }
+            if (bitmap != null && !isFinishing) {
+                image.setImageBitmap(bitmap)
+                image.visibility = View.VISIBLE
+            }
+        }
+        return frame
     }
 
     private fun iconButton(kind: Ic, box: Int, icon: Int, bg: Int = 0, tint: Int = Color.WHITE, onClick: () -> Unit): FrameLayout =
@@ -504,7 +535,26 @@ class PublicLiveActivity : ComponentActivity() {
                     val name = item.optString("host_name", "مستخدم")
                     val title = item.optString("title")
                     val count = item.optInt("viewer_count")
-                    list.addView(actionButton("🔴 $name • $title • $count مشاهد | مشاهدة") { streamTitle = title.ifBlank { streamTitle }; joinStream(id, name) })
+                    val streamRow = LinearLayout(this@PublicLiveActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(dp(10), dp(7), dp(12), dp(7))
+                        background = rounded(0x553B3028, 14)
+                        setOnClickListener {
+                            streamTitle = title.ifBlank { streamTitle }
+                            joinStream(id, name)
+                        }
+                    }
+                    streamRow.addView(
+                        profileAvatar(name, item.optString("avatar_url"), 44, GOLD, 2),
+                        LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(10) }
+                    )
+                    val streamInfo = LinearLayout(this@PublicLiveActivity).apply { orientation = LinearLayout.VERTICAL }
+                    streamInfo.addView(label(name, 14f).apply { typeface = Typeface.DEFAULT_BOLD; maxLines = 1 })
+                    streamInfo.addView(label(title.ifBlank { "بث مباشر" }, 12f, Color.LTGRAY).apply { maxLines = 1 })
+                    streamRow.addView(streamInfo, LinearLayout.LayoutParams(0, -2, 1f))
+                    streamRow.addView(label("$count مشاهد", 12f, CYAN_SOFT).apply { typeface = Typeface.DEFAULT_BOLD })
+                    list.addView(streamRow, LinearLayout.LayoutParams(-1, dp(62)).apply { bottomMargin = dp(7) })
                 }
             } catch (e: Exception) {
                 if (::list.isInitialized) list.addView(label(e.message ?: "تعذر تحميل البثوث", 13f, Color.LTGRAY))
@@ -523,7 +573,10 @@ class PublicLiveActivity : ComponentActivity() {
                     AuthApi.post("/api/public-live/streams", payload, authToken)
                 }
                 if (created.status !in 200..299) throw Exception(created.body.optString("error", "تعذر إنشاء البث"))
-                streamId = created.body.optJSONObject("stream")?.optString("id").orEmpty()
+                val stream = created.body.optJSONObject("stream")
+                streamId = stream?.optString("id").orEmpty()
+                hostName = stream?.optString("host_name").orEmpty().ifBlank { hostName }
+                hostAvatarUrl = stream?.optString("avatar_url").orEmpty()
                 isHost = true
                 buildLiveScreen()
                 connect(created.body.optString("serverUrl"), created.body.optString("participantToken"), true)
@@ -625,7 +678,10 @@ class PublicLiveActivity : ComponentActivity() {
         beansRow.addView(IconView(Ic.COIN), LinearLayout.LayoutParams(dp(14), dp(14)).apply { marginStart = dp(3) })
         info.addView(beansRow)
         pill.addView(info, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
-        pill.addView(avatar(hostName, 42, if (isHost) 0 else GOLD, if (isHost) 0 else 2), LinearLayout.LayoutParams(dp(42), dp(42)))
+        pill.addView(
+            profileAvatar(hostName, hostAvatarUrl, 42, if (isHost) 0 else GOLD, if (isHost) 0 else 2),
+            LinearLayout.LayoutParams(dp(42), dp(42))
+        )
         right.addView(pill, LinearLayout.LayoutParams(-2, dp(48)))
         topLayer.addView(right, FrameLayout.LayoutParams(-2, dp(52), Gravity.RIGHT or Gravity.TOP).apply { rightMargin = dp(10); topMargin = dp(6) })
 
@@ -891,23 +947,30 @@ class PublicLiveActivity : ComponentActivity() {
                 LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.RIGHT; bottomMargin = dp(5) })
         }
         firstPollDone = true
-        refreshTopViewers(counts)
+        refreshTopViewers(lastTopViewers)
         refreshSupporters(counts)
         commentsScroll.post { commentsScroll.fullScroll(View.FOCUS_DOWN) }
     }
 
     private fun rankColors() = intArrayOf(GOLD, 0xFFC0C8D4.toInt(), 0xFFCD7F32.toInt())
 
-    private fun refreshTopViewers(counts: Map<String, Int>) {
+    private fun refreshTopViewers(viewers: JSONArray) {
         topViewers.removeAllViews()
-        counts.entries.sortedByDescending { it.value }.take(3).forEachIndexed { idx, e ->
+        for (idx in 0 until minOf(viewers.length(), 3)) {
+            val viewer = viewers.optJSONObject(idx) ?: continue
+            val name = viewer.optString("display_name").ifBlank { "مستخدم" }
+            val imageUrl = viewer.optString("avatar_url")
             val ring = rankColors()[idx]
             val cell = FrameLayout(this)
-            cell.addView(avatar(e.key, 34, ring, 2), FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER_HORIZONTAL or Gravity.TOP))
-            cell.addView(label("${e.value}", 9f, Color.BLACK).apply {
-                typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
-                setPadding(dp(5), 0, dp(5), 0); background = pillBg(ring, 8)
-            }, FrameLayout.LayoutParams(-2, dp(13), Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM))
+            cell.addView(
+                profileAvatar(name, imageUrl, 34, ring, 2),
+                FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER_HORIZONTAL or Gravity.TOP)
+            )
+            cell.addView(label("${idx + 1}", 9f, Color.BLACK).apply {
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                background = ovalBg(ring)
+            }, FrameLayout.LayoutParams(dp(14), dp(14), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
             topViewers.addView(cell, LinearLayout.LayoutParams(dp(40), dp(46)).apply { marginEnd = dp(4) })
         }
     }
@@ -1072,7 +1135,9 @@ class PublicLiveActivity : ComponentActivity() {
                 if (joined.status !in 200..299) throw Exception(joined.body.optString("error", "تعذر دخول البث"))
                 streamId = id
                 isHost = false
-                hostName = name.ifBlank { joined.body.optJSONObject("stream")?.optString("host_name").orEmpty() }.ifBlank { "مستخدم" }
+                val stream = joined.body.optJSONObject("stream")
+                hostName = name.ifBlank { stream?.optString("host_name").orEmpty() }.ifBlank { "مستخدم" }
+                hostAvatarUrl = stream?.optString("avatar_url").orEmpty()
                 buildLiveScreen()
                 connect(joined.body.optString("serverUrl"), joined.body.optString("participantToken"), false)
             } catch (e: Exception) {
@@ -1142,6 +1207,8 @@ class PublicLiveActivity : ComponentActivity() {
                     }
                     if (heartbeat.status in 200..299) {
                         viewerCountLabel.text = "${heartbeat.body.optInt("viewer_count")}"
+                        lastTopViewers = heartbeat.body.optJSONArray("top_viewers") ?: JSONArray()
+                        refreshTopViewers(lastTopViewers)
                         onLikesChanged(heartbeat.body.optInt("likes_count"))
                         if (heartbeat.body.has("beans")) beansLabel.text = heartbeat.body.optLong("beans").toString()
                         val rank = heartbeat.body.optInt("region_rank", 0)
