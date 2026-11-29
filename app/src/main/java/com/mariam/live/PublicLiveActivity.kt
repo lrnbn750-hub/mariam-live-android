@@ -1387,8 +1387,8 @@ class PublicLiveActivity : ComponentActivity() {
     private fun showPublicGiftCatalog(gifts: List<Gift>, coins: Long?) {
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(12), dp(14), dp(12)); background = pillBg(0xFF19151D.toInt(), 18) }
         val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        header.addView(label("إرسال هدية إلى $hostName", 15f, Color.WHITE, true), LinearLayout.LayoutParams(0, dp(42), 1f))
-        header.addView(label("🪙 " + (coins?.toString() ?: "—"), 12f, GOLD, true))
+        header.addView(label("إرسال هدية إلى $hostName", 15f, Color.WHITE).apply { typeface = Typeface.DEFAULT_BOLD }, LinearLayout.LayoutParams(0, dp(42), 1f))
+        header.addView(label("🪙 " + (coins?.toString() ?: "—"), 12f, GOLD).apply { typeface = Typeface.DEFAULT_BOLD })
         content.addView(header)
         val scroll = ScrollView(this)
         val grid = GridLayout(this).apply { columnCount = 3; useDefaultMargins = false }
@@ -1400,7 +1400,7 @@ class PublicLiveActivity : ComponentActivity() {
                 scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = gift.name
             }
             tile.addView(art, LinearLayout.LayoutParams(dp(58), dp(58)))
-            tile.addView(label(gift.name, 11f, Color.WHITE, true).apply { gravity = Gravity.CENTER; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(-1, dp(24)))
+            tile.addView(label(gift.name, 11f, Color.WHITE).apply { typeface = Typeface.DEFAULT_BOLD }.apply { gravity = Gravity.CENTER; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(-1, dp(24)))
             tile.addView(label("${gift.price} 🪙", 10f, GOLD).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(-1, dp(20)))
             tile.setOnClickListener { showPublicGiftQuantity(gift) }
             grid.addView(tile, GridLayout.LayoutParams().apply { width = 0; height = dp(112); columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f); setMargins(dp(3), dp(3), dp(3), dp(3)) })
@@ -1411,7 +1411,7 @@ class PublicLiveActivity : ComponentActivity() {
     }
 
     private fun showPublicGiftQuantity(gift: Gift) {
-        val input = EditText(this).apply { inputType = android.text.InputType.TYPE_CLASS_NUMBER; setText("1"); gravity = Gravity.CENTER; setSelectAllOnFocus = true }
+        val input = EditText(this).apply { inputType = android.text.InputType.TYPE_CLASS_NUMBER; setText("1"); gravity = Gravity.CENTER; setSelectAllOnFocus(true) }
         AlertDialog.Builder(this).setTitle(gift.name)
             .setMessage("السعر: ${gift.price} عملة للواحدة\nالمستلم: $hostName")
             .setView(input).setPositiveButton("إرسال") { _, _ ->
@@ -1453,7 +1453,7 @@ class PublicLiveActivity : ComponentActivity() {
         val card = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), dp(8), dp(14), dp(8)); background = pillBg(0xE6221828.toInt(), 22); elevation = dp(8).toFloat() }
         val art = ImageView(this).apply { val res = publicGiftArtwork(event.giftId); if (res != 0) setImageResource(res); scaleType = ImageView.ScaleType.FIT_CENTER }
         card.addView(art, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(8) })
-        card.addView(label("${event.senderName} أرسل ${event.name} ×${event.quantity}", 13f, GOLD, true).apply { maxLines = 2 }, LinearLayout.LayoutParams(0, -2, 1f))
+        card.addView(label("${event.senderName} أرسل ${event.name} ×${event.quantity}", 13f, GOLD).apply { typeface = Typeface.DEFAULT_BOLD }.apply { maxLines = 2 }, LinearLayout.LayoutParams(0, -2, 1f))
         layer.addView(card, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER).apply { leftMargin = dp(24); rightMargin = dp(24) })
         card.alpha = 0f; card.scaleX = 0.82f; card.scaleY = 0.82f
         card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(DecelerateInterpolator()).withEndAction {
