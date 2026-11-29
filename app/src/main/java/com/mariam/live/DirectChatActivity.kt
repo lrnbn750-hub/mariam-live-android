@@ -6,6 +6,8 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.BitmapFactory
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.widget.FrameLayout
 import android.view.View
@@ -27,7 +29,17 @@ import java.util.concurrent.Executors
  * while text messages remain separate and keep their original order.
  */
 class DirectChatActivity : Activity() {
-    private val worker = Executors.newSingleThreadExecutor()
+    // Keep avatar/profile downloads from blocking chat send and receive requests.
+    private val worker = Executors.newFixedThreadPool(3)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    @Volatile private var screenResumed = false
+    private val messagePoll = object : Runnable {
+        override fun run() {
+            if (!screenResumed || destroyed) return
+            if (verified && !loading && !sending) loadMessages()
+            mainHandler.postDelayed(this, 4000L)
+        }
+    }
     private val green = Color.rgb(30, 155, 91)
     private val greenDark = Color.rgb(24, 132, 77)
     private val canvas = Color.rgb(250, 251, 250)
@@ -372,7 +384,7 @@ class DirectChatActivity : Activity() {
 
     private fun loadMessages() {
         if (!verified || conversationId.isBlank()) return
-        if (loading) { refreshQueued = true; return }
+        if (loading) return
         val auth = token() ?: return
         loading = true
         worker.execute {
@@ -472,7 +484,7 @@ class DirectChatActivity : Activity() {
         })
     }
 
-    private fun addMessageBubble(text: String, mine: Boolean, date: Date?) {
+    private fun addMessageBubble(text: String, mine: Boolean, date: Date?): View {
         val emoji = isEmojiOnly(text)
         val bubble = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -506,6 +518,7 @@ class DirectChatActivity : Activity() {
         chatList.addView(row, LinearLayout.LayoutParams(-1, -2).apply {
             topMargin = dp(if (emoji) 3 else 5)
         })
+        return row
     }
 
     private fun isEmojiOnly(value: String): Boolean {
@@ -555,6 +568,12 @@ class DirectChatActivity : Activity() {
             return
         }
         val auth = token() ?: return
+        // Render immediately; the server response later confirms or rolls back this bubble.
+        val optimisticRow = addMessageBubble(text, true, Date())
+        (chatList.parent as? ScrollView)?.post {
+            (chatList.parent as? ScrollView)?.fullScroll(View.FOCUS_DOWN)
+        }
+        input.setText("")
         sending = true
         updateSendButton()
         worker.execute {
@@ -568,9 +587,12 @@ class DirectChatActivity : Activity() {
                     if (destroyed) return@runOnUiThread
                     sending = false
                     if (result.status in 200..299) {
-                        input.setText("")
+                        // Reload authoritative server data to replace the temporary bubble.
+                        lastSignature = ""
                         loadMessages()
                     } else {
+                        chatList.removeView(optimisticRow)
+                        if (input.text.isNullOrBlank()) input.setText(text)
                         Toast.makeText(this, result.body.optString("error", "تعذر إرسال الرسالة"),
                             Toast.LENGTH_LONG).show()
                     }
@@ -580,8 +602,10 @@ class DirectChatActivity : Activity() {
                 runOnUiThread {
                     if (!destroyed) {
                         sending = false
+                        chatList.removeView(optimisticRow)
+                        if (input.text.isNullOrBlank()) input.setText(text)
                         updateSendButton()
-                        Toast.makeText(this, "تعذر الاتصال بالخادم", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, "تعذر الاتصال بالخادم، أُعيدت الرسالة إلى مربع الكتابة", Toast.LENGTH_SHORT).show()
                     }
                 }
             }
@@ -590,11 +614,22 @@ class DirectChatActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        screenResumed = true
+        mainHandler.removeCallbacks(messagePoll)
         if (verified) loadMessages()
+        mainHandler.postDelayed(messagePoll, 4000L)
+    }
+
+    override fun onPause() {
+        screenResumed = false
+        mainHandler.removeCallbacks(messagePoll)
+        super.onPause()
     }
 
     override fun onDestroy() {
         destroyed = true
+        screenResumed = false
+        mainHandler.removeCallbacks(messagePoll)
         worker.shutdownNow()
         super.onDestroy()
     }
