@@ -45,47 +45,58 @@ jobs:
           ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes mariam-admin@185.174.252.118 'bash -s' <<'REMOTE'
           set -euo pipefail
           cd /opt/mariam-live/backend
-          DB_NAME=""
-          for candidate_db in $(sudo -n -u postgres psql -d postgres -Atqc "SELECT datname FROM pg_database WHERE datallowconn AND NOT datistemplate AND datname <> 'postgres'"); do
-            has_users="$(sudo -n -u postgres psql -d "$candidate_db" -Atqc "SELECT (to_regclass('public.users') IS NOT NULL AND to_regclass('public.user_profiles') IS NOT NULL)")"
-            if [ "$has_users" = "t" ]; then DB_NAME="$candidate_db"; break; fi
-          done
-          test -n "$DB_NAME" || { echo "Could not identify the BAK LIVE database"; exit 21; }
+          cd /opt/mariam-live/backend
 
-          DB_USER="$(sudo -n -u postgres psql -d "$DB_NAME" -Atqc "SELECT usename FROM pg_stat_activity WHERE datname=current_database() AND usename <> 'postgres' GROUP BY usename ORDER BY COUNT(*) DESC LIMIT 1")"
-          if [ -z "$DB_USER" ]; then
-            DB_USER="$(sudo -n -u postgres psql -d "$DB_NAME" -Atqc "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname=current_database()")"
-          fi
-          test -n "$DB_USER" || { echo "Could not identify the BAK LIVE database application role"; exit 22; }
-
-          sudo -n -u postgres psql -v ON_ERROR_STOP=1 -d "$DB_NAME" -v app_role="$DB_USER" -f /tmp/bak-live-public-live.sql
+          # Verify the existing public-live gift tables using the app's own DB credentials.
+          node - <<'NODE'
+          require("dotenv").config();
+          const { Pool } = require("pg");
+          const pool = new Pool({
+            host: process.env.DB_HOST,
+            port: Number(process.env.DB_PORT || 5432),
+            database: process.env.DB_NAME,
+            user: process.env.DB_USER,
+            password: process.env.DB_PASSWORD
+          });
+          (async () => {
+            try {
+              const result = await pool.query(
+                "SELECT to_regclass('public.live_stream_gift_events') AS gifts, to_regclass('public.room_gifts') AS catalog"
+              );
+              if (!result.rows[0].gifts || !result.rows[0].catalog) {
+                throw new Error("Public-live gift tables are missing; apply the reviewed public-live migration first");
+              }
+              console.log("Public-live gift tables verified.");
+            } finally {
+              await pool.end();
+            }
+          })().catch(error => { console.error(error.message); process.exit(1); });
+          NODE
 
           mkdir -p src/routes
-          if [ -f src/routes/public-live.js ]; then
-            cp -a src/routes/public-live.js "src/routes/public-live.js.backup-$(date +%Y%m%d%H%M%S)"
-          fi
+          test -f src/routes/public-live.js || { echo "Existing public-live route is missing; refusing to install without registration review"; exit 23; }
+          cp -a src/routes/public-live.js "src/routes/public-live.js.backup-gifts-$(date +%Y%m%d%H%M%S)"
           install -o mariam-admin -g mariam-admin -m 640 /tmp/bak-live-public-live.js src/routes/public-live.js
-
-          test -f src/server.js
-          cp -a src/server.js "src/server.js.backup-public-live-$(date +%Y%m%d%H%M%S)"
-          node - <<'NODE'
-          const fs = require("fs");
-          const file = "src/server.js";
-          let source = fs.readFileSync(file, "utf8");
-          const registration = 'require("./routes/public-live")(app, db, authenticateToken);';
-          if (!source.includes(registration)) {
-            const listenAt = source.lastIndexOf("app.listen(");
-            if (listenAt < 0) throw new Error("Could not find app.listen() in src/server.js; refusing to modify startup code");
-            source = source.slice(0, listenAt) + registration + "\n\n" + source.slice(listenAt);
-            fs.writeFileSync(file, source);
-          }
-          NODE
-          chown mariam-admin:mariam-admin src/server.js src/routes/public-live.js
-          chmod 640 src/server.js src/routes/public-live.js
+          chown mariam-admin:mariam-admin src/routes/public-live.js
+          chmod 640 src/routes/public-live.js
           node --check src/routes/public-live.js
-          node --check src/server.js
 
           rm -f /tmp/bak-live-public-live.js /tmp/bak-live-public-live.sql
+          sudo -n /usr/local/sbin/restart-mariam-live
+
+          healthy=0
+          for attempt in $(seq 1 15); do
+            if curl -fsS --max-time 3 http://127.0.0.1:3000/api/health >/dev/null; then healthy=1; break; fi
+            sleep 2
+          done
+          test "$healthy" -eq 1
+
+          code="$(curl -sS -o /tmp/bak-live-public-live-auth.json -w '%{http_code}' --max-time 8 https://nokiraq.duckdns.org/api/public-live/streams)"
+          cat /tmp/bak-live-public-live-auth.json
+          echo
+          test "$code" = "401" || { echo "Public live route auth check expected 401, received $code"; exit 24; }
+          rm -f /tmp/bak-live-public-live-auth.json
+          echo "BAK LIVE public live gift API deployed; schema, syntax, restart and route auth checks passed."
           sudo -n /usr/local/sbin/restart-mariam-live
 
           healthy=0
