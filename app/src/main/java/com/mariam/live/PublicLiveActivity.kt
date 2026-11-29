@@ -1507,7 +1507,7 @@ class PublicLiveActivity : ComponentActivity() {
                 }
 
                 if (heartbeatFailures >= 3 && activityInForeground) {
-                    status.text = "الاتصال ضعيف... جاري إعادة المحاولة"
+                    status.text = "تعذر تحديث بيانات الغرفة... البث مستمر، جاري إعادة المحاولة"
                     status.visibility = View.VISIBLE
                 } else if (heartbeatFailures == 0 && status.visibility == View.VISIBLE && connected) {
                     status.visibility = View.GONE
