@@ -164,6 +164,7 @@ class RoomActivity : Activity() {
  private class ComboBanner(val card:LinearLayout,val sub:TextView,var count:Int,val dismiss:Runnable)
  private val comboBanners=HashMap<String,ComboBanner>()
  private var previousMemberIds:MutableSet<String>?=null
+ private var roomMembersLoadInFlight=false
  private data class RoomJoinNotice(val name:String,val level:Int,val userId:String,val avatarUrl:String="",val createdAt:Long=System.currentTimeMillis(),val vipLevel:Int=0,val svipLevel:Int=0,val svipEntryEffectUrl:String="")
  private val joinNotices=ArrayList<RoomJoinNotice>()
  private val pendingJoinToasts=ArrayList<RoomJoinNotice>()
@@ -1003,18 +1004,18 @@ class RoomActivity : Activity() {
  }
 
  private fun updatePremiumOwnerHeader(owner:JSONObject?){  if(!::ownerNameView.isInitialized || owner==null)return
-  // Keep the last known owner identity visible when the owner temporarily leaves seat 1.
-  val ownerUserId=owner.optString("user_id").takeIf{it.isNotBlank()&&it!="null"}
-  if(ownerUserId==null)return
+  // Initial room snapshots can contain partial owner data. Merge only valid fields
+  // so a temporary blank value never replaces the visible name, ID or avatar.
+  val ownerUserId=owner.optString("user_id").takeIf{it.isNotBlank()&&it!="null"} ?: return
+  val ownerChanged=roomOwnerUserId!=ownerUserId
   roomOwnerUserId=ownerUserId
-  loadOwnerFollowState()
+  if(ownerChanged)loadOwnerFollowState()
   val name=owner.optString("display_name").takeIf{it.isNotBlank()&&it!="null"}
    ?:owner.optString("username").takeIf{it.isNotBlank()&&it!="null"}
-   ?: "صاحب الغرفة"
-  ownerNameView.text=name
+  if(!name.isNullOrBlank())ownerNameView.text=name
   val accountId=owner.optString("public_id").takeIf{it.isNotBlank()&&it!="null"}
    ?:owner.optString("account_id").takeIf{it.isNotBlank()&&it!="null"}
-  ownerIdView.text=if(accountId!=null) "ID: $accountId" else "ID: ..."
+  if(!accountId.isNullOrBlank())ownerIdView.text="ID: $accountId"
   if(ownerUserId==currentUserId && !ownerProfileRequested){
    ownerProfileRequested=true
    scope.launch{
@@ -1032,15 +1033,15 @@ class RoomActivity : Activity() {
        loadAvatarInto(ownerAvatarView,profileAvatar)
       }
      }
-    }catch(_:Exception){ownerIdView.text="ID غير متاح"}
+    }catch(_:Exception){
+     // Preserve the room snapshot identity if the optional profile request fails.
+    }
    }
   }
   val avatarUrl=owner.optString("avatar_url").takeIf{it.isNotBlank()&&it!="null"}.orEmpty()
-  if(avatarUrl.isNotBlank()){
+  if(avatarUrl.isNotBlank() && ownerAvatarView.tag!=avatarUrl){
    ownerAvatarView.tag=avatarUrl
    loadAvatarInto(ownerAvatarView,avatarUrl)
-  }else{
-   ownerAvatarView.setImageDrawable(VectorIcon("user",Color.rgb(220,190,135),dp(28)))
   }
  }
 
@@ -3214,12 +3215,15 @@ class RoomActivity : Activity() {
  }
 
  private fun loadRoomMembers(){
-  if(roomId.isBlank() || authToken.isBlank())return
+  if(roomId.isBlank() || authToken.isBlank() || roomMembersLoadInFlight)return
+  roomMembersLoadInFlight=true
   scope.launch{
    try{
     val response=withContext(Dispatchers.IO){AuthApi.get("/api/voice-rooms/$roomId/members",authToken)}
     if(response.status !in 200..299)return@launch
     val fresh=response.body.optJSONArray("members")?:JSONArray()
+    // Ignore a transient empty snapshot if we already have a valid member list.
+    if(fresh.length()==0 && roomMembers.length()>0)return@launch
     val current=LinkedHashSet<String>()
     for(i in 0 until fresh.length()){
      val member=fresh.optJSONObject(i)?:continue
@@ -3277,7 +3281,9 @@ class RoomActivity : Activity() {
       }
      }
     }
-   }catch(_:Exception){}
+   }catch(_:Exception){}finally{
+    roomMembersLoadInFlight=false
+   }
   }
  }
  private fun showRoomMembers(){
