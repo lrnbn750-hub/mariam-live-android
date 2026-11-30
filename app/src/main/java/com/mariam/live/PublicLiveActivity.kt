@@ -486,7 +486,7 @@ class PublicLiveActivity : ComponentActivity() {
 
     private fun showHostPermissionRetry() {
         status.text = "نحتاج إذن الكاميرا والمايك لبدء البث"
-        androidx.appcompat.app.AlertDialog.Builder(this)
+        AlertDialog.Builder(this)
             .setTitle("الأذونات مطلوبة")
             .setMessage("اسمح باستخدام الكاميرا والمايك حتى يبدأ البث.")
             .setPositiveButton("إعادة المحاولة") { _, _ -> requestHostPermissions() }
