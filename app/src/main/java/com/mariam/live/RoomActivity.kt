@@ -76,6 +76,9 @@ class RoomActivity : Activity() {
  private var watchLayer:FrameLayout?=null
  private var pipMiniLayer:LinearLayout?=null
  private var pipModeActive=false
+ private var roomResumed=false
+ /** 1 second while the room is visible (also PiP / floating window), slower in the background to save battery, data and server load. */
+ private fun roomPollDelay():Long=if(roomResumed||pipModeActive||floatingRoomOverlay!=null)ROOM_POLL_MS else ROOM_POLL_BG_MS
  private var floatingRoomOverlay:FrameLayout?=null
  private var pendingFloatingRoomLaunch=false
  private val floatingOverlayRequestCode=7319
@@ -723,6 +726,9 @@ class RoomActivity : Activity() {
 
  override fun onResume(){
   super.onResume()
+  roomResumed=true
+  // Coming back from background: refresh everything immediately instead of waiting for the next slow poll.
+  if(roomDataStarted && !leaving){loadSeats();loadRoomMessages();loadRoomMembers()}
   hidePhoneNavigation()
   refreshPictureInPictureParams()
   watchPlayer?.onHostResume()
@@ -825,6 +831,7 @@ class RoomActivity : Activity() {
   }
  }
  override fun onPause(){
+  roomResumed=false
   watchPlayer?.onHostPause()
   window.decorView.systemUiVisibility =
    View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
@@ -1418,6 +1425,8 @@ class RoomActivity : Activity() {
  }
  private fun loadRoomMessages(){
   if(!isActiveChat())return
+  if(messagesInFlight){messagesPending=true;return}
+  messagesInFlight=true
   scope.launch{
    try{
     val result=withContext(Dispatchers.IO){
@@ -1506,8 +1515,8 @@ class RoomActivity : Activity() {
      val selectedBubbleStyle=chatBubbleStylesByUser[senderId]
      val svipBubbleUrl=svipChatBubbleUrlsByUser[senderId]
      val hasSvip=senderSvipLevel in 1..7
-     val skinUrl=svipBubbleUrl?.takeIf{it.isNotBlank()}
-     val skinStyle=selectedBubbleStyle?.takeIf{it.isNotBlank()}
+     val skinUrl=if(USE_SERVER_BUBBLE_SKINS)svipBubbleUrl?.takeIf{it.isNotBlank()} else null
+     val skinStyle=if(USE_SERVER_BUBBLE_SKINS)selectedBubbleStyle?.takeIf{it.isNotBlank()} else null
      val legacySvip1=LEGACY_SVIP1_ASSET && senderSvipLevel==1
      // Purchased / server skins keep priority; everyone else gets the new tiered frame.
      val usesAssetSkin=skinUrl!=null || skinStyle!=null || legacySvip1
@@ -1527,47 +1536,41 @@ class RoomActivity : Activity() {
      if(skinUrl!=null)loadSvipChatBubbleBackground(bubble,skinUrl)
      val content=LinearLayout(this@RoomActivity).apply{
       orientation=LinearLayout.VERTICAL
-      gravity=Gravity.START
-      layoutDirection=View.LAYOUT_DIRECTION_RTL
+      gravity=Gravity.RIGHT
+      layoutDirection=View.LAYOUT_DIRECTION_LTR
       setPadding(dp(3),dp(1),dp(3),dp(1))
      }
      // Header row (right to left): level gem, SVIP badge, name
      val senderLine=LinearLayout(this@RoomActivity).apply{
       orientation=LinearLayout.HORIZONTAL
-      gravity=Gravity.CENTER_VERTICAL
-      layoutDirection=View.LAYOUT_DIRECTION_RTL
+      gravity=Gravity.CENTER_VERTICAL or Gravity.RIGHT
+      layoutDirection=View.LAYOUT_DIRECTION_LTR
      }
-     senderLine.addView(chatLevelBadge(senderLevel),LinearLayout.LayoutParams(-2,dp(17)).apply{marginEnd=dp(5)})
+     // Children are inserted at index 0, so visually (left to right): name, SVIP, level -> level sits on the right edge.
+     senderLine.addView(chatLevelBadge(senderLevel),0,LinearLayout.LayoutParams(-2,dp(17)).apply{marginStart=dp(5)})
      if(hasSvip){
-      senderLine.addView(svipBadge(senderSvipLevel,8.5f,17,false),LinearLayout.LayoutParams(-2,dp(17)).apply{marginEnd=dp(5)})
+      senderLine.addView(svipBadge(senderSvipLevel,8.5f,17,false),0,LinearLayout.LayoutParams(-2,dp(17)).apply{marginStart=dp(5)})
      }
      senderLine.addView(TextView(this@RoomActivity).apply{
       text=sender
       textSize=11.5f
-      setTextColor(if(hasSvip)theme.nameA else Color.rgb(176,226,255))
+      setTextColor(CHAT_NAME_COLOR)
       typeface=android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.BOLD)
       maxLines=1
       ellipsize=android.text.TextUtils.TruncateAt.END
       maxWidth=(maxBubbleWidth*0.55f).toInt()
       includeFontPadding=false
       setShadowLayer(2.5f,0f,1f,Color.argb(200,0,0,0))
-      if(hasSvip){
-       // gradient name for SVIP members
-       addOnLayoutChangeListener{v,l,_,r,_,_,_,_,_->
-        val w=(r-l).toFloat()
-        if(w>0f){(v as TextView).paint.shader=LinearGradient(0f,0f,w,0f,theme.nameA,theme.nameB,Shader.TileMode.CLAMP);v.invalidate()}
-       }
-      }
-     },LinearLayout.LayoutParams(-2,-2))
+     },0,LinearLayout.LayoutParams(-2,-2))
      content.addView(senderLine,LinearLayout.LayoutParams(-2,dp(20)))
      content.addView(TextView(this@RoomActivity).apply{
       text=body
       textSize=13f
       setTextColor(Color.WHITE)
       typeface=android.graphics.Typeface.create("sans-serif",if(isMaxLevel)android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
-      gravity=Gravity.START
-      textAlignment=View.TEXT_ALIGNMENT_VIEW_START
-      textDirection=View.TEXT_DIRECTION_FIRST_STRONG
+      gravity=Gravity.RIGHT
+      textAlignment=View.TEXT_ALIGNMENT_GRAVITY
+      textDirection=View.TEXT_DIRECTION_FIRST_STRONG_RTL
       maxWidth=(maxBubbleWidth*0.78f).toInt()
       maxLines=5
       ellipsize=android.text.TextUtils.TruncateAt.END
@@ -1608,8 +1611,8 @@ class RoomActivity : Activity() {
      val pill=LinearLayout(this@RoomActivity).apply{
       orientation=LinearLayout.HORIZONTAL
       gravity=Gravity.CENTER_VERTICAL
-      layoutDirection=View.LAYOUT_DIRECTION_RTL
-      setPadding(dp(11),dp(6),dp(13),dp(6))
+      layoutDirection=View.LAYOUT_DIRECTION_LTR
+      setPadding(dp(13),dp(6),dp(11),dp(6))
       background=if(noticeSvip>0)ChatFrameDrawable(noticeTheme,dp(16).toFloat(),dp(1).toFloat())
        else GradientDrawable().apply{
         cornerRadius=dp(16).toFloat()
@@ -1617,28 +1620,29 @@ class RoomActivity : Activity() {
        }
       elevation=dp(2).toFloat()
      }
-     pill.addView(chatLevelBadge(notice.level.coerceIn(1,100)),LinearLayout.LayoutParams(-2,dp(17)).apply{marginEnd=dp(6)})
+     // inserted at index 0 => visually: "لقد انضممت", name, SVIP, level (level on the right)
+     pill.addView(chatLevelBadge(notice.level.coerceIn(1,100)),0,LinearLayout.LayoutParams(-2,dp(17)).apply{marginStart=dp(6)})
      if(noticeSvip>0){
-      pill.addView(svipBadge(noticeSvip,8.5f,17,false),LinearLayout.LayoutParams(-2,dp(17)).apply{marginEnd=dp(6)})
+      pill.addView(svipBadge(noticeSvip,8.5f,17,false),0,LinearLayout.LayoutParams(-2,dp(17)).apply{marginStart=dp(6)})
      }
      pill.addView(TextView(this@RoomActivity).apply{
       text=notice.name
       textSize=12f
-      setTextColor(if(noticeSvip>0)noticeTheme.nameA else Color.rgb(220,196,255))
+      setTextColor(CHAT_NAME_COLOR)
       typeface=android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.BOLD)
       maxLines=1
       ellipsize=android.text.TextUtils.TruncateAt.END
       maxWidth=(resources.displayMetrics.widthPixels*0.38f).toInt()
       includeFontPadding=false
       setShadowLayer(2.5f,0f,1f,Color.argb(200,0,0,0))
-     },LinearLayout.LayoutParams(-2,-2).apply{marginEnd=dp(6)})
+     },0,LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(6)})
      pill.addView(TextView(this@RoomActivity).apply{
       text="لقد انضممت"
       textSize=12.5f
       setTextColor(Color.WHITE)
       includeFontPadding=false
       setShadowLayer(2f,0f,1f,Color.argb(190,0,0,0))
-     },LinearLayout.LayoutParams(-2,-2))
+     },0,LinearLayout.LayoutParams(-2,-2))
      val joinLine=LinearLayout(this@RoomActivity).apply{
       orientation=LinearLayout.HORIZONTAL
       gravity=Gravity.START
@@ -1654,6 +1658,9 @@ class RoomActivity : Activity() {
     lastRenderedChatSignature=chatRenderSignature
    }catch(_:Exception){
     if(chatMessages.childCount==0)chatMessages.addView(label("تعذر الاتصال بالدردشة",13f,Color.LTGRAY))
+   }finally{
+    messagesInFlight=false
+    if(messagesPending){messagesPending=false;loadRoomMessages()}
    }
   }
  }
@@ -1676,6 +1683,7 @@ class RoomActivity : Activity() {
      chatInput.setText("")
      collapseRoomComposer()
      loadRoomMessages()
+     broadcastRoomSync("chat")
     }else{
      Toast.makeText(this@RoomActivity,result.body.optString("error","تعذر إرسال الرسالة"),Toast.LENGTH_SHORT).show()
     }
@@ -1704,12 +1712,12 @@ class RoomActivity : Activity() {
   }
   chatPoll?.cancel()
   chatPoll=scope.launch{
-   while(isActive){delay(3000);loadRoomMessages()}
+   while(isActive){delay(roomPollDelay());loadRoomMessages()}
   }
   seatRefreshJob?.cancel()
   seatRefreshJob=scope.launch{
    while(isActive && !leaving){
-    delay(5000)
+    delay(roomPollDelay())
     loadSeats()
    }
   }
@@ -1764,8 +1772,12 @@ class RoomActivity : Activity() {
   }
  }
  private fun emptySeats(){seats=JSONArray();for(i in 1..8)seats.put(JSONObject().put("seat_number",i));drawSeats()}
+ private var seatsInFlight=false;private var seatsPending=false
+ private var messagesInFlight=false;private var messagesPending=false
  private fun loadSeats(){
   if(roomId.isBlank())return
+  if(seatsInFlight){seatsPending=true;return}
+  seatsInFlight=true
   scope.launch{
    try{
     val r=withContext(Dispatchers.IO){AuthApi.get("/api/voice-rooms/$roomId/seats",authToken)}
@@ -1895,6 +1907,10 @@ class RoomActivity : Activity() {
     }
     if(pipModeActive)renderPipMiniLayer()
    }catch(_:Exception){status.text="تعذر تحديث الغرفة"}
+   finally{
+    seatsInFlight=false
+    if(seatsPending){seatsPending=false;loadSeats()}
+   }
   }
  }
 
@@ -2557,7 +2573,7 @@ class RoomActivity : Activity() {
     scope.launch{
      try{
       val result=withContext(Dispatchers.IO){AuthApi.post("/api/voice-rooms/$roomId/seats/$seatNumber/lock",JSONObject().put("locked",!isLocked),authToken)}
-      if(result.status in 200..299){loadSeats();Toast.makeText(this@RoomActivity,if(isLocked)"تم فتح المقعد" else "تم قفل المقعد",Toast.LENGTH_SHORT).show()}
+      if(result.status in 200..299){loadSeats();broadcastRoomSync("seats");Toast.makeText(this@RoomActivity,if(isLocked)"تم فتح المقعد" else "تم قفل المقعد",Toast.LENGTH_SHORT).show()}
       else Toast.makeText(this@RoomActivity,result.body.optString("error","تعذر تغيير حالة المقعد"),Toast.LENGTH_SHORT).show()
      }catch(_:Exception){Toast.makeText(this@RoomActivity,"تعذر الاتصال بالخادم",Toast.LENGTH_SHORT).show()}
     }
@@ -2586,7 +2602,7 @@ class RoomActivity : Activity() {
        if(which==0) AuthApi.post("/api/voice-rooms/$roomId/seats/$n/mute",JSONObject().put("muted",!muted),authToken)
        else AuthApi.delete("/api/voice-rooms/$roomId/seats/$n",authToken)
       }
-      if(result.status in 200..299) loadSeats()
+      if(result.status in 200..299){loadSeats();broadcastRoomSync("seats")}
       else Toast.makeText(this@RoomActivity,result.body.optString("error","تعذر تنفيذ العملية"),Toast.LENGTH_SHORT).show()
      } catch(_:Exception) {
       Toast.makeText(this@RoomActivity,"تعذر الاتصال بالخادم",Toast.LENGTH_SHORT).show()
@@ -2601,7 +2617,7 @@ class RoomActivity : Activity() {
     if(result.status in 200..299){
      try{room.disconnect()}catch(_:Exception){}
      connected=false;isSeated=false;microphoneEnabled=false
-     loadSeats();connect()
+     loadSeats();broadcastRoomSync("seats");connect()
      Toast.makeText(this@RoomActivity,"غادرت المقعد، يمكنك البقاء مستمعاً",Toast.LENGTH_SHORT).show()
     }else Toast.makeText(this@RoomActivity,result.body.optString("error","تعذر مغادرة المقعد"),Toast.LENGTH_SHORT).show()
    }catch(_:Exception){
@@ -2632,7 +2648,7 @@ class RoomActivity : Activity() {
       2->AuthApi.put("/api/voice-rooms/$roomId/camera-seats/$n/open",JSONObject().put("isOpen",!isOpen),authToken)
       else->AuthApi.put("/api/voice-rooms/$roomId/camera-main",JSONObject().put("userId",uid),authToken)
      }}
-     if(result.status in 200..299){loadSeats();Toast.makeText(this@RoomActivity,"تم تحديث مقعد الكاميرا",Toast.LENGTH_SHORT).show()}
+     if(result.status in 200..299){loadSeats();broadcastRoomSync("seats");Toast.makeText(this@RoomActivity,"تم تحديث مقعد الكاميرا",Toast.LENGTH_SHORT).show()}
      else Toast.makeText(this@RoomActivity,result.body.optString("error","تعذر تنفيذ العملية"),Toast.LENGTH_SHORT).show()
     }catch(_:Exception){Toast.makeText(this@RoomActivity,"تعذر الاتصال بالخادم",Toast.LENGTH_SHORT).show()}
    }
@@ -2660,7 +2676,7 @@ class RoomActivity : Activity() {
     if(result.status in 200..299){
      try{room.disconnect()}catch(_:Exception){}
      connected=false;isSeated=false;canPublishVideo=false
-     loadSeats();connect()
+     loadSeats();broadcastRoomSync("seats");connect()
     }else Toast.makeText(this@RoomActivity,result.body.optString("error","تعذر مغادرة مقعد الكاميرا"),Toast.LENGTH_SHORT).show()
    }catch(_:Exception){Toast.makeText(this@RoomActivity,"تعذر الاتصال بالخادم",Toast.LENGTH_SHORT).show()}
   }
@@ -2718,6 +2734,7 @@ class RoomActivity : Activity() {
     refreshPictureInPictureParams()
     status.text=if(isSeated && microphoneEnabled) "متصل • أنت على المقعد والمايك جاهز" else "متصل كمستمع • اضغط على مقعد فارغ للجلوس"
     loadSeats()
+    broadcastRoomSync("members")
     startRoomMembershipWatch()
     startAccountBanWatch()
     startRoomGiftWatch()
@@ -2744,6 +2761,15 @@ class RoomActivity : Activity() {
        if(identity!=null && event.track is VideoTrack){cameraTracks.remove(identity);drawSeats()}
       }
       is RoomEvent.DataReceived->{
+       if(event.topic=="bak.room.sync"){
+        // Another member just changed something: refresh now instead of waiting for the next poll.
+        when(try{JSONObject(event.data.toString(Charsets.UTF_8)).optString("k")}catch(_:Exception){""}){
+         "chat"->loadRoomMessages()
+         "seats"->loadSeats()
+         "members"->{loadRoomMembers();loadSeats()}
+         else->{loadRoomMessages();loadSeats()}
+        }
+       }
        if(event.topic=="bak.room.music"){
         try{
          val payload=JSONObject(event.data.toString(Charsets.UTF_8))
@@ -3143,7 +3169,7 @@ class RoomActivity : Activity() {
      }
     }catch(_:CancellationException){break}
      catch(_:Exception){/* Retry next interval; room audio remains independent. */}
-    delay(2200)
+    delay(roomPollDelay())
    }
   }
  }
@@ -3789,16 +3815,8 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   }
   badges.addView(levelBadge)
   if(svipLevel in 1..7){
-   val svipBadge=LinearLayout(this).apply{
-    orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER
-    setPadding(dp(12),dp(7),dp(12),dp(7))
-    background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,intArrayOf(Color.rgb(73,52,27),Color.rgb(112,76,35),Color.rgb(73,52,27))).apply{
-     cornerRadius=dp(18).toFloat();setStroke(dp(1),Color.rgb(218,174,78))
-    }
-    addView(label("♛",14f,Color.rgb(255,226,151),true),LinearLayout.LayoutParams(-2,-2).apply{marginEnd=dp(5)})
-    addView(label("SVIP $svipLevel",12f,Color.rgb(255,226,151),true))
-   }
-   badges.addView(svipBadge,LinearLayout.LayoutParams(-2,dp(36)).apply{marginStart=dp(8)})
+   // Same badge as chat and seats: metal pill + round "S" emblem, colour by SVIP tier.
+   badges.addView(svipBadge(svipLevel,13f,32,false),LinearLayout.LayoutParams(-2,dp(32)).apply{marginStart=dp(8)})
   }
   card.addView(badges,LinearLayout.LayoutParams(-1,dp(42)).apply{topMargin=dp(2);bottomMargin=dp(10)})
   val stats=LinearLayout(this).apply{
@@ -3988,7 +4006,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   membershipWatch?.cancel()
   membershipWatch=scope.launch{
    while(isActive && connected && !leaving){
-    delay(4500)
+    delay(roomPollDelay())
     loadRoomMembers()
    }
   }
@@ -4223,7 +4241,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
     }
     if(response.status in 200..299){
      Toast.makeText(this@RoomActivity,"تم حفظ خلفية الغرفة للجميع",Toast.LENGTH_LONG).show()
-     loadSeats()
+     loadSeats();broadcastRoomSync("seats")
     }else{
      Toast.makeText(this@RoomActivity,response.body.optString("error","تعذر حفظ الخلفية"),Toast.LENGTH_LONG).show()
     }
@@ -4337,7 +4355,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
     }
     if(result.status in 200..299){
      // Refresh the shared seat snapshot so every viewer sees the mute badge.
-     loadSeats()
+     loadSeats();broadcastRoomSync("seats")
     }else{
      android.util.Log.w("BAK_LIVE_MUTE","Could not sync seat mute state: ${result.status}")
     }
@@ -4536,6 +4554,16 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
  private fun readRoomMusicTitle(uri:Uri):String{
   return try{contentResolver.query(uri,arrayOf(MediaStore.Audio.Media.TITLE),null,null,null)?.use{cur->if(cur.moveToFirst())cur.getString(0).orEmpty() else ""}.orEmpty().ifBlank{"موسيقى الغرفة"}}catch(_:Exception){"موسيقى الغرفة"}
  }
+ /** Tells every other member to refresh right now (chat / seats / members). Best effort: polling is the fallback. */
+ private fun broadcastRoomSync(kind:String){
+  if(!::room.isInitialized||!connected||leaving)return
+  scope.launch{
+   try{
+    val payload=JSONObject().put("k",kind).toString()
+    room.localParticipant.publishData(payload.toByteArray(Charsets.UTF_8),DataPublishReliability.RELIABLE,"bak.room.sync").getOrThrow()
+   }catch(_:Exception){}
+  }
+ }
  private fun broadcastRoomMusic(action:String,title:String=""){
   if(!::room.isInitialized||!connected||!isOwner)return
   scope.launch{
@@ -4618,7 +4646,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   super.onActivityResult(requestCode,resultCode,data)
   if(resultCode!=Activity.RESULT_OK)return
   if(requestCode==4302){
-   loadSeats()
+   loadSeats();broadcastRoomSync("seats")
    return
   }
   val uri=data?.data?:return
@@ -4769,7 +4797,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
    trendRefreshJob=scope.launch{
     while(isActive && connected && !leaving){
      refreshTrendScoreOnce()
-     delay(1000)
+     delay(roomPollDelay())
     }
    }
   }
@@ -5360,6 +5388,14 @@ private class ComboRingView(context:android.content.Context):View(context){
 // ======================= Chat bubble / badge theme helpers =======================
 /** Set to true to bring back the old drawable/svip1_gold_chat_bubble image for SVIP 1. */
 private const val LEGACY_SVIP1_ASSET=false
+/** Poll period for chat, seats, members and gifts. 1 second everywhere. */
+private const val ROOM_POLL_MS=1000L
+/** Poll period while the room is not on screen (background, no PiP / floating window). */
+private const val ROOM_POLL_BG_MS=5000L
+/** One name colour for every member in chat and join lines (not tied to the SVIP tier). */
+private val CHAT_NAME_COLOR:Int=Color.WHITE
+/** false = every bubble uses the tier-coloured frame (SVIP7 = red). true = purchased / server skins override it. */
+private const val USE_SERVER_BUBBLE_SKINS=false
 
 private class ChatBubbleTheme(
  val fillTop:Int,val fillBottom:Int,val strokeA:Int,val strokeB:Int,val glow:Int,val sparkle:Boolean,
@@ -5367,24 +5403,20 @@ private class ChatBubbleTheme(
  val badgeA:Int,val badgeB:Int,val badgeBorder:Int,val badgeText:Int
 )
 
-/** level 0 = normal member, 1..7 = SVIP tiers */
-private fun chatBubbleTheme(level:Int):ChatBubbleTheme=when(level){
- 1->ChatBubbleTheme(Color.argb(205,20,34,84),Color.argb(205,9,16,46),Color.rgb(110,185,255),Color.rgb(225,242,255),Color.argb(70,110,185,255),true,
-   Color.rgb(160,222,255),Color.WHITE, Color.rgb(34,50,96),Color.rgb(92,118,172),Color.rgb(196,216,248),Color.rgb(238,246,255))
- 2->ChatBubbleTheme(Color.argb(205,56,34,16),Color.argb(205,28,16,8),Color.rgb(230,170,90),Color.rgb(255,226,170),Color.argb(70,230,170,90),true,
-   Color.rgb(255,206,140),Color.rgb(255,240,214), Color.rgb(98,62,22),Color.rgb(196,140,58),Color.rgb(255,226,150),Color.rgb(255,242,205))
- 3->ChatBubbleTheme(Color.argb(210,58,40,6),Color.argb(210,28,18,3),Color.rgb(255,206,70),Color.rgb(255,244,170),Color.argb(80,255,206,70),true,
-   Color.rgb(255,214,90),Color.rgb(255,246,190), Color.rgb(110,72,10),Color.rgb(232,172,42),Color.rgb(255,238,160),Color.rgb(255,248,214))
- 4->ChatBubbleTheme(Color.argb(210,46,18,92),Color.argb(210,22,8,48),Color.rgb(190,120,255),Color.rgb(255,214,120),Color.argb(80,190,120,255),true,
-   Color.rgb(222,176,255),Color.rgb(255,226,150), Color.rgb(62,26,112),Color.rgb(152,74,204),Color.rgb(255,216,122),Color.rgb(255,238,190))
- 5->ChatBubbleTheme(Color.argb(210,84,14,70),Color.argb(210,40,6,36),Color.rgb(255,110,190),Color.rgb(255,214,236),Color.argb(80,255,110,190),true,
-   Color.rgb(255,170,214),Color.rgb(255,232,244), Color.rgb(112,20,92),Color.rgb(222,62,152),Color.rgb(255,204,232),Color.rgb(255,238,246))
- 6->ChatBubbleTheme(Color.argb(212,84,10,26),Color.argb(212,38,5,14),Color.rgb(255,96,70),Color.rgb(255,226,151),Color.argb(90,255,96,70),true,
-   Color.rgb(255,170,140),Color.rgb(255,230,160), Color.rgb(112,12,30),Color.rgb(224,62,42),Color.rgb(255,226,151),Color.rgb(255,240,200))
- 7->ChatBubbleTheme(Color.argb(225,20,16,10),Color.argb(225,6,5,3),Color.rgb(255,210,92),Color.rgb(255,246,190),Color.argb(100,255,210,92),true,
-   Color.rgb(255,214,100),Color.rgb(255,250,214), Color.rgb(24,18,10),Color.rgb(84,58,18),Color.rgb(255,210,92),Color.rgb(255,226,140))
- else->ChatBubbleTheme(Color.argb(150,30,24,70),Color.argb(150,16,12,40),Color.argb(110,255,255,255),Color.argb(60,255,255,255),Color.argb(0,0,0,0),false,
+/** level 0 = normal member, 1..7 = SVIP tiers. Colour families: 1-3 gold/brown, 4-5 purple, 6-7 red. */
+private fun chatBubbleTheme(level:Int):ChatBubbleTheme{
+ val noGlow=Color.argb(0,0,0,0)
+ val badgeText=Color.rgb(255,232,170)
+ return when{
+  level>=6->ChatBubbleTheme(Color.argb(215,78,12,26),Color.argb(215,38,6,14),Color.rgb(255,226,151),Color.rgb(206,64,40),noGlow,false,
+   Color.rgb(255,190,160),Color.rgb(255,232,170), Color.rgb(122,16,42),Color.rgb(206,64,40),Color.rgb(255,226,151),badgeText)
+  level>=4->ChatBubbleTheme(Color.argb(215,46,18,92),Color.argb(215,22,8,48),Color.rgb(255,215,120),Color.rgb(146,72,176),noGlow,false,
+   Color.rgb(232,196,255),Color.rgb(255,226,150), Color.rgb(78,34,118),Color.rgb(146,72,176),Color.rgb(255,215,120),badgeText)
+  level>=1->ChatBubbleTheme(Color.argb(215,58,40,18),Color.argb(215,30,20,9),Color.rgb(218,174,78),Color.rgb(112,76,35),noGlow,false,
+   Color.rgb(255,226,150),Color.rgb(255,244,200), Color.rgb(73,52,27),Color.rgb(112,76,35),Color.rgb(218,174,78),badgeText)
+  else->ChatBubbleTheme(Color.argb(150,30,24,70),Color.argb(150,16,12,40),Color.argb(110,255,255,255),Color.argb(60,255,255,255),noGlow,false,
    Color.rgb(176,226,255),Color.rgb(176,226,255), Color.rgb(60,60,60),Color.rgb(90,90,90),Color.rgb(200,200,200),Color.WHITE)
+ }
 }
 
 /** Procedural chat bubble: translucent gradient body, glossy top, gradient border, soft glow and corner sparkles. */
