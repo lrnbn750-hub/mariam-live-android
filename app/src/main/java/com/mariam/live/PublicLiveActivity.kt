@@ -70,6 +70,7 @@ class PublicLiveActivity : ComponentActivity() {
     private var announcement = false
     private var hostName = ""
     private var hostUserId = ""
+    private var hostPublicId = ""
     private var hostAvatarUrl = ""
     private var lastTopViewers = JSONArray()
     private var cameraProvider: ProcessCameraProvider? = null
@@ -97,6 +98,9 @@ class PublicLiveActivity : ComponentActivity() {
     private lateinit var commentInput: EditText
     private lateinit var topViewers: LinearLayout
     private var composerRow: View? = null
+    private var composerPrompt: TextView? = null
+    private var commentSendButton: TextView? = null
+    private var composerExpanded = false
     private var overlay: FrameLayout? = null
     private var likeAnchor: View? = null
     private var regionRankChip: View? = null
@@ -629,6 +633,8 @@ class PublicLiveActivity : ComponentActivity() {
                 streamId = stream?.optString("id").orEmpty()
                 hostName = stream?.optString("host_name").orEmpty().ifBlank { hostName }
                 hostUserId = stream?.optString("host_user_id").orEmpty()
+                hostPublicId = stream?.optString("host_public_id").orEmpty()
+                    .ifBlank { stream?.optString("public_id").orEmpty() }
                 hostAvatarUrl = stream?.optString("avatar_url").orEmpty()
                 isHost = true
                 buildLiveScreen()
@@ -684,14 +690,11 @@ class PublicLiveActivity : ComponentActivity() {
         val left = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         left.addView(iconButton(Ic.CLOSE, 40, 24) { onClosePressed() }, LinearLayout.LayoutParams(dp(40), dp(40)))
         viewerCountLabel = label("0", 13f).apply {
-            typeface = Typeface.DEFAULT_BOLD; minWidth = dp(42); setPadding(dp(10), dp(2), dp(10), dp(2))
-            if (isHost) {
-                gravity = Gravity.END or Gravity.BOTTOM
-                background = pillBg(0x00000000, 3, 0xCCFFFFFF.toInt(), 1)
-            } else {
-                gravity = Gravity.CENTER
-                background = pillBg(0x66808080, 16)
-            }
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            minWidth = dp(46); minHeight = dp(46)
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            background = pillBg(0x16000000, 8, 0xBFFFFFFF.toInt(), 1)
         }
         left.addView(viewerCountLabel, LinearLayout.LayoutParams(-2, if (isHost) dp(46) else dp(30)).apply { marginEnd = dp(8) })
         viewerCountLabel.setOnClickListener { showOnlineViewers() }
@@ -713,9 +716,15 @@ class PublicLiveActivity : ComponentActivity() {
         }
         val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         info.addView(label(hostName, 14f).apply {
-            typeface = Typeface.DEFAULT_BOLD; isSingleLine = true; maxWidth = dp(110)
+            typeface = Typeface.DEFAULT_BOLD; isSingleLine = true; maxWidth = dp(120)
             ellipsize = TextUtils.TruncateAt.END
         })
+        val shownHostId = hostPublicId.ifBlank { hostUserId }
+        if (shownHostId.isNotBlank() && shownHostId != "null") {
+            info.addView(label("ID: $shownHostId", 9.5f, 0xFFD0D0D0.toInt()).apply {
+                isSingleLine = true; maxWidth = dp(145); ellipsize = TextUtils.TruncateAt.END
+            })
+        }
         val beansRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         beansRow.addView(beansLabel)
         beansRow.addView(IconView(Ic.COIN), LinearLayout.LayoutParams(dp(14), dp(14)).apply { marginStart = dp(3) })
@@ -883,21 +892,66 @@ class PublicLiveActivity : ComponentActivity() {
 
     private fun commentPill(): LinearLayout {
         val pill = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(5), 0, dp(14), 0); background = pillBg(GLASS, 26)
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            setPadding(dp(8), 0, dp(8), 0)
+            background = pillBg(0x66333333, 24, 0x55FFFFFF, 1)
         }
-        pill.addView(iconButton(Ic.EMOJI, 38, 24, 0x33FFFFFF) { commentInput.requestFocus() }, LinearLayout.LayoutParams(dp(38), dp(38)))
+        composerPrompt = label("قل شيئاً...", 13f, 0xDDFFFFFF.toInt()).apply {
+            gravity = Gravity.CENTER_VERTICAL or Gravity.RIGHT
+            setPadding(dp(12), 0, dp(12), 0)
+            isClickable = true
+            setOnClickListener { expandLiveComposer() }
+        }
+        pill.addView(composerPrompt, LinearLayout.LayoutParams(0, dp(44), 1f))
         commentInput = EditText(this).apply {
-            hint = "قل مرحباً..."; setHintTextColor(0xCCFFFFFF.toInt()); setTextColor(Color.WHITE)
+            hint = "اكتب تعليقاً..."; setHintTextColor(0x99FFFFFF.toInt()); setTextColor(Color.WHITE)
             textSize = 14f; isSingleLine = true; maxLines = 1; background = null
-            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), 0, 0, 0)
+            gravity = Gravity.CENTER_VERTICAL or Gravity.RIGHT
+            setPadding(dp(10), 0, dp(10), 0)
             textDirection = View.TEXT_DIRECTION_ANY_RTL; textAlignment = View.TEXT_ALIGNMENT_TEXT_START
             imeOptions = EditorInfo.IME_ACTION_SEND
-            setOnEditorActionListener { _, actionId, _ ->
-                if (actionId == EditorInfo.IME_ACTION_SEND) { sendLiveComment(); true } else false
+            visibility = View.GONE
+            setOnEditorActionListener { _, actionId, event ->
+                val enter = event?.keyCode == android.view.KeyEvent.KEYCODE_ENTER &&
+                    event.action == android.view.KeyEvent.ACTION_DOWN
+                if (actionId == EditorInfo.IME_ACTION_SEND || enter) { sendLiveComment(); true } else false
             }
         }
-        pill.addView(commentInput, LinearLayout.LayoutParams(0, -1, 1f))
+        pill.addView(commentInput, LinearLayout.LayoutParams(0, dp(44), 1f))
+        commentSendButton = label("إرسال", 12f, Color.WHITE).apply {
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(dp(14), 0, dp(14), 0)
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(0xFF00CFAE.toInt(), 0xFF22AEEB.toInt())).apply { cornerRadius = dp(20).toFloat() }
+            visibility = View.GONE
+            setOnClickListener { sendLiveComment() }
+        }
+        pill.addView(commentSendButton, LinearLayout.LayoutParams(-2, dp(38)).apply { marginStart = dp(5) })
         return pill
+    }
+
+    private fun expandLiveComposer() {
+        composerExpanded = true
+        composerPrompt?.visibility = View.GONE
+        commentInput.visibility = View.VISIBLE
+        commentSendButton?.visibility = View.VISIBLE
+        commentInput.requestFocus()
+        commentInput.post {
+            (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+                .showSoftInput(commentInput, InputMethodManager.SHOW_IMPLICIT)
+        }
+    }
+
+    private fun collapseLiveComposer(clearText: Boolean = true) {
+        composerExpanded = false
+        if (clearText) commentInput.setText("")
+        commentInput.clearFocus()
+        commentInput.visibility = View.GONE
+        composerPrompt?.visibility = View.VISIBLE
+        commentSendButton?.visibility = View.GONE
+        hideKeyboard()
     }
 
     private fun buildLikesPanel(): View {
@@ -1298,11 +1352,13 @@ class PublicLiveActivity : ComponentActivity() {
         val row = composerRow ?: return
         if (row.visibility == View.VISIBLE) { hideComposer(); return }
         row.visibility = View.VISIBLE
-        commentInput.requestFocus()
-        (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(commentInput, 0)
+        expandLiveComposer()
     }
 
-    private fun hideComposer() { composerRow?.visibility = View.GONE; hideKeyboard() }
+    private fun hideComposer() {
+        composerRow?.visibility = View.GONE
+        collapseLiveComposer()
+    }
 
     private fun hideKeyboard() {
         if (!::commentInput.isInitialized) return
@@ -1428,6 +1484,8 @@ class PublicLiveActivity : ComponentActivity() {
                 val stream = joined.body.optJSONObject("stream")
                 hostName = name.ifBlank { stream?.optString("host_name").orEmpty() }.ifBlank { "مستخدم" }
                 hostUserId = stream?.optString("host_user_id").orEmpty()
+                hostPublicId = stream?.optString("host_public_id").orEmpty()
+                    .ifBlank { stream?.optString("public_id").orEmpty() }
                 hostAvatarUrl = stream?.optString("avatar_url").orEmpty()
                 buildLiveScreen()
                 connect(joined.body.optString("serverUrl"), joined.body.optString("participantToken"), isHost)
@@ -1690,8 +1748,8 @@ class PublicLiveActivity : ComponentActivity() {
                     val error = response.body.optString("error", "تعذر إرسال التعليق")
                     Toast.makeText(this@PublicLiveActivity, error, Toast.LENGTH_SHORT).show()
                 } else {
-                    commentInput.setText("")
-                    if (isHost) hideComposer()
+                    collapseLiveComposer()
+                    if (isHost) composerRow?.visibility = View.GONE
                 }
             } catch (_: Exception) {
                 Toast.makeText(this@PublicLiveActivity, "تعذر الاتصال لإرسال التعليق", Toast.LENGTH_SHORT).show()
