@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - feature/bak-live-camera-modes-on-build465
+      - fix/bak-live-room-startup-heartbeat-2026-11-30
     paths:
       - .github/workflows/deploy-livekit-backend.yml
       - backend/livekit-route.js
