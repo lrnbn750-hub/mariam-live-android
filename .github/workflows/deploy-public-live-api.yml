@@ -36,12 +36,10 @@ jobs:
           chmod 600 ~/.ssh/id_ed25519
           ssh-keyscan -H 185.174.252.118 >> ~/.ssh/known_hosts 2>/dev/null
 
-      - name: Upload public live route and migration
+      - name: Upload public live route
         run: |
           set -euo pipefail
           scp -i ~/.ssh/id_ed25519 -o BatchMode=yes backend/public-live.js mariam-admin@185.174.252.118:/tmp/bak-live-public-live.js
-          scp -i ~/.ssh/id_ed25519 -o BatchMode=yes backend/public-live-migration.sql mariam-admin@185.174.252.118:/tmp/bak-live-public-live.sql
-          scp -i ~/.ssh/id_ed25519 -o BatchMode=yes backend/public-live-cleanup-migration.sql mariam-admin@185.174.252.118:/tmp/bak-live-public-live-cleanup.sql
 
       - name: Install route, register it, migrate database and restart API
         run: |
@@ -50,15 +48,12 @@ jobs:
           set -euo pipefail
           cd /opt/mariam-live/backend
 
-          # Apply the additive heartbeat lease migration before installing code that reads it.
-          # Database name was verified on the production host; this migration is idempotent.
-          sudo -n -u postgres psql -v ON_ERROR_STOP=1 -d mariam_live -f /tmp/bak-live-public-live-cleanup.sql
-
+          # This patch only reads the existing users.public_id column; no schema migration is needed.
           mkdir -p src/routes
           test -f src/routes/public-live.js || { echo "Existing public-live route is missing; refusing to install without registration review"; exit 23; }
-          cp -a src/routes/public-live.js "src/routes/public-live.js.backup-gifts-$(date +%Y%m%d%H%M%S)"
+          cp -a src/routes/public-live.js "src/routes/public-live.js.backup-public-id-$(date +%Y%m%d%H%M%S)"
           install -o mariam-admin -g mariam-admin -m 640 /tmp/bak-live-public-live.js src/routes/public-live.js
-          rm -f /tmp/bak-live-public-live.js /tmp/bak-live-public-live.sql /tmp/bak-live-public-live-cleanup.sql
+          rm -f /tmp/bak-live-public-live.js
           node --check src/routes/public-live.js
 
           sudo -n /usr/local/sbin/restart-mariam-live
