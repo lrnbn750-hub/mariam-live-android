@@ -70,6 +70,7 @@ class RoomActivity : Activity() {
  private val bg=Color.rgb(241,243,238); private val purple=Color.rgb(83,126,94); private val gold=Color.rgb(83,126,94); private val mutedText=Color.rgb(103,111,101)
  private lateinit var status:TextView; private lateinit var grid:LinearLayout
  private lateinit var roomPage:LinearLayout
+ private lateinit var roomTopOverlay:LinearLayout
  private lateinit var roomBackgroundView:ImageView
  private lateinit var roomOverlayLayer:FrameLayout
  private var watchLayer:FrameLayout?=null
@@ -423,7 +424,7 @@ class RoomActivity : Activity() {
   statsRow.addView(View(this),LinearLayout.LayoutParams(0,1,1f))
   statsRow.addView(trendChip,LinearLayout.LayoutParams(-2,dp(34)))
   top.addView(statsRow,LinearLayout.LayoutParams(-1,dp(36)).apply{topMargin=dp(6)})
-  roomPage.addView(top,LinearLayout.LayoutParams(-1,-2))
+  // The owner header and viewer counter are attached to the root below, not the swipeable page.
   // مكان مخصص لمشغل يوتيوب فوق المقاعد: ارتفاعه 0 ويُفتح فقط أثناء المشاهدة (يديره RoomWatchPlayer).
   val watchHost=FrameLayout(this).apply{isClickable=false;isFocusable=false}
   watchLayer=watchHost
@@ -461,14 +462,24 @@ class RoomActivity : Activity() {
   val pipView=buildPipMiniLayer().apply{visibility=View.GONE}
   pipMiniLayer=pipView
   roomRoot.addView(pipView,FrameLayout.LayoutParams(-1,-1))
+  roomTopOverlay=top
+  roomRoot.addView(roomTopOverlay,FrameLayout.LayoutParams(-1,-2,Gravity.TOP))
+  roomTopOverlay.elevation=dp(24).toFloat()
   setContentView(roomRoot)
-  // Respect the real status-bar inset so the header never sits under the clock/battery icons.
+  // Pin the owner header and viewer count above the independently swipeable room content.
+  roomTopOverlay.setOnApplyWindowInsetsListener{v,insets->
+   val topInset=if(Build.VERSION.SDK_INT>=30)insets.getInsets(android.view.WindowInsets.Type.statusBars()).top
+    else insets.systemWindowInsetTop
+   v.setPadding(dp(12),topInset+dp(8),dp(12),0)
+   insets
+  }
   roomPage.setOnApplyWindowInsetsListener{v,insets->
    val topInset=if(Build.VERSION.SDK_INT>=30)insets.getInsets(android.view.WindowInsets.Type.statusBars()).top
     else insets.systemWindowInsetTop
-   v.setPadding(dp(12),topInset+dp(8),dp(12),dp(10))
+   v.setPadding(dp(12),topInset+dp(108),dp(12),dp(10))
    insets
   }
+  roomTopOverlay.requestApplyInsets()
   roomPage.requestApplyInsets()
   // Android 11+: move the composer by the exact keyboard inset instead of
   // relying on resize while immersive navigation flags are active.
@@ -675,6 +686,7 @@ class RoomActivity : Activity() {
   super.onPictureInPictureModeChanged(isInPictureInPictureMode,newConfig)
   pipModeActive=isInPictureInPictureMode
   roomPage.visibility=if(pipModeActive)View.GONE else View.VISIBLE
+  if(::roomTopOverlay.isInitialized)roomTopOverlay.visibility=if(pipModeActive)View.GONE else View.VISIBLE
   roomOverlayLayer.visibility=if(pipModeActive)View.GONE else View.VISIBLE
   pipMiniLayer?.visibility=if(pipModeActive)View.VISIBLE else View.GONE
   if(pipModeActive)renderPipMiniLayer() else hidePhoneNavigation()
