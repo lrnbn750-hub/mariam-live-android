@@ -720,10 +720,6 @@ class PublicLiveActivity : ComponentActivity() {
         info.addView(label("ID: $shownHostId", 10f, 0xFFE0E0E0.toInt()).apply {
             isSingleLine = true; maxWidth = dp(145); ellipsize = TextUtils.TruncateAt.END
         })
-        val beansRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        beansRow.addView(beansLabel)
-        beansRow.addView(IconView(Ic.COIN), LinearLayout.LayoutParams(dp(14), dp(14)).apply { marginStart = dp(3) })
-        info.addView(beansRow)
         pill.addView(info, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
         pill.addView(
             profileAvatar(hostName, hostAvatarUrl, 42, if (isHost) 0 else GOLD, if (isHost) 0 else 2),
