@@ -105,7 +105,7 @@ module.exports = function registerPublicLiveRoutes(app, db, authenticateToken) {
 
   async function getStream(streamId, lock = false, client = db) {
     const result = await client.query(
-      `SELECT s.*, COALESCE(p.display_name,u.username) AS host_name, p.avatar_url
+      `SELECT s.*, u.public_id AS host_public_id, COALESCE(p.display_name,u.username) AS host_name, p.avatar_url
        FROM live_streams s JOIN users u ON u.id=s.host_user_id
        LEFT JOIN user_profiles p ON p.user_id=u.id
        WHERE s.id=$1 AND s.status='live' ${lock ? "FOR UPDATE OF s" : ""}`,
@@ -218,7 +218,7 @@ module.exports = function registerPublicLiveRoutes(app, db, authenticateToken) {
         [streamId, req.userId, roomName, title, category, isAnnouncement]
       );
       const hostProfile = await db.query(
-        `SELECT COALESCE(p.display_name,u.username) AS host_name,p.avatar_url
+        `SELECT u.public_id AS host_public_id, COALESCE(p.display_name,u.username) AS host_name,p.avatar_url
          FROM users u LEFT JOIN user_profiles p ON p.user_id=u.id
          WHERE u.id=$1`,
         [req.userId]
@@ -372,7 +372,7 @@ module.exports = function registerPublicLiveRoutes(app, db, authenticateToken) {
          LEFT JOIN user_profiles p ON p.user_id=u.id
          WHERE v.stream_id=$1 AND v.last_seen_at>NOW()-INTERVAL '45 seconds'
          ORDER BY v.joined_at ASC
-         LIMIT 3`,
+         LIMIT 50`,
         [streamId]
       );
       const trend = await db.query(
@@ -415,6 +415,7 @@ module.exports = function registerPublicLiveRoutes(app, db, authenticateToken) {
         ok: true,
         ...count.rows[0],
         host_name: stream.host_name,
+        host_public_id: stream.host_public_id,
         host_avatar_url: stream.avatar_url,
         top_viewers: topViewers.rows,
         trend_points: trendPoints,
