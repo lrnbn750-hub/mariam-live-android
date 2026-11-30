@@ -1764,7 +1764,7 @@ class RoomSetupActivity : Activity() {
                 val room = result.body.optJSONObject("room") ?: throw Exception("استجابة الخادم غير مكتملة")
                 val roomId = room.optString("id")
                 runOnUiThread {
-                    startActivity(Intent(this, RoomActivity::class.java).putExtra("room_id", roomId).putExtra("room_name", name))
+                    startActivity(Intent(this, RoomActivity::class.java).putExtra("room_id", roomId).putExtra("room_name", name).putExtra("room_owner", true))
                     finish()
                 }
             } catch (e: Exception) {
