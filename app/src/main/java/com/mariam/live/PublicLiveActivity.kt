@@ -120,7 +120,12 @@ class PublicLiveActivity : ComponentActivity() {
         val cameraGranted = grants[Manifest.permission.CAMERA] == true
         val audioGranted = grants[Manifest.permission.RECORD_AUDIO] == true
         if (cameraGranted && audioGranted) {
-            startCameraPreview()
+            if (intent.getBooleanExtra("launch_camera_now", false)) {
+                // Started from the first setup screen: go straight to the live room.
+                startHost()
+            } else {
+                startCameraPreview()
+            }
         } else {
             Toast.makeText(this, "اسمح باستخدام الكاميرا والمايك حتى تتمكن من البث", Toast.LENGTH_LONG).show()
             finish()
@@ -394,6 +399,10 @@ class PublicLiveActivity : ComponentActivity() {
                 // Open an existing public stream as a viewer; do not start a camera broadcast.
                 streamTitle = intent.getStringExtra("live_title").orEmpty()
                 joinStream(publicStreamId, hostName)
+            } else if (intent.getBooleanExtra("launch_camera_now", false)) {
+                // The setup screen already collected the title/category.
+                // Do not show the intermediate camera-preview page.
+                requestHostPermissions()
             } else {
                 buildCameraPreviewScreen()
                 requestHostPermissions()
