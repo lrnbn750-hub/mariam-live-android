@@ -103,6 +103,7 @@ module.exports = function registerPublicLiveRoutes(app, db, authenticateToken) {
   const publicLiveCleanupTimer = setInterval(cleanupStalePublicLive, 10000);
   if (typeof publicLiveCleanupTimer.unref === "function") publicLiveCleanupTimer.unref();
 
+  // Include the stable public account ID so every live header can identify its host.
   async function getStream(streamId, lock = false, client = db) {
     const result = await client.query(
       `SELECT s.*, u.public_id AS host_public_id, COALESCE(p.display_name,u.username) AS host_name, p.avatar_url
