@@ -1731,7 +1731,9 @@ class RoomSetupActivity : Activity() {
         clearTitleFocus()
         setStart(false, "جارٍ تجهيز غرفتك...")
         val mode = selectedBroadcastMode
-        val capacity = selectedCapacity
+        // Camera rooms must always send a capacity matching their six camera seats,
+        // even if the audio-seat selector was previously changed.
+        val capacity = if (mode == "camera6") 6 else selectedCapacity
         executor.execute {
             try {
                 val source = profileAvatar ?: placeholderBitmap()
