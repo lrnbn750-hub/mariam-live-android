@@ -117,18 +117,13 @@ class PublicLiveActivity : ComponentActivity() {
     private val hostPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { grants ->
-        val cameraGranted = grants[Manifest.permission.CAMERA] == true
-        val audioGranted = grants[Manifest.permission.RECORD_AUDIO] == true
-        if (cameraGranted && audioGranted) {
-            if (intent.getBooleanExtra("launch_camera_now", false)) {
-                // Started from the first setup screen: go straight to the live room.
-                startHost()
-            } else {
-                startCameraPreview()
-            }
+        // RequestMultiplePermissions may return only the permissions that were
+        // requested. Camera can already be granted by RoomSetupActivity, so do
+        // not treat a missing CAMERA key in the result map as a denial.
+        if (hasHostPermissions()) {
+            continueAfterHostPermissions()
         } else {
-            Toast.makeText(this, "اسمح باستخدام الكاميرا والمايك حتى تتمكن من البث", Toast.LENGTH_LONG).show()
-            finish()
+            showHostPermissionRetry()
         }
     }
 
@@ -379,11 +374,14 @@ class PublicLiveActivity : ComponentActivity() {
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 intArrayOf(Color.rgb(24, 17, 13), Color.rgb(75, 43, 25), Color.rgb(29, 22, 18)))
         }
-        status = label("إعداد البث المباشر", 21f).apply {
-            gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, dp(12), 0, dp(22))
+        // No second "live setup" page: show only a minimal startup state
+        // while Android permissions / stream connection are being prepared.
+        root.setBackgroundColor(Color.BLACK)
+        status = label("جارٍ بدء البث...", 16f, Color.WHITE).apply {
+            gravity = Gravity.CENTER
+            typeface = Typeface.DEFAULT_BOLD
         }
-        root.addView(status, LinearLayout.LayoutParams(-1, dp(58)))
+        root.addView(status, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
         if (authToken.isBlank()) {
             Toast.makeText(this, "سجّل الدخول أولاً", Toast.LENGTH_LONG).show()
@@ -474,16 +472,36 @@ class PublicLiveActivity : ComponentActivity() {
         loadStreams()
     }
 
+    private fun hasHostPermissions(): Boolean =
+        checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED &&
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    private fun continueAfterHostPermissions() {
+        if (intent.getBooleanExtra("launch_camera_now", false)) {
+            startHost()
+        } else {
+            startCameraPreview()
+        }
+    }
+
+    private fun showHostPermissionRetry() {
+        status.text = "نحتاج إذن الكاميرا والمايك لبدء البث"
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("الأذونات مطلوبة")
+            .setMessage("اسمح باستخدام الكاميرا والمايك حتى يبدأ البث.")
+            .setPositiveButton("إعادة المحاولة") { _, _ -> requestHostPermissions() }
+            .setNegativeButton("إغلاق") { _, _ -> finish() }
+            .setCancelable(false)
+            .show()
+    }
+
     private fun requestHostPermissions() {
         val missing = arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
             .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isNotEmpty()) {
             hostPermissionLauncher.launch(missing.toTypedArray())
-        } else if (intent.getBooleanExtra("launch_camera_now", false)) {
-            // Direct launch from RoomSetupActivity: permissions already exist, so start now.
-            startHost()
         } else {
-            startCameraPreview()
+            continueAfterHostPermissions()
         }
     }
 
