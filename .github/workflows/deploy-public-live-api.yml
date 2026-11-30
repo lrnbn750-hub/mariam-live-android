@@ -7,6 +7,7 @@ on:
       - feature/bak-live-public-stream-pk-foundation
       - feature/public-live-trend-online-gifts
       - fix/bak-live-public-camera-cleanup-2026-11-29
+      - fix/bak-live-room-startup-heartbeat-2026-11-30
     paths:
       - backend/public-live.js
       - backend/public-live-migration.sql
