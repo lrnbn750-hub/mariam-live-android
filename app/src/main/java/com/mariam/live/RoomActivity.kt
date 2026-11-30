@@ -1044,7 +1044,7 @@ class RoomActivity : Activity() {
      if(response.status in 200..299 && roomOwnerUserId==ownerUserId){
       val profile=response.body.optJSONObject("user")
        ?:response.body.optJSONObject("profile")
-       ?:response
+       ?:response.body
       val nested=profile.optJSONObject("profile")
       val publicId=profile.optString("public_id").takeIf{it.isNotBlank()&&it!="null"}
        ?:profile.optString("account_id").takeIf{it.isNotBlank()&&it!="null"}
