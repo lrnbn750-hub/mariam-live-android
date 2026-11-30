@@ -299,6 +299,9 @@ class RoomActivity : Activity() {
   super.onCreate(savedInstanceState)
   window.statusBarColor=Color.BLACK;window.navigationBarColor=Color.BLACK;window.setSoftInputMode(if(Build.VERSION.SDK_INT>=30) android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING else android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);window.decorView.systemUiVisibility=0
   roomId=intent.getStringExtra("room_id").orEmpty()
+  // A room created in RoomSetupActivity already has its owner in room_members.
+  // The token endpoint still verifies membership, so this only skips a duplicate join request.
+  isOwner=intent.getBooleanExtra("room_owner",false)
   // Keep the first joined room as the persistent return target while the user browses other screens/broadcasts.
   val roomPrefs=getSharedPreferences("MariamLive",MODE_PRIVATE)
   if(roomPrefs.getString("active_room_id",null).isNullOrBlank()){
@@ -483,26 +486,27 @@ class RoomActivity : Activity() {
   if(roomId.isBlank()||authToken.isBlank()){status.text="بيانات الدخول أو الغرفة غير متوفرة";return}
   room=LiveKit.create(applicationContext);loadIdentity()
   watchLayer?.let{layer->watchPlayer=RoomWatchPlayer(this,layer,{grid},roomId,authToken,{isOwner}).also{it.start()}}
-  // Ensure membership before LiveKit connection, including direct Activity entry points.
+  // New room owners are already members from the create-room transaction.
+  // Other entry points must still complete the membership request before receiving a token.
   scope.launch{
    try{
-    val joined=withContext(Dispatchers.IO){
-     AuthApi.post("/api/voice-rooms/$roomId/join",JSONObject(),authToken)
-    }
-    if(joined.status !in 200..299){
-     val reason=joined.body.optString("error","تعذر دخول الغرفة")
-     // A stale local return-room shortcut must disappear when the server says
-     // this room is closed or this user is no longer a member.
-     if(joined.status==403 || joined.status==404 || joined.status==410){
-      val prefs=getSharedPreferences("MariamLive",MODE_PRIVATE)
-      if(prefs.getString("active_room_id",null)==roomId)prefs.edit().remove("active_room_id").apply()
+    if(!isOwner){
+     val joinStartedAt=android.os.SystemClock.elapsedRealtime()
+     val joined=withContext(Dispatchers.IO){
+      AuthApi.post("/api/voice-rooms/$roomId/join",JSONObject(),authToken)
      }
-     status.text=reason
-     Toast.makeText(this@RoomActivity,reason,Toast.LENGTH_LONG).show()
-     if(joined.status==403 || joined.status==404 || joined.status==410){
-      finish()
+     android.util.Log.i("BAK_VOICE_PERF","join_ms=${android.os.SystemClock.elapsedRealtime()-joinStartedAt}")
+     if(joined.status !in 200..299){
+      val reason=joined.body.optString("error","تعذر دخول الغرفة")
+      if(joined.status==403 || joined.status==404 || joined.status==410){
+       val prefs=getSharedPreferences("MariamLive",MODE_PRIVATE)
+       if(prefs.getString("active_room_id",null)==roomId)prefs.edit().remove("active_room_id").apply()
+      }
+      status.text=reason
+      Toast.makeText(this@RoomActivity,reason,Toast.LENGTH_LONG).show()
+      if(joined.status==403 || joined.status==404 || joined.status==410)finish()
+      return@launch
      }
-     return@launch
     }
     if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)connect()
     else requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),4102)
@@ -2538,22 +2542,29 @@ class RoomActivity : Activity() {
  }
  private fun connect(){
   status.text="جارٍ الاتصال بخادم الصوت..."
+  val connectStartedAt=android.os.SystemClock.elapsedRealtime()
   scope.launch {
    try {
     val r=withContext(Dispatchers.IO){AuthApi.post("/api/voice-rooms/$roomId/token",JSONObject(),authToken)}
+    val tokenReadyAt=android.os.SystemClock.elapsedRealtime()
+    android.util.Log.i("BAK_VOICE_PERF","token_ms=${tokenReadyAt-connectStartedAt}")
     if(r.status !in 200..299){
      val detail=r.body.optString("stage")
      val code=r.body.optString("code")
      val reason=r.body.optString("error","تعذر إصدار رمز الصوت")
      throw Exception(reason + if(detail.isNotBlank()) " ($detail/$code)" else " (HTTP ${r.status})")
     }
+    val liveKitStartedAt=android.os.SystemClock.elapsedRealtime()
     room.connect(r.body.optString("serverUrl"),r.body.optString("participantToken"))
+    val liveKitReadyAt=android.os.SystemClock.elapsedRealtime()
+    android.util.Log.i("BAK_VOICE_PERF","livekit_connect_ms=${liveKitReadyAt-liveKitStartedAt}, total_ms=${liveKitReadyAt-connectStartedAt}")
     startSpeakerTracking()
     canPublishVideo=r.body.optBoolean("canPublishVideo",false)
     cameraEnabled=false
     refreshCameraControl()
     microphoneEnabled=r.body.optBoolean("canPublish",false)
     room.localParticipant.setMicrophoneEnabled(microphoneEnabled)
+    android.util.Log.i("BAK_VOICE_PERF","mic_ready_total_ms=${android.os.SystemClock.elapsedRealtime()-connectStartedAt}")
     connected=true
     try {
      val service=Intent(this@RoomActivity,VoiceForegroundService::class.java).apply {
