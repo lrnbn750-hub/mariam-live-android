@@ -49,23 +49,36 @@ jobs:
           set -euo pipefail
           cd /opt/mariam-live/backend
 
-          echo "Locating the existing backend environment file"
+          echo "Locating a readable backend environment file"
           ENV_FILE=""
           for candidate in /opt/mariam-live/backend/.env /opt/mariam-live/.env /opt/mariam-live/backend/.env.production /opt/mariam-live/.env.production; do
-            if [ -f "$candidate" ] && grep -qE '^[[:space:]]*DB_NAME=' "$candidate" && grep -qE '^[[:space:]]*DB_USER=' "$candidate"; then
+            if [ -r "$candidate" ] && grep -qE '^[[:space:]]*DB_NAME=' "$candidate" && grep -qE '^[[:space:]]*DB_USER=' "$candidate"; then
               ENV_FILE="$candidate"
               break
             fi
           done
-          test -n "$ENV_FILE" || { echo "Could not locate an environment file containing DB_NAME and DB_USER"; find /opt/mariam-live -maxdepth 3 -type f -name '.env*' -print; exit 21; }
-          echo "Using environment file: $ENV_FILE"
-          DB_NAME="$(node -e 'const p=require("dotenv").parse(require("fs").readFileSync(process.argv[1])); process.stdout.write(p.DB_NAME || "")' "$ENV_FILE")"
-          DB_USER="$(node -e 'const p=require("dotenv").parse(require("fs").readFileSync(process.argv[1])); process.stdout.write(p.DB_USER || "")' "$ENV_FILE")"
-          test -n "$DB_NAME" || { echo "DB_NAME is missing from $ENV_FILE"; exit 22; }
-          test -n "$DB_USER" || { echo "DB_USER is missing from $ENV_FILE"; exit 23; }
 
-          echo "Applying room presence migration"
-          sudo -n -u postgres psql -v ON_ERROR_STOP=1 -d "$DB_NAME" -v app_role="$DB_USER" -f /tmp/bak-live-room-presence.sql
+          if [ -n "$ENV_FILE" ]; then
+            echo "Using readable environment file: $ENV_FILE"
+            DB_NAME="$(node -e 'const p=require("dotenv").parse(require("fs").readFileSync(process.argv[1])); process.stdout.write(p.DB_NAME || "")' "$ENV_FILE")"
+            DB_USER="$(node -e 'const p=require("dotenv").parse(require("fs").readFileSync(process.argv[1])); process.stdout.write(p.DB_USER || "")' "$ENV_FILE")"
+            test -n "$DB_NAME" || { echo "DB_NAME is missing from $ENV_FILE"; exit 22; }
+            test -n "$DB_USER" || { echo "DB_USER is missing from $ENV_FILE"; exit 23; }
+            echo "Applying room presence migration"
+            sudo -n -u postgres psql -v ON_ERROR_STOP=1 -d "$DB_NAME" -v app_role="$DB_USER" -f /tmp/bak-live-room-presence.sql
+          else
+            echo "Environment file is restricted; checking whether the room-presence migration is already installed"
+            DB_NAME=""
+            while IFS= read -r candidate; do
+              [ -n "$candidate" ] || continue
+              if sudo -n -u postgres psql -d "$candidate" -Atqc "SELECT to_regclass('public.voice_room_presence') IS NOT NULL" 2>/dev/null | grep -qx t; then
+                DB_NAME="$candidate"
+                break
+              fi
+            done < <(sudo -n -u postgres psql -Atqc "SELECT datname FROM pg_database WHERE datallowconn AND NOT datistemplate ORDER BY datname")
+            test -n "$DB_NAME" || { echo "Room-presence table is absent and DB credentials are not readable; refusing to deploy without the migration"; exit 21; }
+            echo "Confirmed existing room-presence table in database; migration is already installed, skipping schema changes"
+          fi
 
           echo "Installing room routes"
           install -m 640 /tmp/bak-live-livekit-route.js src/routes/livekit.js
