@@ -111,7 +111,8 @@ class VoiceForegroundService : Service() {
                 } catch (error: Exception) {
                     Log.w(TAG, "Room presence heartbeat failed; will retry", error)
                 }
-                delay(2500L)
+                // The backend allows a 90-second lease; 15 seconds keeps presence fresh without flooding the API.
+                delay(15_000L)
             }
         }
 
