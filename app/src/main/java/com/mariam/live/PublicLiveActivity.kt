@@ -477,8 +477,14 @@ class PublicLiveActivity : ComponentActivity() {
     private fun requestHostPermissions() {
         val missing = arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
             .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-        if (missing.isNotEmpty()) hostPermissionLauncher.launch(missing.toTypedArray())
-        else startCameraPreview()
+        if (missing.isNotEmpty()) {
+            hostPermissionLauncher.launch(missing.toTypedArray())
+        } else if (intent.getBooleanExtra("launch_camera_now", false)) {
+            // Direct launch from RoomSetupActivity: permissions already exist, so start now.
+            startHost()
+        } else {
+            startCameraPreview()
+        }
     }
 
     // ================= Pre-live camera screen =================
