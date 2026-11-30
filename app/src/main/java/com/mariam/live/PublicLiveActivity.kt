@@ -101,6 +101,7 @@ class PublicLiveActivity : ComponentActivity() {
     private var composerPrompt: TextView? = null
     private var commentSendButton: TextView? = null
     private var composerExpanded = false
+    private var viewerComposerActions: List<View> = emptyList()
     private var overlay: FrameLayout? = null
     private var likeAnchor: View? = null
     private var regionRankChip: View? = null
@@ -694,15 +695,13 @@ class PublicLiveActivity : ComponentActivity() {
             gravity = Gravity.CENTER
             minWidth = dp(46); minHeight = dp(46)
             setPadding(dp(8), dp(4), dp(8), dp(4))
-            background = pillBg(0x16000000, 8, 0xBFFFFFFF.toInt(), 1)
+            background = pillBg(0x26000000, 9, 0xBFFFFFFF.toInt(), 1)
         }
-        left.addView(viewerCountLabel, LinearLayout.LayoutParams(-2, if (isHost) dp(46) else dp(30)).apply { marginEnd = dp(8) })
+        left.addView(viewerCountLabel, LinearLayout.LayoutParams(dp(46), dp(42)).apply { marginEnd = dp(8) })
         viewerCountLabel.setOnClickListener { showOnlineViewers() }
-        topViewers = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setOnClickListener { showOnlineViewers() }
-        }
-        left.addView(topViewers)
+        // Viewer avatars are intentionally not stacked beside the counter.
+        // Tapping the transparent count square opens the viewer list.
+        topViewers = LinearLayout(this)
         topLayer.addView(left, FrameLayout.LayoutParams(-2, dp(52), Gravity.LEFT or Gravity.TOP).apply { leftMargin = dp(10); topMargin = dp(6) })
 
         val right = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
@@ -719,12 +718,10 @@ class PublicLiveActivity : ComponentActivity() {
             typeface = Typeface.DEFAULT_BOLD; isSingleLine = true; maxWidth = dp(120)
             ellipsize = TextUtils.TruncateAt.END
         })
-        val shownHostId = hostPublicId.ifBlank { hostUserId }
-        if (shownHostId.isNotBlank() && shownHostId != "null") {
-            info.addView(label("ID: $shownHostId", 9.5f, 0xFFD0D0D0.toInt()).apply {
-                isSingleLine = true; maxWidth = dp(145); ellipsize = TextUtils.TruncateAt.END
-            })
-        }
+        val shownHostId = hostPublicId.ifBlank { hostUserId }.ifBlank { "—" }
+        info.addView(label("ID: $shownHostId", 10f, 0xFFE0E0E0.toInt()).apply {
+            isSingleLine = true; maxWidth = dp(145); ellipsize = TextUtils.TruncateAt.END
+        })
         val beansRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         beansRow.addView(beansLabel)
         beansRow.addView(IconView(Ic.COIN), LinearLayout.LayoutParams(dp(14), dp(14)).apply { marginStart = dp(3) })
@@ -861,12 +858,16 @@ class PublicLiveActivity : ComponentActivity() {
             bottomLayer.addView(barFrame, LinearLayout.LayoutParams(-1, -2))
         } else {
             val bg = GLASS
-            bar.addView(iconButton(Ic.GIFT, 48, 30, bg) { showPublicGiftPicker() }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(8) })
+            val giftAction = iconButton(Ic.GIFT, 48, 30, bg) { showPublicGiftPicker() }
+            bar.addView(giftAction, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(8) })
             val likeBtn = iconButton(Ic.LIPS, 48, 30, bg) { likeLive(); likeAnchor?.let { floatHeart(it) } }
             likeAnchor = likeBtn
             bar.addView(likeBtn, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(8) })
-            bar.addView(iconButton(Ic.CHEST, 48, 30, bg) { comingSoon() }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(8) })
-            bar.addView(iconButton(Ic.MENU, 48, 26, bg) { showMenuSheet() }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(8) })
+            val chestAction = iconButton(Ic.CHEST, 48, 30, bg) { comingSoon() }
+            bar.addView(chestAction, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(8) })
+            val menuAction = iconButton(Ic.MENU, 48, 26, bg) { showMenuSheet() }
+            bar.addView(menuAction, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(8) })
+            viewerComposerActions = listOf(giftAction, likeBtn, chestAction, menuAction)
             bar.addView(commentPill(), LinearLayout.LayoutParams(0, dp(48), 1f))
             bottomLayer.addView(bar, LinearLayout.LayoutParams(-1, -2))
         }
@@ -876,7 +877,7 @@ class PublicLiveActivity : ComponentActivity() {
         stage.addView(overlay, FrameLayout.LayoutParams(-1, -1))
 
         video.setOnClickListener {
-            hideKeyboard()
+            if (composerExpanded) collapseLiveComposer(clearText = false) else hideKeyboard()
             if (!isHost) { likeLive(); likeAnchor?.let { floatHeart(it) } }
         }
 
@@ -895,7 +896,11 @@ class PublicLiveActivity : ComponentActivity() {
             gravity = Gravity.CENTER_VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             setPadding(dp(8), 0, dp(8), 0)
-            background = pillBg(0x66333333, 24, 0x55FFFFFF, 1)
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(0xCC2C2C2C.toInt(), 0xCC151515.toInt())).apply {
+                cornerRadius = dp(24).toFloat()
+                setStroke(dp(1), 0x9955DCCB.toInt())
+            }
         }
         composerPrompt = label("قل شيئاً...", 13f, 0xDDFFFFFF.toInt()).apply {
             gravity = Gravity.CENTER_VERTICAL or Gravity.RIGHT
@@ -933,7 +938,16 @@ class PublicLiveActivity : ComponentActivity() {
     }
 
     private fun expandLiveComposer() {
+        if (composerExpanded) {
+            commentInput.requestFocus()
+            commentInput.post {
+                (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+                    .showSoftInput(commentInput, InputMethodManager.SHOW_IMPLICIT)
+            }
+            return
+        }
         composerExpanded = true
+        if (!isHost) viewerComposerActions.forEach { it.visibility = View.GONE }
         composerPrompt?.visibility = View.GONE
         commentInput.visibility = View.VISIBLE
         commentSendButton?.visibility = View.VISIBLE
@@ -951,6 +965,7 @@ class PublicLiveActivity : ComponentActivity() {
         commentInput.visibility = View.GONE
         composerPrompt?.visibility = View.VISIBLE
         commentSendButton?.visibility = View.GONE
+        if (!isHost) viewerComposerActions.forEach { it.visibility = View.VISIBLE }
         hideKeyboard()
     }
 
@@ -1068,7 +1083,7 @@ class PublicLiveActivity : ComponentActivity() {
     private fun showOnlineViewers() {
         val viewers = lastTopViewers
         if (viewers.length() == 0) {
-            AlertDialog.Builder(this).setTitle("المتواجدون الآن")
+            AlertDialog.Builder(this).setTitle("المشاهدون الآن")
                 .setMessage("لا توجد أسماء متاحة حالياً، يتم تحديث العدد تلقائياً.")
                 .setPositiveButton("حسناً", null).show()
             return
@@ -1079,7 +1094,7 @@ class PublicLiveActivity : ComponentActivity() {
             val name = item.optString("display_name").ifBlank { "مستخدم" }
             rows.add("${i + 1}. $name")
         }
-        AlertDialog.Builder(this).setTitle("أوائل المتواجدين الآن")
+        AlertDialog.Builder(this).setTitle("المشاهدون الآن • ${viewerCountLabel.text}")
             .setItems(rows.toTypedArray(), null)
             .setPositiveButton("إغلاق", null).show()
     }
@@ -1224,24 +1239,9 @@ class PublicLiveActivity : ComponentActivity() {
     }
 
     private fun refreshTopViewers(viewers: JSONArray) {
+        // Keep the header clean: viewer identities are shown only in the
+        // list opened by tapping the transparent viewer-count square.
         topViewers.removeAllViews()
-        for (idx in 0 until minOf(viewers.length(), 3)) {
-            val viewer = viewers.optJSONObject(idx) ?: continue
-            val name = viewer.optString("display_name").ifBlank { "مستخدم" }
-            val imageUrl = viewer.optString("avatar_url")
-            val ring = rankColors()[idx]
-            val cell = FrameLayout(this)
-            cell.addView(
-                profileAvatar(name, imageUrl, 34, ring, 2),
-                FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER_HORIZONTAL or Gravity.TOP)
-            )
-            cell.addView(label("${idx + 1}", 9f, Color.BLACK).apply {
-                typeface = Typeface.DEFAULT_BOLD
-                gravity = Gravity.CENTER
-                background = ovalBg(ring)
-            }, FrameLayout.LayoutParams(dp(14), dp(14), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
-            topViewers.addView(cell, LinearLayout.LayoutParams(dp(40), dp(46)).apply { marginEnd = dp(4) })
-        }
     }
 
     private fun refreshSupporters(counts: Map<String, Int>) {
@@ -1825,6 +1825,10 @@ class PublicLiveActivity : ComponentActivity() {
 
     @Deprecated("Deprecated in Android")
     override fun onBackPressed() {
+        if (composerExpanded) {
+            collapseLiveComposer(clearText = false)
+            return
+        }
         if (streamId.isNotBlank()) onClosePressed() else super.onBackPressed()
     }
 
