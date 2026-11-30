@@ -693,14 +693,12 @@ class PublicLiveActivity : ComponentActivity() {
         viewerCountLabel = label("0", 13f).apply {
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            minWidth = dp(46); minHeight = dp(46)
-            setPadding(dp(8), dp(4), dp(8), dp(4))
-            background = pillBg(0x26000000, 9, 0xBFFFFFFF.toInt(), 1)
+            setPadding(0, 0, 0, 0)
+            background = null
         }
-        left.addView(viewerCountLabel, LinearLayout.LayoutParams(dp(46), dp(42)).apply { marginEnd = dp(8) })
+        left.addView(viewerCountLabel, LinearLayout.LayoutParams(-2, dp(42)).apply { marginEnd = dp(8) })
         viewerCountLabel.setOnClickListener { showOnlineViewers() }
-        // Viewer avatars are intentionally not stacked beside the counter.
-        // Tapping the transparent count square opens the viewer list.
+        // Viewer count stays as plain text without a glass frame or border.
         topViewers = LinearLayout(this)
         topLayer.addView(left, FrameLayout.LayoutParams(-2, dp(52), Gravity.LEFT or Gravity.TOP).apply { leftMargin = dp(10); topMargin = dp(6) })
 
