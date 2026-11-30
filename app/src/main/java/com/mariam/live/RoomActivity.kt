@@ -215,15 +215,16 @@ class RoomActivity : Activity() {
   }
  }
  /** Level badge: coloured pill with a faceted gem and the number (like the reference screenshot). */
- private fun chatLevelBadge(level:Int):View{
+ private fun chatLevelBadge(level:Int,heightDp:Int=17,textSp:Float=10f):View{
   val lc=memberLevelColors(level)
   val max=level>=100
-  val h=dp(17)
+  val h=dp(heightDp)
+  val gemSize=h-dp(5)
   return LinearLayout(this).apply{
    orientation=LinearLayout.HORIZONTAL
    gravity=Gravity.CENTER_VERTICAL
    layoutDirection=View.LAYOUT_DIRECTION_LTR
-   setPadding(dp(4),0,dp(7),0)
+   setPadding(dp(3),0,dp(if(heightDp<=15)5 else 7),0)
    val base=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
     if(max)intArrayOf(Color.rgb(255,214,100),Color.rgb(232,140,40)) else intArrayOf(lc[1],lc[0])).apply{
     cornerRadius=h/2f;setStroke(dp(1),if(max)Color.argb(170,255,255,255) else lc[5])
@@ -231,10 +232,10 @@ class RoomActivity : Activity() {
    val gloss=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(Color.argb(70,255,255,255),Color.argb(0,255,255,255))).apply{cornerRadius=h/2f}
    background=android.graphics.drawable.LayerDrawable(arrayOf<Drawable>(base,gloss))
    addView(GemView(this@RoomActivity,if(max)Color.WHITE else lc[4],if(max)Color.rgb(255,170,60) else lc[3]),
-    LinearLayout.LayoutParams(dp(12),dp(12)).apply{marginEnd=dp(3)})
+    LinearLayout.LayoutParams(gemSize,gemSize).apply{marginEnd=dp(2)})
    addView(TextView(this@RoomActivity).apply{
     text="$level"
-    textSize=10f
+    textSize=textSp
     setTextColor(if(max)Color.rgb(70,40,4) else lc[4])
     typeface=Typeface.create("sans-serif-black",Typeface.BOLD)
     includeFontPadding=false
@@ -1511,7 +1512,7 @@ class RoomActivity : Activity() {
      val senderSvipLevel=(if(item.has("svip_level"))item.optInt("svip_level",0) else senderUser?.optInt("svip_level",0)?:0)
       .coerceIn(0,7).takeIf{it>0} ?: (svipLevelsByUser[senderId]?:0)
      val isMaxLevel=senderLevel>=100
-     val maxBubbleWidth=(resources.displayMetrics.widthPixels*0.82f).toInt()
+     val maxBubbleWidth=(resources.displayMetrics.widthPixels*0.72f).toInt()
      val selectedBubbleStyle=chatBubbleStylesByUser[senderId]
      val svipBubbleUrl=svipChatBubbleUrlsByUser[senderId]
      val hasSvip=senderSvipLevel in 1..7
@@ -1528,66 +1529,85 @@ class RoomActivity : Activity() {
        skinUrl!=null->null
        skinStyle!=null->ChatBubbleStyleDrawable(skinStyle)
        legacySvip1->getDrawable(R.drawable.svip1_gold_chat_bubble)
-       else->ChatFrameDrawable(theme,dp(16).toFloat(),dp(1).toFloat())
+       else->ChatFrameDrawable(theme,dp(12).toFloat(),dp(1).toFloat())
       }
       if(usesAssetSkin)background?.mutate()?.alpha=220
       elevation=dp(2).toFloat()
      }
      if(skinUrl!=null)loadSvipChatBubbleBackground(bubble,skinUrl)
+     // Compact layout: short messages sit on the same row as the badges and name ("level svip name : message"),
+     // long ones wrap onto a second row. Widths are measured so the bubble stays as small as the content.
+     val nameSp=11f
+     val msgSp=12f
+     fun spPx(v:Float)=android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,v,resources.displayMetrics)
+     val nameTypeface=android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.BOLD)
+     val msgTypeface=android.graphics.Typeface.create("sans-serif",if(isMaxLevel)android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+     val measurer=android.text.TextPaint(Paint.ANTI_ALIAS_FLAG)
+     measurer.typeface=nameTypeface;measurer.textSize=spPx(nameSp)
+     val headerWidth=dp(34)+(if(hasSvip)dp(58) else 0)+measurer.measureText("$sender :")+dp(12)
+     measurer.typeface=msgTypeface;measurer.textSize=spPx(msgSp)
+     val messageWidth=measurer.measureText(body)
+     val inlineMessage=!body.contains('\n') && headerWidth+messageWidth+dp(8)<=maxBubbleWidth-dp(18)
      val content=LinearLayout(this@RoomActivity).apply{
       orientation=LinearLayout.VERTICAL
       gravity=Gravity.RIGHT
       layoutDirection=View.LAYOUT_DIRECTION_LTR
-      setPadding(dp(3),dp(1),dp(3),dp(1))
+      setPadding(0,0,0,0)
      }
-     // Header row (right to left): level gem, SVIP badge, name
      val senderLine=LinearLayout(this@RoomActivity).apply{
       orientation=LinearLayout.HORIZONTAL
       gravity=Gravity.CENTER_VERTICAL or Gravity.RIGHT
       layoutDirection=View.LAYOUT_DIRECTION_LTR
      }
-     // Children are inserted at index 0, so visually (left to right): name, SVIP, level -> level sits on the right edge.
-     senderLine.addView(chatLevelBadge(senderLevel),0,LinearLayout.LayoutParams(-2,dp(17)).apply{marginStart=dp(5)})
-     if(hasSvip){
-      senderLine.addView(svipBadge(senderSvipLevel,8.5f,17,false),0,LinearLayout.LayoutParams(-2,dp(17)).apply{marginStart=dp(5)})
-     }
-     senderLine.addView(TextView(this@RoomActivity).apply{
-      text=sender
-      textSize=11.5f
+     val nameView=TextView(this@RoomActivity).apply{
+      text=if(inlineMessage)"$sender :" else sender
+      textSize=nameSp
       setTextColor(CHAT_NAME_COLOR)
-      typeface=android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.BOLD)
+      typeface=nameTypeface
       maxLines=1
       ellipsize=android.text.TextUtils.TruncateAt.END
-      maxWidth=(maxBubbleWidth*0.55f).toInt()
+      maxWidth=(maxBubbleWidth*0.5f).toInt()
       includeFontPadding=false
       setShadowLayer(2.5f,0f,1f,Color.argb(200,0,0,0))
-     },0,LinearLayout.LayoutParams(-2,-2))
-     content.addView(senderLine,LinearLayout.LayoutParams(-2,dp(20)))
-     content.addView(TextView(this@RoomActivity).apply{
+     }
+     val messageView=TextView(this@RoomActivity).apply{
       text=body
-      textSize=13f
+      textSize=msgSp
       setTextColor(Color.WHITE)
-      typeface=android.graphics.Typeface.create("sans-serif",if(isMaxLevel)android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+      typeface=msgTypeface
       gravity=Gravity.RIGHT
       textAlignment=View.TEXT_ALIGNMENT_GRAVITY
       textDirection=View.TEXT_DIRECTION_FIRST_STRONG_RTL
-      maxWidth=(maxBubbleWidth*0.78f).toInt()
-      maxLines=5
+      maxWidth=if(inlineMessage)maxBubbleWidth else (maxBubbleWidth*0.8f).toInt()
+      maxLines=if(inlineMessage)1 else 5
       ellipsize=android.text.TextUtils.TruncateAt.END
       includeFontPadding=false
-      setLineSpacing(dp(2).toFloat(),1f)
+      setLineSpacing(dp(1).toFloat(),1f)
       setShadowLayer(2f,0f,1f,Color.argb(190,0,0,0))
-     },LinearLayout.LayoutParams(-2,-2).apply{topMargin=dp(2)})
+     }
+     // Children are inserted at index 0, so visually (left to right): [message :] name, SVIP, level -> level sits on the right edge.
+     senderLine.addView(chatLevelBadge(senderLevel,14,9f),0,LinearLayout.LayoutParams(-2,dp(14)).apply{marginStart=dp(4)})
+     if(hasSvip){
+      senderLine.addView(svipBadge(senderSvipLevel,7.5f,14,false),0,LinearLayout.LayoutParams(-2,dp(14)).apply{marginStart=dp(4)})
+     }
+     senderLine.addView(nameView,0,LinearLayout.LayoutParams(-2,-2).apply{if(inlineMessage)marginStart=dp(4)})
+     if(inlineMessage){
+      senderLine.addView(messageView,0,LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(1)})
+      content.addView(senderLine,LinearLayout.LayoutParams(-2,-2))
+     }else{
+      content.addView(senderLine,LinearLayout.LayoutParams(-2,-2))
+      content.addView(messageView,LinearLayout.LayoutParams(-2,-2).apply{topMargin=dp(2)})
+     }
      val contentParams=if(usesAssetSkin)FrameLayout.LayoutParams(-2,-2,Gravity.CENTER).apply{
        leftMargin=dp(if(legacySvip1)56 else 10);rightMargin=dp(10);topMargin=dp(2);bottomMargin=dp(2)
       } else FrameLayout.LayoutParams(-2,-2,Gravity.CENTER).apply{
-       leftMargin=dp(12);rightMargin=dp(12);topMargin=dp(6);bottomMargin=dp(7)
+       leftMargin=dp(9);rightMargin=dp(9);topMargin=dp(4);bottomMargin=dp(5)
       }
      bubble.addView(content,contentParams)
      val line=LinearLayout(this@RoomActivity).apply{
       orientation=LinearLayout.HORIZONTAL
       gravity=if(mine)Gravity.END else Gravity.START
-      setPadding(dp(8),dp(3),dp(12),dp(3))
+      setPadding(dp(8),dp(2),dp(12),dp(2))
        addView(bubble,LinearLayout.LayoutParams(-2,-2).apply{
        marginStart=dp(2);marginEnd=dp(2)
       })
@@ -1612,22 +1632,22 @@ class RoomActivity : Activity() {
       orientation=LinearLayout.HORIZONTAL
       gravity=Gravity.CENTER_VERTICAL
       layoutDirection=View.LAYOUT_DIRECTION_LTR
-      setPadding(dp(13),dp(6),dp(11),dp(6))
-      background=if(noticeSvip>0)ChatFrameDrawable(noticeTheme,dp(16).toFloat(),dp(1).toFloat())
+      setPadding(dp(10),dp(4),dp(9),dp(4))
+      background=if(noticeSvip>0)ChatFrameDrawable(noticeTheme,dp(12).toFloat(),dp(1).toFloat())
        else GradientDrawable().apply{
-        cornerRadius=dp(16).toFloat()
+        cornerRadius=dp(12).toFloat()
         setColor(Color.argb(150,30,24,72))
        }
       elevation=dp(2).toFloat()
      }
      // inserted at index 0 => visually: "لقد انضممت", name, SVIP, level (level on the right)
-     pill.addView(chatLevelBadge(notice.level.coerceIn(1,100)),0,LinearLayout.LayoutParams(-2,dp(17)).apply{marginStart=dp(6)})
+     pill.addView(chatLevelBadge(notice.level.coerceIn(1,100),14,9f),0,LinearLayout.LayoutParams(-2,dp(14)).apply{marginStart=dp(4)})
      if(noticeSvip>0){
-      pill.addView(svipBadge(noticeSvip,8.5f,17,false),0,LinearLayout.LayoutParams(-2,dp(17)).apply{marginStart=dp(6)})
+      pill.addView(svipBadge(noticeSvip,7.5f,14,false),0,LinearLayout.LayoutParams(-2,dp(14)).apply{marginStart=dp(4)})
      }
      pill.addView(TextView(this@RoomActivity).apply{
       text=notice.name
-      textSize=12f
+      textSize=11f
       setTextColor(CHAT_NAME_COLOR)
       typeface=android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.BOLD)
       maxLines=1
@@ -1635,10 +1655,10 @@ class RoomActivity : Activity() {
       maxWidth=(resources.displayMetrics.widthPixels*0.38f).toInt()
       includeFontPadding=false
       setShadowLayer(2.5f,0f,1f,Color.argb(200,0,0,0))
-     },0,LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(6)})
+     },0,LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(4)})
      pill.addView(TextView(this@RoomActivity).apply{
       text="لقد انضممت"
-      textSize=12.5f
+      textSize=12f
       setTextColor(Color.WHITE)
       includeFontPadding=false
       setShadowLayer(2f,0f,1f,Color.argb(190,0,0,0))
@@ -1646,7 +1666,7 @@ class RoomActivity : Activity() {
      val joinLine=LinearLayout(this@RoomActivity).apply{
       orientation=LinearLayout.HORIZONTAL
       gravity=Gravity.START
-      setPadding(dp(8),dp(3),dp(12),dp(3))
+      setPadding(dp(8),dp(2),dp(12),dp(2))
       addView(pill,LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(2);marginEnd=dp(2)})
      }
      chatMessages.addView(joinLine,LinearLayout.LayoutParams(-1,-2))
