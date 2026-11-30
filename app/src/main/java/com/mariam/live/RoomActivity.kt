@@ -84,7 +84,7 @@ class RoomActivity : Activity() {
  private lateinit var ownerAvatarView:ImageView
  private lateinit var ownerNameView:TextView
  private lateinit var ownerIdView:TextView
- private var ownerProfileRequested=false
+ private var ownerProfileRequestedForUser=""
  private var roomOwnerUserId=""
  private var currentUserLevel=1
  private var currentUserVipLevel=0
@@ -942,7 +942,7 @@ class RoomActivity : Activity() {
     includeFontPadding=false
    }
    details.addView(ownerNameView,LinearLayout.LayoutParams(-2,dp(17)))
-   ownerIdView=label("ID: "+roomId,9f,Color.argb(190,255,255,255),false).apply{
+   ownerIdView=label("ID: ...",9f,Color.argb(190,255,255,255),false).apply{
     gravity=Gravity.RIGHT or Gravity.CENTER_VERTICAL
     textDirection=View.TEXT_DIRECTION_LTR
     maxLines=1
@@ -1015,38 +1015,54 @@ class RoomActivity : Activity() {
   }
  }
 
- private fun updatePremiumOwnerHeader(owner:JSONObject?){  if(!::ownerNameView.isInitialized || owner==null)return
-  // Initial room snapshots can contain partial owner data. Merge only valid fields
-  // so a temporary blank value never replaces the visible name, ID or avatar.
+ private fun updatePremiumOwnerHeader(owner:JSONObject?){
+  if(!::ownerNameView.isInitialized || owner==null)return
+  // Room UUID is not the account ID. Keep the account ID placeholder until the
+  // owner's public profile data is available; never display roomId as a fallback.
   val ownerUserId=owner.optString("user_id").takeIf{it.isNotBlank()&&it!="null"} ?: return
   val ownerChanged=roomOwnerUserId!=ownerUserId
   roomOwnerUserId=ownerUserId
-  if(ownerChanged)loadOwnerFollowState()
+  if(ownerChanged){
+   ownerIdView.text="ID: ..."
+   ownerProfileRequestedForUser=""
+   loadOwnerFollowState()
+  }
   val name=owner.optString("display_name").takeIf{it.isNotBlank()&&it!="null"}
    ?:owner.optString("username").takeIf{it.isNotBlank()&&it!="null"}
   if(!name.isNullOrBlank())ownerNameView.text=name
   val accountId=owner.optString("public_id").takeIf{it.isNotBlank()&&it!="null"}
    ?:owner.optString("account_id").takeIf{it.isNotBlank()&&it!="null"}
   if(!accountId.isNullOrBlank())ownerIdView.text="ID: $accountId"
-  if(ownerUserId==currentUserId && !ownerProfileRequested){
-   ownerProfileRequested=true
+  if(accountId.isNullOrBlank() && ownerProfileRequestedForUser!=ownerUserId){
+   ownerProfileRequestedForUser=ownerUserId
    scope.launch{
     try{
-     val response=withContext(Dispatchers.IO){AuthApi.get("/api/profile",authToken)}
-     if(response.status in 200..299){
-      val profile=response.body.optJSONObject("profile")?:JSONObject()
+     val response=withContext(Dispatchers.IO){
+      if(ownerUserId==currentUserId)AuthApi.get("/api/profile",authToken)
+      else AuthApi.get("/api/users/$ownerUserId",authToken)
+     }
+     if(response.status in 200..299 && roomOwnerUserId==ownerUserId){
+      val profile=response.body.optJSONObject("user")
+       ?:response.body.optJSONObject("profile")
+       ?:response
+      val nested=profile.optJSONObject("profile")
       val publicId=profile.optString("public_id").takeIf{it.isNotBlank()&&it!="null"}
+       ?:profile.optString("account_id").takeIf{it.isNotBlank()&&it!="null"}
+       ?:nested?.optString("public_id")?.takeIf{it.isNotBlank()&&it!="null"}
+       ?:nested?.optString("account_id")?.takeIf{it.isNotBlank()&&it!="null"}
       if(publicId!=null)ownerIdView.text="ID: $publicId"
       val profileName=profile.optString("display_name").takeIf{it.isNotBlank()&&it!="null"}
+       ?:nested?.optString("display_name")?.takeIf{it.isNotBlank()&&it!="null"}
       if(profileName!=null)ownerNameView.text=profileName
-      val profileAvatar=profile.optString("avatar_url").takeIf{it.isNotBlank()&&it!="null"}.orEmpty()
-      if(profileAvatar.isNotBlank()){
+      val profileAvatar=profile.optString("avatar_url").takeIf{it.isNotBlank()&&it!="null"}
+       ?:nested?.optString("avatar_url")?.takeIf{it.isNotBlank()&&it!="null"}
+      if(!profileAvatar.isNullOrBlank() && ownerAvatarView.tag!=profileAvatar){
        ownerAvatarView.tag=profileAvatar
        loadAvatarInto(ownerAvatarView,profileAvatar)
       }
      }
     }catch(_:Exception){
-     // Preserve the room snapshot identity if the optional profile request fails.
+     // Keep the room snapshot visible; never substitute the room UUID for an account ID.
     }
    }
   }
