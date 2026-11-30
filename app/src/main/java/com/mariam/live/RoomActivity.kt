@@ -88,6 +88,8 @@ class RoomActivity : Activity() {
  private var roomOwnerUserId=""
  private var currentUserLevel=1
  private var currentUserVipLevel=0
+ private var roomDataStarted=false   // seats/chat/members polling started (after join succeeded)
+ private var seatsLoaded=false       // first seats snapshot received; until then seats show a loading placeholder
  private var followRequestSent=false
  private val memberFollowStates=HashMap<String,Boolean>()
  private var ownerFollowButton:TextView?=null
@@ -171,26 +173,71 @@ class RoomActivity : Activity() {
  private val pendingJoinToasts=ArrayList<RoomJoinNotice>()
  private var joinToastShowing=false
  private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
- /** One SVIP badge look for seats and chat. Colour tier grows with the level. */
- private fun svipBadge(level:Int,textSp:Float,heightDp:Int,withCrown:Boolean=true):TextView{
-  val c=when{
-   level>=6->intArrayOf(Color.rgb(122,16,42),Color.rgb(206,64,40),Color.rgb(255,226,151))
-   level>=4->intArrayOf(Color.rgb(78,34,118),Color.rgb(146,72,176),Color.rgb(255,215,120))
-   else->intArrayOf(Color.rgb(73,52,27),Color.rgb(112,76,35),Color.rgb(218,174,78))
-  }
-  val sidePad=if(withCrown)5 else 3
-  return TextView(this).apply{
-   text=if(withCrown)"♛ SVIP $level" else "SVIP $level"
-   textSize=textSp;gravity=Gravity.CENTER
-   setTextColor(Color.rgb(255,232,170))
-   typeface=Typeface.create("sans-serif",Typeface.BOLD)
-   includeFontPadding=false
-   setPadding(dp(sidePad),0,dp(sidePad),0)
-   setShadowLayer(2f,0f,1f,Color.argb(170,0,0,0))
-   background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,intArrayOf(c[0],c[1])).apply{
-    cornerRadius=dp(heightDp/2+1).toFloat();setStroke(dp(1),c[2])
+ /** SVIP badge: metal pill + round "S" emblem + italic SVIPn text. Tier colours grow with the level. Used in chat and on seats. */
+ private fun svipBadge(level:Int,textSp:Float,heightDp:Int,withCrown:Boolean=true):View{
+  val t=chatBubbleTheme(level)
+  val h=dp(heightDp)
+  val emblemSize=(h-dp(3)).coerceAtLeast(dp(10))
+  return LinearLayout(this).apply{
+   orientation=LinearLayout.HORIZONTAL
+   gravity=Gravity.CENTER_VERTICAL
+   layoutDirection=View.LAYOUT_DIRECTION_LTR
+   setPadding(dp(1),0,dp(6),0)
+   val base=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,intArrayOf(t.badgeA,t.badgeB)).apply{
+    cornerRadius=h/2f;setStroke(dp(1),t.badgeBorder)
    }
+   val gloss=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(Color.argb(95,255,255,255),Color.argb(0,255,255,255))).apply{
+    cornerRadius=h/2f
+   }
+   background=android.graphics.drawable.LayerDrawable(arrayOf<Drawable>(base,gloss))
+   // round emblem with an S
+   addView(TextView(this@RoomActivity).apply{
+    text="S";gravity=Gravity.CENTER
+    textSize=textSp+1.5f
+    setTextColor(t.badgeA)
+    typeface=Typeface.create("sans-serif-black",Typeface.BOLD_ITALIC)
+    includeFontPadding=false
+    background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(Color.WHITE,t.badgeBorder,t.badgeB)).apply{
+     shape=GradientDrawable.OVAL;setStroke(dp(1),Color.argb(200,255,255,255))
+    }
+   },LinearLayout.LayoutParams(emblemSize,emblemSize).apply{marginEnd=dp(3)})
+   addView(TextView(this@RoomActivity).apply{
+    text="SVIP$level"
+    textSize=textSp
+    setTextColor(t.badgeText)
+    typeface=Typeface.create("sans-serif-black",Typeface.BOLD_ITALIC)
+    includeFontPadding=false
+    setShadowLayer(2f,0f,1f,Color.argb(190,0,0,0))
+   },LinearLayout.LayoutParams(-2,-2))
   }
+ }
+ /** Level badge: coloured pill with a faceted gem and the number (like the reference screenshot). */
+ private fun chatLevelBadge(level:Int):View{
+  val lc=memberLevelColors(level)
+  val max=level>=100
+  val h=dp(17)
+  return LinearLayout(this).apply{
+   orientation=LinearLayout.HORIZONTAL
+   gravity=Gravity.CENTER_VERTICAL
+   layoutDirection=View.LAYOUT_DIRECTION_LTR
+   setPadding(dp(4),0,dp(7),0)
+   val base=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+    if(max)intArrayOf(Color.rgb(255,214,100),Color.rgb(232,140,40)) else intArrayOf(lc[1],lc[0])).apply{
+    cornerRadius=h/2f;setStroke(dp(1),if(max)Color.argb(170,255,255,255) else lc[5])
+   }
+   val gloss=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(Color.argb(70,255,255,255),Color.argb(0,255,255,255))).apply{cornerRadius=h/2f}
+   background=android.graphics.drawable.LayerDrawable(arrayOf<Drawable>(base,gloss))
+   addView(GemView(this@RoomActivity,if(max)Color.WHITE else lc[4],if(max)Color.rgb(255,170,60) else lc[3]),
+    LinearLayout.LayoutParams(dp(12),dp(12)).apply{marginEnd=dp(3)})
+   addView(TextView(this@RoomActivity).apply{
+    text="$level"
+    textSize=10f
+    setTextColor(if(max)Color.rgb(70,40,4) else lc[4])
+    typeface=Typeface.create("sans-serif-black",Typeface.BOLD)
+    includeFontPadding=false
+    if(!max)setShadowLayer(2f,0f,1f,Color.argb(170,0,0,0))
+   },LinearLayout.LayoutParams(-2,-2))
+  }.also{ it.minimumHeight=h }
  }
  private fun defaultBackdrop():Drawable=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(Color.rgb(28,17,17),Color.rgb(18,13,16),Color.rgb(9,8,12)))
  private fun glassBg(alpha:Int=110,radius:Int=22,strokeAlpha:Int=60)=GradientDrawable().apply{
@@ -310,6 +357,13 @@ class RoomActivity : Activity() {
    roomPrefs.edit().putString("active_room_id",roomId).apply()
   }
   authToken=getSharedPreferences("MariamLive",MODE_PRIVATE).getString("token",null).orEmpty()
+  // Speed: reuse the identity from the last visit so seats/chat/members do not wait for /auth/me.
+  run{
+   val key=authToken.takeLast(16)
+   currentUserId=roomPrefs.getString("cached_uid_$key","").orEmpty()
+   currentUserLevel=roomPrefs.getInt("cached_level_$key",1).coerceIn(1,100)
+   currentUserVipLevel=roomPrefs.getInt("cached_vip_$key",0)
+  }
   roomPage=LinearLayout(this).apply{orientation=1;setPadding(dp(12),dp(8),dp(12),dp(10));setBackgroundColor(Color.TRANSPARENT)}
   fun glassCircleButton(iconRes:Int,description:String,onClick:()->Unit)=FrameLayout(this).apply{
    isClickable=true;isFocusable=true;elevation=dp(4).toFloat()
@@ -520,6 +574,8 @@ class RoomActivity : Activity() {
       return@launch
      }
     }
+    // Membership exists now: load seats, chat and members immediately, in parallel with the audio connection.
+    startRoomDataLoading()
     if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)connect()
     else requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),4102)
    }catch(e:Exception){
@@ -1412,7 +1468,7 @@ class RoomActivity : Activity() {
       }catch(_:Exception){ /* Keep the last known skin if the optional lookup is unavailable. */ }
      }
     }
-    val activeJoinNotices=joinNotices.filter{nowForBubbleSync-it.createdAt<=12000L}.takeLast(2)
+    val activeJoinNotices=joinNotices.filter{nowForBubbleSync-it.createdAt<=30000L}.takeLast(3)
     val chatRenderSignature=buildString{
      append(messages.toString())
      append('|')
@@ -1446,88 +1502,84 @@ class RoomActivity : Activity() {
      val senderSvipLevel=(if(item.has("svip_level"))item.optInt("svip_level",0) else senderUser?.optInt("svip_level",0)?:0)
       .coerceIn(0,7).takeIf{it>0} ?: (svipLevelsByUser[senderId]?:0)
      val isMaxLevel=senderLevel>=100
-     // Full-width GIF frame with a dedicated text-safe panel over its center.
      val maxBubbleWidth=(resources.displayMetrics.widthPixels*0.82f).toInt()
      val selectedBubbleStyle=chatBubbleStylesByUser[senderId]
      val svipBubbleUrl=svipChatBubbleUrlsByUser[senderId]
-     val useLocalSvipOneBubble=senderSvipLevel==1
+     val hasSvip=senderSvipLevel in 1..7
+     val skinUrl=svipBubbleUrl?.takeIf{it.isNotBlank()}
+     val skinStyle=selectedBubbleStyle?.takeIf{it.isNotBlank()}
+     val legacySvip1=LEGACY_SVIP1_ASSET && senderSvipLevel==1
+     // Purchased / server skins keep priority; everyone else gets the new tiered frame.
+     val usesAssetSkin=skinUrl!=null || skinStyle!=null || legacySvip1
+     val theme=chatBubbleTheme(if(hasSvip)senderSvipLevel else 0)
      val bubble=FrameLayout(this@RoomActivity).apply{
       layoutDirection=View.LAYOUT_DIRECTION_LTR
-      tag=if(useLocalSvipOneBubble)"local-svip-1" else svipBubbleUrl
+      tag=skinUrl
       background=when{
-       useLocalSvipOneBubble->getDrawable(R.drawable.svip1_gold_chat_bubble)
-       !svipBubbleUrl.isNullOrBlank()->null
-       !selectedBubbleStyle.isNullOrBlank()->ChatBubbleStyleDrawable(selectedBubbleStyle)
-       else->ChatBubbleStyleDrawable("chat-bubble-dragon")
+       skinUrl!=null->null
+       skinStyle!=null->ChatBubbleStyleDrawable(skinStyle)
+       legacySvip1->getDrawable(R.drawable.svip1_gold_chat_bubble)
+       else->ChatFrameDrawable(theme,dp(16).toFloat(),dp(1).toFloat())
       }
-      if(useLocalSvipOneBubble){minimumWidth=dp(190);minimumHeight=dp(48)}
-      background?.mutate()?.alpha=220
-       elevation=dp(2).toFloat()
+      if(usesAssetSkin)background?.mutate()?.alpha=220
+      elevation=dp(2).toFloat()
      }
-     if(!useLocalSvipOneBubble && !svipBubbleUrl.isNullOrBlank())loadSvipChatBubbleBackground(bubble,svipBubbleUrl)
+     if(skinUrl!=null)loadSvipChatBubbleBackground(bubble,skinUrl)
      val content=LinearLayout(this@RoomActivity).apply{
       orientation=LinearLayout.VERTICAL
-      gravity=Gravity.CENTER
+      gravity=Gravity.START
       layoutDirection=View.LAYOUT_DIRECTION_RTL
       setPadding(dp(3),dp(1),dp(3),dp(1))
      }
+     // Header row (right to left): level gem, SVIP badge, name
      val senderLine=LinearLayout(this@RoomActivity).apply{
       orientation=LinearLayout.HORIZONTAL
-      gravity=Gravity.CENTER
+      gravity=Gravity.CENTER_VERTICAL
       layoutDirection=View.LAYOUT_DIRECTION_RTL
      }
-     val levelBadge=TextView(this@RoomActivity).apply{
-      text="LV $senderLevel"
-      textSize=9f
-      setTextColor(Color.WHITE)
-      typeface=android.graphics.Typeface.create("sans-serif",android.graphics.Typeface.BOLD)
-      gravity=Gravity.CENTER
-      setPadding(dp(6),dp(1),dp(6),dp(1))
-      val lc=memberLevelColors(senderLevel)
-       background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-        if(isMaxLevel)intArrayOf(Color.rgb(255,210,92),Color.rgb(240,150,50)) else intArrayOf(lc[4],lc[3])).apply{
-        cornerRadius=dp(9).toFloat()
-        setStroke(dp(1),if(isMaxLevel)Color.argb(120,255,255,255) else lc[5])
-       }
-       setTextColor(if(isMaxLevel)Color.rgb(70,40,4) else lc[0])
-     }
-     senderLine.addView(levelBadge,LinearLayout.LayoutParams(-2,dp(16)).apply{marginEnd=dp(5)})
-     if(senderSvipLevel in 1..7){
-      senderLine.addView(svipBadge(senderSvipLevel,8f,16,false),LinearLayout.LayoutParams(-2,dp(16)).apply{marginEnd=dp(4)})
+     senderLine.addView(chatLevelBadge(senderLevel),LinearLayout.LayoutParams(-2,dp(17)).apply{marginEnd=dp(5)})
+     if(hasSvip){
+      senderLine.addView(svipBadge(senderSvipLevel,8.5f,17,false),LinearLayout.LayoutParams(-2,dp(17)).apply{marginEnd=dp(5)})
      }
      senderLine.addView(TextView(this@RoomActivity).apply{
       text=sender
-       textSize=10.5f
-       setTextColor(if(senderSvipLevel in 1..7)Color.rgb(255,226,150) else Color.WHITE)
-      typeface=android.graphics.Typeface.DEFAULT_BOLD
+      textSize=11.5f
+      setTextColor(if(hasSvip)theme.nameA else Color.rgb(176,226,255))
+      typeface=android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.BOLD)
       maxLines=1
       ellipsize=android.text.TextUtils.TruncateAt.END
-      maxWidth=(maxBubbleWidth*(if(useLocalSvipOneBubble)0.58f else 0.72f)).toInt()
+      maxWidth=(maxBubbleWidth*0.55f).toInt()
       includeFontPadding=false
-      setShadowLayer(2f,0f,1f,Color.BLACK)
-     },LinearLayout.LayoutParams(-2,dp(18)))
-     content.addView(senderLine,LinearLayout.LayoutParams(-2,dp(21)))
+      setShadowLayer(2.5f,0f,1f,Color.argb(200,0,0,0))
+      if(hasSvip){
+       // gradient name for SVIP members
+       addOnLayoutChangeListener{v,l,_,r,_,_,_,_,_->
+        val w=(r-l).toFloat()
+        if(w>0f){(v as TextView).paint.shader=LinearGradient(0f,0f,w,0f,theme.nameA,theme.nameB,Shader.TileMode.CLAMP);v.invalidate()}
+       }
+      }
+     },LinearLayout.LayoutParams(-2,-2))
+     content.addView(senderLine,LinearLayout.LayoutParams(-2,dp(20)))
      content.addView(TextView(this@RoomActivity).apply{
       text=body
-       textSize=12.5f
+      textSize=13f
       setTextColor(Color.WHITE)
       typeface=android.graphics.Typeface.create("sans-serif",if(isMaxLevel)android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
-      gravity=Gravity.CENTER
-      textAlignment=View.TEXT_ALIGNMENT_CENTER
-      textDirection=View.TEXT_DIRECTION_FIRST_STRONG_RTL
-      maxWidth=(maxBubbleWidth*(if(useLocalSvipOneBubble)0.60f else 0.76f)).toInt()
-      maxLines=4
+      gravity=Gravity.START
+      textAlignment=View.TEXT_ALIGNMENT_VIEW_START
+      textDirection=View.TEXT_DIRECTION_FIRST_STRONG
+      maxWidth=(maxBubbleWidth*0.78f).toInt()
+      maxLines=5
       ellipsize=android.text.TextUtils.TruncateAt.END
       includeFontPadding=false
-      setLineSpacing(0f,1f)
-      setShadowLayer(2f,0f,1f,Color.BLACK)
-     },LinearLayout.LayoutParams(-2,-2))
-     val contentParams=FrameLayout.LayoutParams(
-      -2,-2,Gravity.CENTER
-     ).apply{
-      leftMargin=dp(if(useLocalSvipOneBubble)56 else 10);rightMargin=dp(10)
-      topMargin=dp(2);bottomMargin=dp(2)
-     }
+      setLineSpacing(dp(2).toFloat(),1f)
+      setShadowLayer(2f,0f,1f,Color.argb(190,0,0,0))
+     },LinearLayout.LayoutParams(-2,-2).apply{topMargin=dp(2)})
+     val contentParams=if(usesAssetSkin)FrameLayout.LayoutParams(-2,-2,Gravity.CENTER).apply{
+       leftMargin=dp(if(legacySvip1)56 else 10);rightMargin=dp(10);topMargin=dp(2);bottomMargin=dp(2)
+      } else FrameLayout.LayoutParams(-2,-2,Gravity.CENTER).apply{
+       leftMargin=dp(12);rightMargin=dp(12);topMargin=dp(6);bottomMargin=dp(7)
+      }
      bubble.addView(content,contentParams)
      val line=LinearLayout(this@RoomActivity).apply{
       orientation=LinearLayout.HORIZONTAL
@@ -1542,26 +1594,58 @@ class RoomActivity : Activity() {
       val newestKey="$senderId|${item.optString("id")}|${item.optString("created_at")}|$body"
       if(newestKey!=lastAnimatedChatKey){
        lastAnimatedChatKey=newestKey
-       line.alpha=0f;line.translationY=dp(14).toFloat()
-       line.animate().alpha(1f).translationY(0f).setDuration(260).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+       line.alpha=0f;line.translationY=dp(14).toFloat();line.scaleX=0.96f;line.scaleY=0.96f
+       line.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(300).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
       }
      }
     }
-    // Join notifications in chat stay ordinary text-only system comments.
+    // Join line (same look as the reference): [level gem] [SVIP] name  "لقد انضممت" inside a soft dark pill.
     val now=System.currentTimeMillis()
-    joinNotices.removeAll{now-it.createdAt>12000L}
-    for(notice in joinNotices.takeLast(2)){
-     val event=TextView(this@RoomActivity).apply{
-      text="${notice.name} انضم إلى الغرفة"
-      textSize=11.5f
-      gravity=Gravity.CENTER
-      setTextColor(Color.rgb(255,226,238))
-      setPadding(dp(12),dp(5),dp(12),dp(5))
-      background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,intArrayOf(Color.argb(140,104,104,104),Color.argb(140,255,64,129))).apply{
-       cornerRadius=dp(14).toFloat()
-      }
+    joinNotices.removeAll{now-it.createdAt>30000L}
+    for(notice in joinNotices.takeLast(3)){
+     val noticeSvip=notice.svipLevel.coerceIn(0,7)
+     val noticeTheme=chatBubbleTheme(noticeSvip)
+     val pill=LinearLayout(this@RoomActivity).apply{
+      orientation=LinearLayout.HORIZONTAL
+      gravity=Gravity.CENTER_VERTICAL
+      layoutDirection=View.LAYOUT_DIRECTION_RTL
+      setPadding(dp(11),dp(6),dp(13),dp(6))
+      background=if(noticeSvip>0)ChatFrameDrawable(noticeTheme,dp(16).toFloat(),dp(1).toFloat())
+       else GradientDrawable().apply{
+        cornerRadius=dp(16).toFloat()
+        setColor(Color.argb(150,30,24,72))
+       }
+      elevation=dp(2).toFloat()
      }
-     chatMessages.addView(event,LinearLayout.LayoutParams(-2,-2).apply{gravity=Gravity.START;setMargins(dp(2),dp(3),dp(2),dp(3))})
+     pill.addView(chatLevelBadge(notice.level.coerceIn(1,100)),LinearLayout.LayoutParams(-2,dp(17)).apply{marginEnd=dp(6)})
+     if(noticeSvip>0){
+      pill.addView(svipBadge(noticeSvip,8.5f,17,false),LinearLayout.LayoutParams(-2,dp(17)).apply{marginEnd=dp(6)})
+     }
+     pill.addView(TextView(this@RoomActivity).apply{
+      text=notice.name
+      textSize=12f
+      setTextColor(if(noticeSvip>0)noticeTheme.nameA else Color.rgb(220,196,255))
+      typeface=android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.BOLD)
+      maxLines=1
+      ellipsize=android.text.TextUtils.TruncateAt.END
+      maxWidth=(resources.displayMetrics.widthPixels*0.38f).toInt()
+      includeFontPadding=false
+      setShadowLayer(2.5f,0f,1f,Color.argb(200,0,0,0))
+     },LinearLayout.LayoutParams(-2,-2).apply{marginEnd=dp(6)})
+     pill.addView(TextView(this@RoomActivity).apply{
+      text="لقد انضممت"
+      textSize=12.5f
+      setTextColor(Color.WHITE)
+      includeFontPadding=false
+      setShadowLayer(2f,0f,1f,Color.argb(190,0,0,0))
+     },LinearLayout.LayoutParams(-2,-2))
+     val joinLine=LinearLayout(this@RoomActivity).apply{
+      orientation=LinearLayout.HORIZONTAL
+      gravity=Gravity.START
+      setPadding(dp(8),dp(3),dp(12),dp(3))
+      addView(pill,LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(2);marginEnd=dp(2)})
+     }
+     chatMessages.addView(joinLine,LinearLayout.LayoutParams(-1,-2))
     }
     chatScroll.post{
      if(wasAtBottom)chatScroll.fullScroll(View.FOCUS_DOWN)
@@ -1605,51 +1689,76 @@ class RoomActivity : Activity() {
 
  private fun isActiveChat()=::chatPanel.isInitialized && roomId.isNotBlank() && authToken.isNotBlank()
 
- private fun loadIdentity(){
+ /** Starts seats / chat / members loading once. Called as soon as the join request succeeds. */
+ private fun startRoomDataLoading(){
+  if(roomDataStarted || leaving)return
+  roomDataStarted=true
+  // All three requests run at the same time instead of one after another.
+  loadSeats()
+  loadRoomMessages()
   scope.launch{
-   // These independent identity decorations were previously fetched one after
-   // another. Run them concurrently without blocking the room's main thread.
-   val responses=supervisorScope{
-    val me=async(Dispatchers.IO){runCatching{AuthApi.get("/api/auth/me",authToken)}.getOrNull()}
-    val level=async(Dispatchers.IO){runCatching{AuthApi.get("/api/levels/me",authToken)}.getOrNull()}
-    val vip=async(Dispatchers.IO){runCatching{AuthApi.get("/api/vip/me",authToken)}.getOrNull()}
-    val inventory=async(Dispatchers.IO){runCatching{AuthApi.get("/api/inventory",authToken)}.getOrNull()}
-    listOf(me.await(),level.await(),vip.await(),inventory.await())
+   // Members need currentUserId only for the own-join banner: wait briefly for it, never block the rest.
+   var waited=0
+   while(currentUserId.isBlank() && waited<40){delay(50);waited++}
+   loadRoomMembers()
+  }
+  chatPoll?.cancel()
+  chatPoll=scope.launch{
+   while(isActive){delay(3000);loadRoomMessages()}
+  }
+  seatRefreshJob?.cancel()
+  seatRefreshJob=scope.launch{
+   while(isActive && !leaving){
+    delay(5000)
+    loadSeats()
    }
-   responses[0]?.let{r->
-    if(r.status in 200..299)currentUserId=(r.body.optJSONObject("user")?:r.body).optString("id")
-   }
-   responses[1]?.let{r->
-    if(r.status in 200..299)currentUserLevel=r.body.optInt("level",1).coerceIn(1,100)
-   }
-   responses[2]?.let{r->
-    if(r.status in 200..299)currentUserVipLevel=readActiveVipLevel(r.body)
-   }
-   responses[3]?.let{r->
-    if(r.status in 200..299){
-     val items=r.body.optJSONArray("items")?:JSONArray()
-     for(i in 0 until items.length()){
-      val item=items.optJSONObject(i)?:continue
-      if(item.optString("item_type")=="frame" && item.optBoolean("owned") && item.optBoolean("equipped")){
-       currentUserEquippedFrameUrl=item.optString("asset_url").takeIf{it.startsWith("https://")}.orEmpty()
-       break
-      }
-     }
+  }
+ }
+ private fun loadIdentity(){
+  // Each identity request applies its result as soon as it arrives. Nothing waits for the slowest one
+  // (/api/inventory used to hold back the seats, chat and members for the whole room).
+  val prefs=getSharedPreferences("MariamLive",MODE_PRIVATE)
+  val key=authToken.takeLast(16)
+  fun refreshChatIdentity(){
+   if(roomDataStarted){lastRenderedChatSignature="";loadRoomMessages()}
+  }
+  scope.launch{
+   val r=withContext(Dispatchers.IO){runCatching{AuthApi.get("/api/auth/me",authToken)}.getOrNull()}
+   if(r!=null && r.status in 200..299){
+    val id=(r.body.optJSONObject("user")?:r.body).optString("id")
+    if(id.isNotBlank() && id!="null"){
+     currentUserId=id
+     prefs.edit().putString("cached_uid_$key",id).apply()
     }
    }
-   // Start chat only after identity and the authoritative level have loaded.
-   chatPoll?.cancel()
-   loadRoomMessages()
-   chatPoll=launch{
-    while(isActive){delay(3000);loadRoomMessages()}
+  }
+  scope.launch{
+   val r=withContext(Dispatchers.IO){runCatching{AuthApi.get("/api/levels/me",authToken)}.getOrNull()}
+   if(r!=null && r.status in 200..299){
+    val lv=r.body.optInt("level",1).coerceIn(1,100)
+    val changed=lv!=currentUserLevel
+    currentUserLevel=lv
+    prefs.edit().putInt("cached_level_$key",lv).apply()
+    if(changed)refreshChatIdentity()
    }
-   loadSeats()
-   loadRoomMembers()
-   seatRefreshJob?.cancel()
-   seatRefreshJob=launch{
-    while(isActive && !leaving){
-     delay(5000)
-     loadSeats()
+  }
+  scope.launch{
+   val r=withContext(Dispatchers.IO){runCatching{AuthApi.get("/api/vip/me",authToken)}.getOrNull()}
+   if(r!=null && r.status in 200..299){
+    currentUserVipLevel=readActiveVipLevel(r.body)
+    prefs.edit().putInt("cached_vip_$key",currentUserVipLevel).apply()
+   }
+  }
+  scope.launch{
+   val r=withContext(Dispatchers.IO){runCatching{AuthApi.get("/api/inventory",authToken)}.getOrNull()}
+   if(r!=null && r.status in 200..299){
+    val items=r.body.optJSONArray("items")?:JSONArray()
+    for(i in 0 until items.length()){
+     val item=items.optJSONObject(i)?:continue
+     if(item.optString("item_type")=="frame" && item.optBoolean("owned") && item.optBoolean("equipped")){
+      currentUserEquippedFrameUrl=item.optString("asset_url").takeIf{it.startsWith("https://")}.orEmpty()
+      break
+     }
     }
    }
   }
@@ -1666,7 +1775,8 @@ class RoomActivity : Activity() {
      val membership=withContext(Dispatchers.IO){
       runCatching{AuthApi.get("/api/voice-rooms/$roomId/members",authToken)}.getOrNull()
      }
-     if(membership==null || membership.status !in 200..299){
+     if(membership==null || membership.status !in 200..299 || currentUserId.isBlank()){
+      // Identity may still be loading: never treat that as "removed from the room".
       status.text="تعذر تحديث المقاعد مؤقتاً؛ اتصالك بالغرفة مستمر"
       return@launch
      }
@@ -1701,6 +1811,7 @@ class RoomActivity : Activity() {
     }
     if(r.status !in 200..299){status.text=r.body.optString("error","تعذر تحميل المقاعد");return@launch}
     seats=r.body.optJSONArray("seats")?:JSONArray()
+    seatsLoaded=true
     cameraSeats=r.body.optJSONArray("cameraSeats")?:JSONArray()
      for(source in listOf(seats,cameraSeats)){
       for(index in 0 until source.length()){
@@ -1725,7 +1836,7 @@ class RoomActivity : Activity() {
      seats.toString(),cameraSeats.toString()
     ).joinToString("|")
     val seatsNeedRedraw=seatRenderSignature!=lastSeatRenderSignature
-    isOwner=currentUserId.isNotBlank()&&currentUserId==r.body.optString("ownerId")
+    if(currentUserId.isNotBlank())isOwner=currentUserId==r.body.optString("ownerId")
     val backgroundUrl=r.body.optString("backgroundUrl").takeIf{it.isNotBlank() && it!="null"}.orEmpty()
     // The room background is shared by audio and camera modes.
     // An uploaded background always wins; rooms without one get the default room artwork
@@ -2030,7 +2141,7 @@ class RoomActivity : Activity() {
      }
      tile.addView(nameLine,LinearLayout.LayoutParams(-1,dp(16)))
     }else{
-     tile.addView(label(if(seatLocked)"مقفل" else "اجلس",10f,if(seatLocked)Color.rgb(255,205,105) else Color.argb(170,225,235,245),false).apply{
+     tile.addView(label(if(!seatsLoaded)"···" else if(seatLocked)"مقفل" else "اجلس",10f,if(seatLocked)Color.rgb(255,205,105) else Color.argb(170,225,235,245),false).apply{
       includeFontPadding=false
      },LinearLayout.LayoutParams(-1,dp(16)))
     }
@@ -2043,7 +2154,7 @@ class RoomActivity : Activity() {
       true
      }
     }else{
-     tile.setOnClickListener{if(cameraMode)claimCameraSeat(seatNumber) else if(isOwner)showAudioSeatLockMenu(seatNumber,seatLocked) else if(seatLocked)Toast.makeText(this@RoomActivity,"هذا المقعد مقفل من صاحب الغرفة",Toast.LENGTH_SHORT).show() else claimSeat(seatNumber)}
+     tile.setOnClickListener{if(!seatsLoaded)return@setOnClickListener; if(cameraMode)claimCameraSeat(seatNumber) else if(isOwner)showAudioSeatLockMenu(seatNumber,seatLocked) else if(seatLocked)Toast.makeText(this@RoomActivity,"هذا المقعد مقفل من صاحب الغرفة",Toast.LENGTH_SHORT).show() else claimSeat(seatNumber)}
     }
     line.addView(tile,LinearLayout.LayoutParams(0,dp(96),1f).apply{
      setMargins(dp(3),dp(2),dp(3),dp(2))
@@ -5243,5 +5354,112 @@ private class ComboRingView(context:android.content.Context):View(context){
   box.set(sw/2,sw/2,width-sw/2,height-sw/2)
   canvas.drawOval(box,track)
   canvas.drawArc(box,-90f,360f*progress,false,arc)
+ }
+}
+
+// ======================= Chat bubble / badge theme helpers =======================
+/** Set to true to bring back the old drawable/svip1_gold_chat_bubble image for SVIP 1. */
+private const val LEGACY_SVIP1_ASSET=false
+
+private class ChatBubbleTheme(
+ val fillTop:Int,val fillBottom:Int,val strokeA:Int,val strokeB:Int,val glow:Int,val sparkle:Boolean,
+ val nameA:Int,val nameB:Int,
+ val badgeA:Int,val badgeB:Int,val badgeBorder:Int,val badgeText:Int
+)
+
+/** level 0 = normal member, 1..7 = SVIP tiers */
+private fun chatBubbleTheme(level:Int):ChatBubbleTheme=when(level){
+ 1->ChatBubbleTheme(Color.argb(205,20,34,84),Color.argb(205,9,16,46),Color.rgb(110,185,255),Color.rgb(225,242,255),Color.argb(70,110,185,255),true,
+   Color.rgb(160,222,255),Color.WHITE, Color.rgb(34,50,96),Color.rgb(92,118,172),Color.rgb(196,216,248),Color.rgb(238,246,255))
+ 2->ChatBubbleTheme(Color.argb(205,56,34,16),Color.argb(205,28,16,8),Color.rgb(230,170,90),Color.rgb(255,226,170),Color.argb(70,230,170,90),true,
+   Color.rgb(255,206,140),Color.rgb(255,240,214), Color.rgb(98,62,22),Color.rgb(196,140,58),Color.rgb(255,226,150),Color.rgb(255,242,205))
+ 3->ChatBubbleTheme(Color.argb(210,58,40,6),Color.argb(210,28,18,3),Color.rgb(255,206,70),Color.rgb(255,244,170),Color.argb(80,255,206,70),true,
+   Color.rgb(255,214,90),Color.rgb(255,246,190), Color.rgb(110,72,10),Color.rgb(232,172,42),Color.rgb(255,238,160),Color.rgb(255,248,214))
+ 4->ChatBubbleTheme(Color.argb(210,46,18,92),Color.argb(210,22,8,48),Color.rgb(190,120,255),Color.rgb(255,214,120),Color.argb(80,190,120,255),true,
+   Color.rgb(222,176,255),Color.rgb(255,226,150), Color.rgb(62,26,112),Color.rgb(152,74,204),Color.rgb(255,216,122),Color.rgb(255,238,190))
+ 5->ChatBubbleTheme(Color.argb(210,84,14,70),Color.argb(210,40,6,36),Color.rgb(255,110,190),Color.rgb(255,214,236),Color.argb(80,255,110,190),true,
+   Color.rgb(255,170,214),Color.rgb(255,232,244), Color.rgb(112,20,92),Color.rgb(222,62,152),Color.rgb(255,204,232),Color.rgb(255,238,246))
+ 6->ChatBubbleTheme(Color.argb(212,84,10,26),Color.argb(212,38,5,14),Color.rgb(255,96,70),Color.rgb(255,226,151),Color.argb(90,255,96,70),true,
+   Color.rgb(255,170,140),Color.rgb(255,230,160), Color.rgb(112,12,30),Color.rgb(224,62,42),Color.rgb(255,226,151),Color.rgb(255,240,200))
+ 7->ChatBubbleTheme(Color.argb(225,20,16,10),Color.argb(225,6,5,3),Color.rgb(255,210,92),Color.rgb(255,246,190),Color.argb(100,255,210,92),true,
+   Color.rgb(255,214,100),Color.rgb(255,250,214), Color.rgb(24,18,10),Color.rgb(84,58,18),Color.rgb(255,210,92),Color.rgb(255,226,140))
+ else->ChatBubbleTheme(Color.argb(150,30,24,70),Color.argb(150,16,12,40),Color.argb(110,255,255,255),Color.argb(60,255,255,255),Color.argb(0,0,0,0),false,
+   Color.rgb(176,226,255),Color.rgb(176,226,255), Color.rgb(60,60,60),Color.rgb(90,90,90),Color.rgb(200,200,200),Color.WHITE)
+}
+
+/** Procedural chat bubble: translucent gradient body, glossy top, gradient border, soft glow and corner sparkles. */
+private class ChatFrameDrawable(
+ private val theme:ChatBubbleTheme,private val radius:Float,private val strokeW:Float
+):Drawable(){
+ private val fill=Paint(Paint.ANTI_ALIAS_FLAG)
+ private val gloss=Paint(Paint.ANTI_ALIAS_FLAG)
+ private val stroke=Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.STROKE}
+ private val glowPaint=Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.STROKE}
+ private val spark=Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.FILL}
+ private val rect=RectF()
+ private val star=Path()
+ private var a=255
+ override fun onBoundsChange(b:Rect){
+  val inset=strokeW*2.2f
+  rect.set(b.left+inset,b.top+inset,b.right-inset,b.bottom-inset)
+  fill.shader=LinearGradient(0f,rect.top,0f,rect.bottom,theme.fillTop,theme.fillBottom,Shader.TileMode.CLAMP)
+  gloss.shader=LinearGradient(0f,rect.top,0f,rect.top+rect.height()*0.55f,Color.argb(48,255,255,255),Color.argb(0,255,255,255),Shader.TileMode.CLAMP)
+  stroke.strokeWidth=strokeW*1.4f
+  stroke.shader=LinearGradient(rect.left,rect.top,rect.right,rect.bottom,
+   intArrayOf(theme.strokeA,theme.strokeB,theme.strokeA),floatArrayOf(0f,0.5f,1f),Shader.TileMode.CLAMP)
+  glowPaint.strokeWidth=strokeW*3.6f
+  glowPaint.color=theme.glow
+ }
+ private fun drawStar(c:Canvas,cx:Float,cy:Float,r:Float){
+  val k=r*0.22f
+  star.reset()
+  star.moveTo(cx,cy-r);star.lineTo(cx+k,cy-k);star.lineTo(cx+r,cy);star.lineTo(cx+k,cy+k)
+  star.lineTo(cx,cy+r);star.lineTo(cx-k,cy+k);star.lineTo(cx-r,cy);star.lineTo(cx-k,cy-k);star.close()
+  c.drawPath(star,spark)
+ }
+ override fun draw(c:Canvas){
+  if(rect.isEmpty)return
+  fill.alpha=a;gloss.alpha=a;stroke.alpha=a
+  if(Color.alpha(theme.glow)>0){glowPaint.alpha=(Color.alpha(theme.glow)*a/255);c.drawRoundRect(rect,radius,radius,glowPaint)}
+  c.drawRoundRect(rect,radius,radius,fill)
+  c.drawRoundRect(rect,radius,radius,gloss)
+  c.drawRoundRect(rect,radius,radius,stroke)
+  if(theme.sparkle){
+   spark.color=Color.argb(a,255,255,255)
+   val r=radius*0.55f
+   drawStar(c,rect.right-radius*0.9f,rect.top+strokeW*0.5f,r)
+   spark.color=Color.argb(a*170/255,255,255,255)
+   drawStar(c,rect.left+radius*0.8f,rect.bottom-strokeW*0.5f,r*0.7f)
+  }
+ }
+ override fun setAlpha(alpha:Int){a=alpha;invalidateSelf()}
+ override fun getAlpha():Int=a
+ override fun setColorFilter(cf:ColorFilter?){fill.colorFilter=cf;stroke.colorFilter=cf;invalidateSelf()}
+ @Suppress("OVERRIDE_DEPRECATION")
+ override fun getOpacity():Int=PixelFormat.TRANSLUCENT
+}
+
+/** Small faceted gem used inside the level badge. */
+private class GemView(context:android.content.Context,private val light:Int,private val dark:Int):View(context){
+ private val p=Paint(Paint.ANTI_ALIAS_FLAG)
+ private val facet=Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.STROKE;color=Color.argb(150,255,255,255)}
+ private val outline=Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.STROKE;color=Color.argb(190,255,255,255)}
+ private val path=Path()
+ override fun onDraw(c:Canvas){
+  val w=width.toFloat();val h=height.toFloat()
+  if(w<=0f||h<=0f)return
+  path.reset()
+  path.moveTo(w*0.24f,h*0.08f);path.lineTo(w*0.76f,h*0.08f);path.lineTo(w*0.98f,h*0.38f)
+  path.lineTo(w*0.5f,h*0.96f);path.lineTo(w*0.02f,h*0.38f);path.close()
+  p.shader=LinearGradient(0f,0f,w,h,light,dark,Shader.TileMode.CLAMP)
+  c.drawPath(path,p)
+  val sw=(w*0.07f).coerceAtLeast(1f)
+  facet.strokeWidth=sw;outline.strokeWidth=sw
+  c.drawLine(w*0.02f,h*0.38f,w*0.98f,h*0.38f,facet)
+  c.drawLine(w*0.24f,h*0.08f,w*0.38f,h*0.38f,facet)
+  c.drawLine(w*0.76f,h*0.08f,w*0.62f,h*0.38f,facet)
+  c.drawLine(w*0.38f,h*0.38f,w*0.5f,h*0.96f,facet)
+  c.drawLine(w*0.62f,h*0.38f,w*0.5f,h*0.96f,facet)
+  c.drawPath(path,outline)
  }
 }
