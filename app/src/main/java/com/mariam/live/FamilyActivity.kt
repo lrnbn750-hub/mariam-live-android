@@ -119,9 +119,9 @@ class FamilyActivity : Activity() {
         body.addView(text("اكتشف العوائل واطلب الانضمام إلى إحداها", 13f, muted))
         gap(body, 16)
         if (canCreate) {
-            body.addView(actionButton("＋ إنشاء عائلة"), LinearLayout.LayoutParams(-1, dp(48))).apply {
-                setOnClickListener { createDialog() }
-            }
+            val createFamilyButton = actionButton("＋ إنشاء عائلة")
+            body.addView(createFamilyButton, LinearLayout.LayoutParams(-1, dp(48)))
+            createFamilyButton.setOnClickListener { createDialog() }
             gap(body, 14)
         } else {
             val hint = text("إنشاء العائلة متاح لمالك وكالة معتمدة أو صاحب SVIP فعال", 12f, muted)
@@ -203,9 +203,9 @@ class FamilyActivity : Activity() {
             }
         }
         gap(body, 18)
-        body.addView(actionButton("تحديث البيانات", false), LinearLayout.LayoutParams(-1, dp(46))).apply {
-            setOnClickListener { refresh() }
-        }
+        val refreshButton = actionButton("تحديث البيانات", false)
+        body.addView(refreshButton, LinearLayout.LayoutParams(-1, dp(46)))
+        refreshButton.setOnClickListener { refresh() }
         gap(body, 10)
         val leave = actionButton("مغادرة العائلة", false).apply {
             setTextColor(Color.rgb(190, 45, 60))
