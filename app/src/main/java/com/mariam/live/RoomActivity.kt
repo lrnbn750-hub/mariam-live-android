@@ -90,6 +90,7 @@ class RoomActivity : Activity() {
  private var ownerProfileRequestedForUser=""
  private var roomOwnerUserId=""
  private var currentUserLevel=1
+ private var currentRoomLevel=1
  private var currentUserVipLevel=0
  private var roomDataStarted=false   // seats/chat/members polling started (after join succeeded)
  private var seatsLoaded=false       // first seats snapshot received; until then seats show a loading placeholder
@@ -1026,6 +1027,10 @@ class RoomActivity : Activity() {
    card.addView(follow,LinearLayout.LayoutParams(-2,dp(22)).apply{marginEnd=dp(5)})
    card.addView(details,LinearLayout.LayoutParams(-2,-1))
    card.addView(avatarFrame,LinearLayout.LayoutParams(dp(46),dp(46)).apply{marginStart=dp(6)})
+   card.isClickable=true
+   card.isFocusable=true
+   card.contentDescription="فتح معلومات صاحب الغرفة ومستوى الغرفة"
+   card.setOnClickListener{showOwnerRoomProfile()}
    return card
   }
   private fun renderOwnerFollowState(button:TextView,following:Boolean){
@@ -1876,6 +1881,7 @@ class RoomActivity : Activity() {
       }
      }
     roomMode=r.body.optString("roomMode","audio").lowercase()
+    currentRoomLevel=r.body.optInt("roomLevel",1).coerceIn(1,100)
     cameraSeatCount=r.body.optInt("cameraSeatCount",if(cameraSeats.length()>0)cameraSeats.length() else 0)
     cameraMainUserId=r.body.optString("cameraMainUserId").takeIf{it.isNotBlank()&&it!="null"}.orEmpty()
     hands=r.body.optJSONArray("handRaises")?:JSONArray()
@@ -3718,14 +3724,34 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
    }catch(_:Exception){renderMemberProfile(member)}
   }
  }
- private fun renderMemberProfile(member:JSONObject){
+ private fun showOwnerRoomProfile(){
+  val uid=roomOwnerUserId
+  if(uid.isBlank() || uid=="null"){
+   Toast.makeText(this,"بيانات صاحب الغرفة غير جاهزة",Toast.LENGTH_SHORT).show()
+   return
+  }
+  val roomLevel=currentRoomLevel.coerceIn(1,100)
+  scope.launch{
+   try{
+    val response=withContext(Dispatchers.IO){AuthApi.get("/api/users/$uid",authToken)}
+    if(response.status !in 200..299)throw Exception(response.body.optString("error","تعذر تحميل معلومات صاحب الغرفة"))
+    val full=response.body.optJSONObject("user")?:response.body.optJSONObject("profile")?:response.body
+    val merged=JSONObject(full.toString())
+    if(!merged.has("user_id"))merged.put("user_id",uid)
+    renderMemberProfile(merged,roomLevel)
+   }catch(e:Exception){
+    Toast.makeText(this@RoomActivity,e.message?:"تعذر تحميل معلومات صاحب الغرفة",Toast.LENGTH_SHORT).show()
+   }
+  }
+ }
+ private fun renderMemberProfile(member:JSONObject,roomLevelOverride:Int?=null){
   val uid=member.optString("user_id")
   if(uid.isBlank() || uid=="null")return
   val name=member.optString("display_name").ifBlank{member.optString("username","مستخدم")}
   val account=member.optString("public_id").ifBlank{member.optString("account_id","—")}
   val avatarUrl=member.optString("avatar_url").takeIf{it.isNotBlank()&&it!="null"}.orEmpty()
   val xp=member.optLong("total_xp",0L).coerceAtLeast(0L)
-  val level=member.optInt("level",0).takeIf{it>0} ?: run {
+  val level=roomLevelOverride?.coerceIn(1,100) ?: member.optInt("level",0).takeIf{it>0} ?: run {
    var calculated=1
    var threshold=100L
    while(calculated<100 && xp>=threshold){
@@ -3850,7 +3876,8 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
     setColorFilter(levelColors[4],PorterDuff.Mode.SRC_IN)
    }
    addView(levelIcon,LinearLayout.LayoutParams(dp(18),dp(18)).apply{marginEnd=dp(7)})
-   addView(label("LV $level",14f,levelColors[4],true))
+   addView(label(if(roomLevelOverride!=null) "Lv.$level" else "LV $level",14f,levelColors[4],true))
+   if(roomLevelOverride!=null) contentDescription="مستوى الغرفة $level"
   }
   badges.addView(levelBadge)
   if(svipLevel in 1..7){
