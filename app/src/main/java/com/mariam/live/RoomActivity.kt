@@ -997,7 +997,8 @@ class RoomActivity : Activity() {
     orientation=LinearLayout.VERTICAL
     gravity=Gravity.CENTER_VERTICAL or Gravity.RIGHT
     layoutDirection=View.LAYOUT_DIRECTION_RTL
-   }   ownerNameView=label("صاحب البث",12.5f,Color.WHITE,true).apply{
+   }
+   ownerNameView=label("صاحب البث",12.5f,Color.WHITE,true).apply{
     maxWidth=dp(150)
     gravity=Gravity.RIGHT or Gravity.CENTER_VERTICAL
     textDirection=View.TEXT_DIRECTION_RTL
@@ -2995,7 +2996,8 @@ class RoomActivity : Activity() {
    addView(View(this@RoomActivity).apply{
     background=GradientDrawable().apply{cornerRadius=dp(3).toFloat();setColor(Color.argb(90,255,255,255))}
    },LinearLayout.LayoutParams(dp(40),dp(4)).apply{gravity=Gravity.CENTER_HORIZONTAL;bottomMargin=dp(8)})
-  }  val heading=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_RTL}
+  }
+  val heading=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_RTL}
   heading.addView(label("هدايا الغرفة",16f,Color.WHITE,true),LinearLayout.LayoutParams(0,dp(34),1f))
   heading.addView(label("إلى "+recipientName,11f,muted),LinearLayout.LayoutParams(-2,dp(34)))
   root.addView(heading)
@@ -3994,7 +3996,8 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   if(avatarUrl.isNotBlank())loadAvatarInto(avatar,avatarUrl)
   avatar.isClickable=true
   avatar.isFocusable=true
-  avatar.contentDescription="فتح الملف الشخصي الكامل"  avatar.setOnClickListener{
+  avatar.contentDescription="فتح الملف الشخصي الكامل"
+  avatar.setOnClickListener{
    if(uid.isBlank() || uid=="null"){
     Toast.makeText(this@RoomActivity,"معرّف المستخدم غير متوفر",Toast.LENGTH_SHORT).show()
     return@setOnClickListener
