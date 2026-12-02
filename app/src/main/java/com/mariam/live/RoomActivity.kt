@@ -175,8 +175,6 @@ class RoomActivity : Activity() {
  private var previousMemberIds:MutableSet<String>?=null
  private var roomMembersLoadInFlight=false
  private data class RoomJoinNotice(val name:String,val level:Int,val userId:String,val avatarUrl:String="",val createdAt:Long=System.currentTimeMillis(),val vipLevel:Int=0,val svipLevel:Int=0,val svipEntryEffectUrl:String="",val anchorKey:String="")
- private data class PendingRoomChatMessage(val text:String,val createdAt:Long=System.currentTimeMillis())
- private val pendingRoomChatMessages=ArrayList<PendingRoomChatMessage>()
  private val joinNotices=ArrayList<RoomJoinNotice>()
  private var lastChatMessageKey=""
  private fun chatMessageKey(m:JSONObject):String=m.optString("id").takeIf{it.isNotBlank()&&it!="null"}
@@ -1509,18 +1507,6 @@ class RoomActivity : Activity() {
       }catch(_:Exception){ /* Keep the last known skin if the optional lookup is unavailable. */ }
      }
     }
-    val matchedServerMessageIndexes=HashSet<Int>()
-    for(index in pendingRoomChatMessages.indices.reversed()){
-     val pending=pendingRoomChatMessages[index]
-     var matchedIndex=-1
-     for(messageIndex in messages.length()-1 downTo (messages.length()-8).coerceAtLeast(0)){
-      if(matchedServerMessageIndexes.contains(messageIndex))continue
-      val serverMessage=messages.optJSONObject(messageIndex)?:continue
-      val senderId=serverMessage.optString("user_id").ifBlank{serverMessage.optString("sender_id")}
-      if(senderId==currentUserId && serverMessage.optString("message")==pending.text){matchedIndex=messageIndex;break}
-     }
-     if(matchedIndex>=0){matchedServerMessageIndexes.add(matchedIndex);pendingRoomChatMessages.removeAt(index)}
-    }
     lastChatMessageKey=messages.optJSONObject(messages.length()-1)?.let{chatMessageKey(it)}.orEmpty()
     val activeJoinNotices=joinNotices.takeLast(12)
     val chatRenderSignature=buildString{
@@ -1530,7 +1516,6 @@ class RoomActivity : Activity() {
      append("|svip:").append(svipLevelsByUser.toSortedMap().entries.joinToString(";"){it.key+":"+it.value})
      append('|')
      activeJoinNotices.forEach{append(it.userId).append(':').append(it.createdAt/1000L).append(':').append(it.anchorKey).append(';')}
-     pendingRoomChatMessages.forEach{append("|pending:").append(it.createdAt).append(':').append(it.text)}
     }
     // Polling should not tear down and recreate identical chat bubbles every 3 seconds.
     if(chatRenderSignature==lastRenderedChatSignature)return@launch
@@ -1722,8 +1707,6 @@ class RoomActivity : Activity() {
       }
      }
     }
-    // Optimistic local echo: show messages immediately while the network request runs.
-    pendingRoomChatMessages.forEach{appendPendingRoomChatBubble(it)}
      chatScroll.post{
      if(wasAtBottom)chatScroll.fullScroll(View.FOCUS_DOWN)
      else chatScroll.scrollTo(0,previousScrollY.coerceAtMost(chatMessages.height-chatScroll.height).coerceAtLeast(0))
@@ -1738,25 +1721,6 @@ class RoomActivity : Activity() {
   }
  }
 
- private fun appendPendingRoomChatBubble(pending:PendingRoomChatMessage){
-  val pendingBubble=TextView(this).apply{
-   text=pending.text+"  ···"
-   textSize=14f;setTextColor(Color.WHITE);gravity=Gravity.RIGHT
-   textDirection=View.TEXT_DIRECTION_FIRST_STRONG_RTL
-   includeFontPadding=false;maxWidth=(resources.displayMetrics.widthPixels*0.72f).toInt()
-   setPadding(dp(11),dp(5),dp(11),dp(6))
-   background=ChatFrameDrawable(chatBubbleTheme(0),dp(12).toFloat(),dp(1).toFloat())
-   alpha=0.82f
-  }
-  val pendingLine=LinearLayout(this).apply{
-   orientation=LinearLayout.HORIZONTAL;gravity=Gravity.END
-   setPadding(dp(8),dp(2),dp(12),dp(2))
-   addView(pendingBubble,LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(2);marginEnd=dp(2)})
-  }
-  chatMessages.addView(pendingLine,LinearLayout.LayoutParams(-1,-2))
-  chatScroll.post{chatScroll.fullScroll(View.FOCUS_DOWN)}
- }
-
  private fun sendRoomMessage(){
   val message=chatInput.text.toString().trim()
   if(message.isEmpty())return
@@ -1764,13 +1728,8 @@ class RoomActivity : Activity() {
    Toast.makeText(this,"الحد الأقصى 500 حرف",Toast.LENGTH_SHORT).show()
    return
   }
-  val pendingMessage=PendingRoomChatMessage(message)
-  pendingRoomChatMessages.add(pendingMessage)
   chatInput.setText("")
   collapseRoomComposer()
-  lastRenderedChatSignature=""
-  appendPendingRoomChatBubble(pendingMessage)
-  loadRoomMessages()
   scope.launch{
    try{
     val result=withContext(Dispatchers.IO){
@@ -1781,13 +1740,11 @@ class RoomActivity : Activity() {
      loadRoomMessages()
      broadcastRoomSync("chat")
     }else{
-     pendingRoomChatMessages.remove(pendingMessage)
      lastRenderedChatSignature=""
      loadRoomMessages()
      Toast.makeText(this@RoomActivity,result.body.optString("error","تعذر إرسال الرسالة"),Toast.LENGTH_SHORT).show()
     }
    }catch(_:Exception){
-    pendingRoomChatMessages.remove(pendingMessage)
     lastRenderedChatSignature=""
     loadRoomMessages()
     Toast.makeText(this@RoomActivity,"تعذر الاتصال بالخادم؛ لم تُرسل الرسالة",Toast.LENGTH_SHORT).show()
