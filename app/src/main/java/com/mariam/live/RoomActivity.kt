@@ -3207,6 +3207,7 @@ class RoomActivity : Activity() {
   lastGiftEventId=0L
   giftPoll=scope.launch{
    while(isActive && connected && !leaving){
+     if(!shouldPollRoomData()){delay(ROOM_BG_IDLE_MS);continue}
     try{
      val (response,events)=withContext(Dispatchers.IO){
       giftRepository.loadRoomEvents(roomId,lastGiftEventId,authToken)
