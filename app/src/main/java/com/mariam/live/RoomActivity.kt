@@ -2995,7 +2995,7 @@ class RoomActivity : Activity() {
  private fun showGiftCatalogDialog(gifts:List<Gift>,recipientId:String,recipientName:String,coins:Long?){
   val ink=Color.argb(30,255,255,255)
   val purple=Color.rgb(255,64,129)
-  val muted=Color.rgb(160,151,170)  val gold=Color.rgb(255,196,49)
+  val muted=Color.rgb(160,151,170); val gold=Color.rgb(255,196,49)
   val root=LinearLayout(this).apply{
    orientation=LinearLayout.VERTICAL
    setPadding(dp(14),dp(10),dp(14),dp(14))
@@ -3994,7 +3994,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
    val m=moderators.optJSONObject(i)?:continue
    val mName=m.optString("display_name").ifBlank{m.optString("username","مستخدم")}
    val row=LinearLayout(this).apply{
-    orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_LTR    setPadding(dp(4),dp(6),dp(4),dp(6))
+    orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_LTR; setPadding(dp(4),dp(6),dp(4),dp(6))
     setOnClickListener{dialog.dismiss();showMemberProfile(m)}
    }
    row.addView(View(this),LinearLayout.LayoutParams(0,1,1f))
@@ -4993,7 +4993,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
  }
  @Deprecated("Deprecated in Android") override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,grantResults:IntArray){super.onRequestPermissionsResult(requestCode,permissions,grantResults);if(requestCode==4102){if(grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED)connect() else status.text="يجب السماح باستخدام المايك"}else if(requestCode==4103){if(grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED)toggleCamera() else Toast.makeText(this,"يجب السماح باستخدام الكاميرا",Toast.LENGTH_SHORT).show()}else if(requestCode==4203){if(grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED)showRoomAudioLibrary() else Toast.makeText(this,"اسمح بالوصول إلى الملفات الصوتية لعرض مكتبة الموسيقى",Toast.LENGTH_LONG).show()}}
  private fun shareRoom(){
-  if(roomId.isBlank())return  val roomName=intent.getStringExtra("room_name").orEmpty().ifBlank{"غرفة صوتية"}
+  if(roomId.isBlank())return; val roomName=intent.getStringExtra("room_name").orEmpty().ifBlank{"غرفة صوتية"}
   val shareText="تعال انضم إلينا في $roomName على BAK LIVE\nمعرّف الغرفة: $roomId"
   val send=Intent(Intent.ACTION_SEND).apply{
    type="text/plain"
