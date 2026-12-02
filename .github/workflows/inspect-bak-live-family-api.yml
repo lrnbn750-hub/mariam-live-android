@@ -1,0 +1,47 @@
+name: Inspect BAK LIVE family API (read only)
+
+on:
+  push:
+    branches:
+      - fix/bak-live-room-startup-heartbeat-2026-11-30
+    paths:
+      - .github/workflows/inspect-bak-live-family-api.yml
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Configure SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.MARIAM_SERVER_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$SSH_PRIVATE_KEY"
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H 185.174.252.118 >> ~/.ssh/known_hosts 2>/dev/null
+      - name: Inspect family API and schema without changing server
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes -o ConnectTimeout=15 mariam-admin@185.174.252.118 'bash -s' <<'REMOTE'
+          set -eu
+          cd /opt/mariam-live/backend
+          echo "===== FAMILY ROUTE FILES ====="
+          find src -type f -not -path '*/node_modules/*' | grep -Ei 'famil|server.js' || true
+          echo "===== FAMILY API REFERENCES ====="
+          grep -RniE '/api/families|family_members|family_requests|family.*deputy|deputy' src --include='*.js' --exclude='*.backup*' || true
+          echo "===== SERVER ROUTE REGISTRATION ====="
+          grep -nEi 'famil|require\("./routes|require\('\''./routes' src/server.js || true
+          echo "===== FAMILY TABLES AND COLUMNS ====="
+          DB_NAME="$(node -e 'require("dotenv").config(); process.stdout.write(process.env.DB_NAME || "")')"
+          DB_USER="$(node -e 'require("dotenv").config(); process.stdout.write(process.env.DB_USER || "")')"
+          test -n "$DB_NAME"
+          test -n "$DB_USER"
+          sudo -n -u postgres psql -X -v ON_ERROR_STOP=1 -d "$DB_NAME" -P pager=off -c "SELECT table_name, column_name, data_type FROM information_schema.columns WHERE table_schema='public' AND (table_name ILIKE '%famil%' OR column_name ILIKE '%family%' OR column_name ILIKE '%deputy%') ORDER BY table_name, ordinal_position;"
+          echo "===== END READ ONLY INSPECTION ====="
+          REMOTE
