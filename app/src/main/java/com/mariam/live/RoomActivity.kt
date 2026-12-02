@@ -91,6 +91,7 @@ class RoomActivity : Activity() {
  private var roomOwnerUserId=""
  private var currentUserLevel=1
  private var currentRoomLevel=1
+ private var roomCoverUrl=""
  private var currentUserVipLevel=0
  private var roomDataStarted=false   // seats/chat/members polling started (after join succeeded)
  private var seatsLoaded=false       // first seats snapshot received; until then seats show a loading placeholder
@@ -996,8 +997,7 @@ class RoomActivity : Activity() {
    val details=LinearLayout(this).apply{
     orientation=LinearLayout.VERTICAL
     gravity=Gravity.CENTER_VERTICAL or Gravity.RIGHT
-    layoutDirection=View.LAYOUT_DIRECTION_RTL
-   }
+    layoutDirection=View.LAYOUT_DIRECTION_RTL   }
    ownerNameView=label("صاحب البث",12.5f,Color.WHITE,true).apply{
     maxWidth=dp(150)
     gravity=Gravity.RIGHT or Gravity.CENTER_VERTICAL
@@ -1882,6 +1882,9 @@ class RoomActivity : Activity() {
      }
     roomMode=r.body.optString("roomMode","audio").lowercase()
     currentRoomLevel=r.body.optInt("roomLevel",1).coerceIn(1,100)
+    // Room picture (separate from the owner's avatar). Field names are tried in order.
+    roomCoverUrl=sequenceOf("coverUrl","cover_url","roomImageUrl","room_image_url","roomImage","imageUrl","image_url","thumbnailUrl","thumbnail_url")
+     .map{r.body.optString(it)}.firstOrNull{it.startsWith("https://")}.orEmpty()
     cameraSeatCount=r.body.optInt("cameraSeatCount",if(cameraSeats.length()>0)cameraSeats.length() else 0)
     cameraMainUserId=r.body.optString("cameraMainUserId").takeIf{it.isNotBlank()&&it!="null"}.orEmpty()
     hands=r.body.optJSONArray("handRaises")?:JSONArray()
@@ -1993,11 +1996,11 @@ class RoomActivity : Activity() {
    }
   }
  }
-
  // Normalize VIP membership payloads returned by both seat and /api/vip/me endpoints.
  private fun readActiveVipLevel(payload:JSONObject?):Int{
   if(payload==null)return 0
-  val nested=payload.optJSONObject("membership")   ?:payload.optJSONObject("vip_membership")
+  val nested=payload.optJSONObject("membership")
+   ?:payload.optJSONObject("vip_membership")
    ?:payload.optJSONObject("vip")
   val source=nested?:payload
   val active=source.optBoolean("active",source.optBoolean("vip_active",payload.optBoolean("vip_active",true)))
@@ -2992,8 +2995,7 @@ class RoomActivity : Activity() {
   val root=LinearLayout(this).apply{
    orientation=LinearLayout.VERTICAL
    setPadding(dp(14),dp(10),dp(14),dp(14))
-   background=sheetBg()
-   addView(View(this@RoomActivity).apply{
+   background=sheetBg()   addView(View(this@RoomActivity).apply{
     background=GradientDrawable().apply{cornerRadius=dp(3).toFloat();setColor(Color.argb(90,255,255,255))}
    },LinearLayout.LayoutParams(dp(40),dp(4)).apply{gravity=Gravity.CENTER_HORIZONTAL;bottomMargin=dp(8)})
   }
@@ -3806,7 +3808,8 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
    }
    setImageDrawable(VectorIcon("user",Color.GRAY,dp(26)))
   }
-  if(avatarUrl.isNotBlank())loadAvatarInto(roomAvatar,avatarUrl)
+  val roomImageUrl=roomCoverUrl.ifBlank{avatarUrl}
+  if(roomImageUrl.isNotBlank())loadAvatarInto(roomAvatar,roomImageUrl)
   header.addView(roomAvatar,LinearLayout.LayoutParams(dp(68),dp(68)))
   card.addView(header,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(12)})
 
@@ -3867,7 +3870,8 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   infoRow("علامة",false,false){box->plainValue(box,mark?:"دون علامة")}
   infoRow("موضوع",false,false){box->plainValue(box,topic?:"غير محدد")}
   infoRow("إعلان",true,true){box->plainValue(box,announcement?:"لا يوجد إعلان")}
-  infoRow("صانع محتوى",true,false,{showMemberProfile(owner)}){box->
+  val ownerMember=JSONObject(owner.toString()).apply{put("user_id",uid)}
+  infoRow("صانع محتوى",true,false,{dialog.dismiss();showMemberProfile(ownerMember)}){box->
    val smallAvatar=ImageView(this).apply{
     scaleType=ImageView.ScaleType.CENTER_CROP
     background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.rgb(242,243,245))}
@@ -3877,6 +3881,38 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
    box.addView(smallAvatar,LinearLayout.LayoutParams(dp(38),dp(38)).apply{marginEnd=dp(10)})
    box.addView(label(name,15f,Color.rgb(50,52,60),true).apply{maxLines=1;maxWidth=dp(150)
     ellipsize=android.text.TextUtils.TruncateAt.END;textDirection=View.TEXT_DIRECTION_RTL},LinearLayout.LayoutParams(-2,-2))
+  }
+
+  // moderators row: overlapping avatars; tap opens the single moderator's profile or a list
+  val moderators=JSONArray()
+  infoRow("المشرف",true,false,{
+   if(moderators.length()==0)Toast.makeText(this,"لا يوجد مشرفون في هذه الغرفة",Toast.LENGTH_SHORT).show()
+   else if(moderators.length()==1){dialog.dismiss();moderators.optJSONObject(0)?.let{showMemberProfile(it)}}
+   else{dialog.dismiss();showModeratorsSheet(moderators)}
+  }){box->
+   scope.launch{
+    try{
+     val resp=withContext(Dispatchers.IO){AuthApi.get("/api/voice-rooms/$roomId/members",authToken)}
+     val arr=resp.body.optJSONArray("members")?:JSONArray()
+     for(i in 0 until arr.length()){
+      val m=arr.optJSONObject(i)?:continue
+      val role=m.optString("role").lowercase()
+      if(!m.optBoolean("is_owner") && (m.optBoolean("is_moderator")||m.optBoolean("is_admin")||m.optBoolean("is_mod")||role=="moderator"||role=="admin"||role=="mod"))moderators.put(m)
+     }
+     if(!dialog.isShowing)return@launch
+     if(moderators.length()==0)plainValue(box,"لا يوجد مشرفون")
+     else for(i in 0 until minOf(moderators.length(),4)){
+      val m=moderators.optJSONObject(i)?:continue
+      val img=ImageView(this@RoomActivity).apply{
+       scaleType=ImageView.ScaleType.CENTER_CROP
+       background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.rgb(242,243,245));setStroke(dp(2),Color.WHITE)}
+       clipToOutline=true;setImageDrawable(VectorIcon("user",Color.GRAY,dp(16)))
+      }
+      m.optString("avatar_url").takeIf{it.isNotBlank()&&it!="null"}?.let{loadAvatarInto(img,it)}
+      box.addView(img,LinearLayout.LayoutParams(dp(38),dp(38)).apply{if(i>0)marginStart=dp(-10)})
+     }
+    }catch(_:Exception){if(dialog.isShowing)plainValue(box,"لا يوجد مشرفون")}
+   }
   }
 
   // ---- actions: [share (left)] [follow (right)] ----
@@ -3914,6 +3950,31 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   card.addView(actions,LinearLayout.LayoutParams(-1,dp(52)).apply{topMargin=dp(14)})
   presentSheet(dialog,root)
  }
+ private fun showModeratorsSheet(moderators:JSONArray){
+  val dialog=android.app.Dialog(this)
+  val root=whiteSheetRoot()
+  root.addView(label("المشرفون",17f,Color.rgb(30,31,35),true),LinearLayout.LayoutParams(-1,dp(40)))
+  for(i in 0 until moderators.length()){
+   val m=moderators.optJSONObject(i)?:continue
+   val mName=m.optString("display_name").ifBlank{m.optString("username","مستخدم")}
+   val row=LinearLayout(this).apply{
+    orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_LTR
+    setPadding(dp(4),dp(6),dp(4),dp(6))
+    setOnClickListener{dialog.dismiss();showMemberProfile(m)}
+   }
+   row.addView(View(this),LinearLayout.LayoutParams(0,1,1f))
+   row.addView(label(mName,15f,Color.rgb(40,42,48),true).apply{maxLines=1;textDirection=View.TEXT_DIRECTION_RTL},LinearLayout.LayoutParams(-2,-2).apply{marginEnd=dp(10)})
+   val img=ImageView(this).apply{
+    scaleType=ImageView.ScaleType.CENTER_CROP
+    background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.rgb(242,243,245))}
+    clipToOutline=true;setImageDrawable(VectorIcon("user",Color.GRAY,dp(18)))
+   }
+   m.optString("avatar_url").takeIf{it.isNotBlank()&&it!="null"}?.let{loadAvatarInto(img,it)}
+   row.addView(img,LinearLayout.LayoutParams(dp(44),dp(44)))
+   root.addView(row,LinearLayout.LayoutParams(-1,dp(56)))
+  }
+  presentSheet(dialog,root)
+ }
  private fun renderMemberProfile(member:JSONObject,roomLevelOverride:Int?=null){
   val uid=member.optString("user_id")
   if(uid.isBlank() || uid=="null")return
@@ -3933,8 +3994,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   val fans=profileValue(member,listOf("fans_count","fans","followers_count","followersCount"))
   val followers=profileValue(member,listOf("following_count","following","follow_count","followings_count"))
   val sent=profileValue(member,listOf("diamonds_sent","total_diamonds_sent","sent_diamonds","total_sent"))
-  val received=profileValue(member,listOf("diamonds_received","total_diamonds_received","received_diamonds","total_received"))
-  val dialog=android.app.Dialog(this)
+  val received=profileValue(member,listOf("diamonds_received","total_diamonds_received","received_diamonds","total_received"))  val dialog=android.app.Dialog(this)
   val root=FrameLayout(this).apply{
    setBackgroundColor(Color.TRANSPARENT)
    clipChildren=false
@@ -4933,8 +4993,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
     stopService(Intent(this@RoomActivity,VoiceForegroundService::class.java))
    }
    finally{
-    val prefs=getSharedPreferences("MariamLive",MODE_PRIVATE)
-    if(prefs.getString("active_room_id",null)==roomId)prefs.edit().remove("active_room_id").apply()
+    val prefs=getSharedPreferences("MariamLive",MODE_PRIVATE)    if(prefs.getString("active_room_id",null)==roomId)prefs.edit().remove("active_room_id").apply()
     finish()
    }
   }
@@ -4996,7 +5055,8 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
    return
   }
   trendAnimator?.cancel()
-  val distance=if(target>=start)target-start else start-target  // The score is refreshed every second; finish each transition before the next sample.
+  val distance=if(target>=start)target-start else start-target
+  // The score is refreshed every second; finish each transition before the next sample.
   val animationDuration=900L
   trendAnimator=android.animation.ValueAnimator.ofFloat(0f,1f).apply{
    duration=animationDuration
