@@ -173,6 +173,14 @@ module.exports = function registerGiftRoutes(app, db, authenticateToken) {
          VALUES($1,'gift_received',$2,'diamonds','completed',$3,$4,$5)`,
         [recipientId,diamonds.toString(),eventKey+":recipient",req.userId,JSON.stringify({room_id:roomId,gift_id:giftId,quantity,creator_earnings_usd_cents:creatorCents.toString(),platform_share_usd_cents:platformCents.toString()})]
       );
+      // Room progression: 1 XP per 10 coins spent on gifts in this room.
+      // This is room XP, not the recipient's or sender's account XP.
+      await client.query(
+        `UPDATE voice_rooms
+         SET room_level_xp = room_level_xp + FLOOR($2::numeric / 10)::bigint
+         WHERE id=$1`,
+        [roomId, totalCoins.toString()]
+      );
       // Credit gift trend points once, and restart the 5-second gift inactivity timer.
       await client.query(
         `INSERT INTO voice_room_daily_trends(room_id,trend_date,points,gift_coins,last_gift_at)
