@@ -126,7 +126,13 @@ module.exports = function registerLiveKitRoutes(app, db, authenticateToken) {
 
   async function getRoom(roomId) {
     const result = await db.query(
-      "SELECT id, owner_id, status, max_members, room_mode, room_background_url FROM voice_rooms WHERE id = $1 LIMIT 1",
+      `SELECT r.id, r.owner_id, r.status, r.max_members, r.room_mode,
+              r.room_background_url, COALESCE(r.room_level_xp,0) AS room_level_xp,
+              u.public_id, u.username, p.display_name, p.avatar_url
+       FROM voice_rooms r
+       JOIN users u ON u.id=r.owner_id
+       LEFT JOIN user_profiles p ON p.user_id=u.id
+       WHERE r.id=$1 LIMIT 1`,
       [roomId]
     );
     return result.rows[0] || null;
@@ -351,7 +357,14 @@ module.exports = function registerLiveKitRoutes(app, db, authenticateToken) {
       const activeSeats = Array.from({ length: capacity }, (_, i) =>
         occupied.get(i + 1) || { seat_number: i + 1, user_id: null, is_muted: false, is_locked: false, display_name: null }
       );
-      return res.json({ seats: activeSeats, handRaises: hands.rows, ownerId: room && room.owner_id, backgroundUrl: room && room.room_background_url, roomLevel, roomXp });
+      const owner = room ? {
+        user_id: room.owner_id,
+        public_id: room.public_id,
+        username: room.username,
+        display_name: room.display_name,
+        avatar_url: room.avatar_url
+      } : null;
+      return res.json({ seats: activeSeats, handRaises: hands.rows, ownerId: room && room.owner_id, owner, backgroundUrl: room && room.room_background_url, roomLevel, roomXp });
     } catch (error) {
       console.error("List voice seats:", error.message);
       return res.status(500).json({ error: "Could not load voice seats" });
