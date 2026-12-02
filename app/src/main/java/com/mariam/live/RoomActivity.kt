@@ -77,8 +77,9 @@ class RoomActivity : Activity() {
  private var pipMiniLayer:LinearLayout?=null
  private var pipModeActive=false
  private var roomResumed=false
- /** 1 second while the room is visible (also PiP / floating window), slower in the background to save battery, data and server load. */
- private fun roomPollDelay():Long=if(roomResumed||pipModeActive||floatingRoomOverlay!=null)ROOM_POLL_MS else ROOM_POLL_BG_MS
+ /** Network polling is active only while visible, in PiP, or in the floating overlay. */
+ private fun shouldPollRoomData():Boolean=roomResumed||pipModeActive||floatingRoomOverlay!=null
+ private fun roomPollDelay():Long=if(shouldPollRoomData())ROOM_SEAT_POLL_MS else ROOM_BG_IDLE_MS
  private var floatingRoomOverlay:FrameLayout?=null
  private var pendingFloatingRoomLaunch=false
  private val floatingOverlayRequestCode=7319
@@ -1455,14 +1456,16 @@ class RoomActivity : Activity() {
   imm.hideSoftInputFromWindow(chatInput.windowToken,0)
  }
  private fun loadRoomMessages(){
-  if(!isActiveChat())return
+   if(!isActiveChat() || leaving)return
   if(messagesInFlight){messagesPending=true;return}
   messagesInFlight=true
-  scope.launch{
-   try{
-    val result=withContext(Dispatchers.IO){
-     AuthApi.get("/api/voice-rooms/$roomId/messages",authToken)
-    }
+   scope.launch{
+    val requestStartedAt=android.os.SystemClock.elapsedRealtime()
+    try{
+     val result=withContext(Dispatchers.IO){
+      AuthApi.get("/api/voice-rooms/$roomId/messages",authToken)
+     }
+     android.util.Log.d("BAK_VOICE_PERF","chat_request_ms=${android.os.SystemClock.elapsedRealtime()-requestStartedAt}")
     if(result.status !in 200..299){
      if(chatMessages.childCount==0){
       chatMessages.addView(label(result.body.optString("error","تعذر تحميل الرسائل"),13f,Color.rgb(100,116,104)))
@@ -1769,15 +1772,18 @@ class RoomActivity : Activity() {
   }
   chatPoll?.cancel()
   chatPoll=scope.launch{
-   while(isActive){delay(roomPollDelay());loadRoomMessages()}
-  }
-  seatRefreshJob?.cancel()
-  seatRefreshJob=scope.launch{
-   while(isActive && !leaving){
-    delay(roomPollDelay())
-    loadSeats()
+    while(isActive && !leaving){
+     delay(if(shouldPollRoomData())ROOM_CHAT_POLL_MS else ROOM_BG_IDLE_MS)
+     if(shouldPollRoomData() && !leaving)loadRoomMessages()
+    }
    }
-  }
+   seatRefreshJob?.cancel()
+   seatRefreshJob=scope.launch{
+    while(isActive && !leaving){
+     delay(if(shouldPollRoomData())ROOM_SEAT_POLL_MS else ROOM_BG_IDLE_MS)
+     if(shouldPollRoomData() && !leaving)loadSeats()
+    }
+   }
  }
  private fun loadIdentity(){
   // Each identity request applies its result as soon as it arrives. Nothing waits for the slowest one
@@ -1832,12 +1838,14 @@ class RoomActivity : Activity() {
  private var seatsInFlight=false;private var seatsPending=false
  private var messagesInFlight=false;private var messagesPending=false
  private fun loadSeats(){
-  if(roomId.isBlank())return
+   if(roomId.isBlank() || leaving)return
   if(seatsInFlight){seatsPending=true;return}
   seatsInFlight=true
-  scope.launch{
-   try{
-    val r=withContext(Dispatchers.IO){AuthApi.get("/api/voice-rooms/$roomId/seats",authToken)}
+   scope.launch{
+    val requestStartedAt=android.os.SystemClock.elapsedRealtime()
+    try{
+     val r=withContext(Dispatchers.IO){AuthApi.get("/api/voice-rooms/$roomId/seats",authToken)}
+     android.util.Log.d("BAK_VOICE_PERF","seats_request_ms=${android.os.SystemClock.elapsedRealtime()-requestStartedAt}")
     if(r.status==403 || r.status==404){
      // A seats endpoint denial alone is NOT proof that the room was closed.
      // Re-check the authoritative room membership before ending the LiveKit session.
@@ -4335,9 +4343,9 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   membershipWatch?.cancel()
   membershipWatch=scope.launch{
    while(isActive && connected && !leaving){
-    delay(roomPollDelay())
-    loadRoomMembers()
-   }
+     delay(if(shouldPollRoomData())ROOM_MEMBERS_POLL_MS else ROOM_BG_IDLE_MS)
+     if(shouldPollRoomData() && !leaving)loadRoomMembers()
+    }
   }
  }
 
@@ -4346,9 +4354,10 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   accountBanWatch?.cancel()
   accountBanWatch=scope.launch{
    while(isActive && connected && !leaving){
-    delay(10000)
-    try{
-     val response=withContext(Dispatchers.IO){AuthApi.get("/api/auth/me",authToken)}
+     delay(10000)
+     if(!shouldPollRoomData())continue
+     try{
+      val response=withContext(Dispatchers.IO){AuthApi.get("/api/auth/me",authToken)}
      val banned=response.body.optBoolean("banned") ||
       response.body.optString("code")=="ACCOUNT_BANNED"
      if((response.status==401 || response.status==403) && banned){
@@ -5119,9 +5128,9 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
    trendRefreshJob?.cancel()
    trendRefreshJob=scope.launch{
     while(isActive && connected && !leaving){
-     refreshTrendScoreOnce()
-     delay(roomPollDelay())
-    }
+      if(shouldPollRoomData())refreshTrendScoreOnce()
+      delay(if(shouldPollRoomData())ROOM_TREND_POLL_MS else ROOM_BG_IDLE_MS)
+     }
    }
   }
   private suspend fun refreshTrendScoreOnce(){
@@ -5721,10 +5730,13 @@ private const val ROOM_SEAT_GRID_TOP_MARGIN_DP=8
 // ======================= Chat bubble / badge theme helpers =======================
 /** Set to true to bring back the old drawable/svip1_gold_chat_bubble image for SVIP 1. */
 private const val LEGACY_SVIP1_ASSET=false
-/** Poll period for chat, seats, members and gifts. 1 second everywhere. */
-private const val ROOM_POLL_MS=1000L
-/** Poll period while the room is not on screen (background, no PiP / floating window). */
-private const val ROOM_POLL_BG_MS=5000L
+/** Poll intervals while the room is visible (PiP and floating overlay included). */
+ private const val ROOM_CHAT_POLL_MS=2000L
+ private const val ROOM_SEAT_POLL_MS=4000L
+ private const val ROOM_MEMBERS_POLL_MS=5000L
+ private const val ROOM_TREND_POLL_MS=5000L
+ /** Background loops sleep briefly but issue no network requests. */
+ private const val ROOM_BG_IDLE_MS=1000L
 /** One name colour for every member in chat and join lines (not tied to the SVIP tier). */
 private val CHAT_NAME_COLOR:Int=Color.WHITE
 /** false = every bubble uses the tier-coloured frame (SVIP7 = red). true = purchased / server skins override it. */
