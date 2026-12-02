@@ -1561,14 +1561,14 @@ class RoomActivity : Activity() {
      if(skinUrl!=null)loadSvipChatBubbleBackground(bubble,skinUrl)
      // Compact layout: short messages sit on the same row as the badges and name ("level svip name : message"),
      // long ones wrap onto a second row. Widths are measured so the bubble stays as small as the content.
-     val nameSp=11f
-     val msgSp=12f
+     val nameSp=12.5f
+     val msgSp=14f
      fun spPx(v:Float)=android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,v,resources.displayMetrics)
      val nameTypeface=android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.BOLD)
      val msgTypeface=android.graphics.Typeface.create("sans-serif",if(isMaxLevel)android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
      val measurer=android.text.TextPaint(Paint.ANTI_ALIAS_FLAG)
      measurer.typeface=nameTypeface;measurer.textSize=spPx(nameSp)
-     val headerWidth=dp(34)+(if(hasSvip)dp(58) else 0)+measurer.measureText("$sender :")+dp(12)
+     val headerWidth=dp(38)+(if(hasSvip)dp(64) else 0)+measurer.measureText("$sender :")+dp(12)
      measurer.typeface=msgTypeface;measurer.textSize=spPx(msgSp)
      val messageWidth=measurer.measureText(body)
      val inlineMessage=!body.contains('\n') && headerWidth+messageWidth+dp(8)<=maxBubbleWidth-dp(18)
@@ -1610,9 +1610,9 @@ class RoomActivity : Activity() {
       setShadowLayer(2f,0f,1f,Color.argb(190,0,0,0))
      }
      // Children are inserted at index 0, so visually (left to right): [message :] name, SVIP, level -> level sits on the right edge.
-     senderLine.addView(chatLevelBadge(senderLevel,14,9f),0,LinearLayout.LayoutParams(-2,dp(14)).apply{marginStart=dp(4)})
+     senderLine.addView(chatLevelBadge(senderLevel,16,10f),0,LinearLayout.LayoutParams(-2,dp(16)).apply{marginStart=dp(4)})
      if(hasSvip){
-      senderLine.addView(svipBadge(senderSvipLevel,7.5f,14,false),0,LinearLayout.LayoutParams(-2,dp(14)).apply{marginStart=dp(4)})
+      senderLine.addView(svipBadge(senderSvipLevel,8.5f,16,false),0,LinearLayout.LayoutParams(-2,dp(16)).apply{marginStart=dp(4)})
      }
      senderLine.addView(nameView,0,LinearLayout.LayoutParams(-2,-2).apply{if(inlineMessage)marginStart=dp(4)})
      if(inlineMessage){
@@ -1625,7 +1625,7 @@ class RoomActivity : Activity() {
      val contentParams=if(usesAssetSkin)FrameLayout.LayoutParams(-2,-2,Gravity.CENTER).apply{
        leftMargin=dp(if(legacySvip1)56 else 10);rightMargin=dp(10);topMargin=dp(2);bottomMargin=dp(2)
       } else FrameLayout.LayoutParams(-2,-2,Gravity.CENTER).apply{
-       leftMargin=dp(9);rightMargin=dp(9);topMargin=dp(4);bottomMargin=dp(5)
+       leftMargin=dp(11);rightMargin=dp(11);topMargin=dp(5);bottomMargin=dp(6)
       }
      bubble.addView(content,contentParams)
      val line=LinearLayout(this@RoomActivity).apply{
@@ -1652,46 +1652,50 @@ class RoomActivity : Activity() {
     for(notice in joinNotices.takeLast(3)){
      val noticeSvip=notice.svipLevel.coerceIn(0,7)
      val noticeTheme=chatBubbleTheme(noticeSvip)
-     val pill=LinearLayout(this@RoomActivity).apply{
-      orientation=LinearLayout.HORIZONTAL
-      gravity=Gravity.CENTER_VERTICAL
+     val noticeMine=notice.userId==currentUserId
+     // Same bubble, fonts and spacing as a normal comment: "level  SVIP  name :  لقد انضممت"
+     val joinBubble=FrameLayout(this@RoomActivity).apply{
       layoutDirection=View.LAYOUT_DIRECTION_LTR
-      setPadding(dp(10),dp(4),dp(9),dp(4))
-      background=if(noticeSvip>0)ChatFrameDrawable(noticeTheme,dp(12).toFloat(),dp(1).toFloat())
-       else GradientDrawable().apply{
-        cornerRadius=dp(12).toFloat()
-        setColor(Color.argb(150,30,24,72))
-       }
+      background=ChatFrameDrawable(noticeTheme,dp(12).toFloat(),dp(1).toFloat())
       elevation=dp(2).toFloat()
      }
-     // inserted at index 0 => visually: "لقد انضممت", name, SVIP, level (level on the right)
-     pill.addView(chatLevelBadge(notice.level.coerceIn(1,100),14,9f),0,LinearLayout.LayoutParams(-2,dp(14)).apply{marginStart=dp(4)})
-     if(noticeSvip>0){
-      pill.addView(svipBadge(noticeSvip,7.5f,14,false),0,LinearLayout.LayoutParams(-2,dp(14)).apply{marginStart=dp(4)})
+     val joinRow=LinearLayout(this@RoomActivity).apply{
+      orientation=LinearLayout.HORIZONTAL
+      gravity=Gravity.CENTER_VERTICAL or Gravity.RIGHT
+      layoutDirection=View.LAYOUT_DIRECTION_LTR
      }
-     pill.addView(TextView(this@RoomActivity).apply{
-      text=notice.name
-      textSize=11f
+     // inserted at index 0 => visually: "لقد انضممت", name :, SVIP, level (level on the right)
+     joinRow.addView(chatLevelBadge(notice.level.coerceIn(1,100),16,10f),0,LinearLayout.LayoutParams(-2,dp(16)).apply{marginStart=dp(4)})
+     if(noticeSvip>0){
+      joinRow.addView(svipBadge(noticeSvip,8.5f,16,false),0,LinearLayout.LayoutParams(-2,dp(16)).apply{marginStart=dp(4)})
+     }
+     joinRow.addView(TextView(this@RoomActivity).apply{
+      text="${notice.name} :"
+      textSize=12.5f
       setTextColor(CHAT_NAME_COLOR)
       typeface=android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.BOLD)
       maxLines=1
       ellipsize=android.text.TextUtils.TruncateAt.END
-      maxWidth=(resources.displayMetrics.widthPixels*0.38f).toInt()
+      maxWidth=(resources.displayMetrics.widthPixels*0.36f).toInt()
       includeFontPadding=false
       setShadowLayer(2.5f,0f,1f,Color.argb(200,0,0,0))
      },0,LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(4)})
-     pill.addView(TextView(this@RoomActivity).apply{
+     joinRow.addView(TextView(this@RoomActivity).apply{
       text="لقد انضممت"
-      textSize=12f
+      textSize=14f
       setTextColor(Color.WHITE)
+      typeface=android.graphics.Typeface.create("sans-serif",android.graphics.Typeface.NORMAL)
       includeFontPadding=false
       setShadowLayer(2f,0f,1f,Color.argb(190,0,0,0))
-     },0,LinearLayout.LayoutParams(-2,-2))
+     },0,LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(1)})
+     joinBubble.addView(joinRow,FrameLayout.LayoutParams(-2,-2,Gravity.CENTER).apply{
+      leftMargin=dp(11);rightMargin=dp(11);topMargin=dp(5);bottomMargin=dp(6)
+     })
      val joinLine=LinearLayout(this@RoomActivity).apply{
       orientation=LinearLayout.HORIZONTAL
-      gravity=Gravity.START
+      gravity=if(noticeMine)Gravity.END else Gravity.START
       setPadding(dp(8),dp(2),dp(12),dp(2))
-      addView(pill,LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(2);marginEnd=dp(2)})
+      addView(joinBubble,LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(2);marginEnd=dp(2)})
      }
      chatMessages.addView(joinLine,LinearLayout.LayoutParams(-1,-2))
     }
@@ -1992,10 +1996,10 @@ class RoomActivity : Activity() {
     if(loadedBackgroundUrl==url){
      roomBackgroundView.setImageDrawable(null)
      roomBackgroundView.background=defaultBackdrop()
-    }
-   }
+    }   }
   }
  }
+
  // Normalize VIP membership payloads returned by both seat and /api/vip/me endpoints.
  private fun readActiveVipLevel(payload:JSONObject?):Int{
   if(payload==null)return 0
@@ -2154,11 +2158,12 @@ class RoomActivity : Activity() {
       },FrameLayout.LayoutParams(dp(23),dp(23),Gravity.CENTER))
      }
      if(isHost){
-      addView(label("المضيف",8.5f,Color.rgb(60,38,4),true).apply{
-       includeFontPadding=false
-       setPadding(dp(8),0,dp(8),0)
-       background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,intArrayOf(Color.rgb(255,226,138),Color.rgb(240,172,60))).apply{cornerRadius=dp(8).toFloat()}
-      },FrameLayout.LayoutParams(-2,dp(14),Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+      // "صاحب لايف" sits INSIDE the bottom of the photo (like the reference "Host" tag), so it never covers the frame.
+      addView(label("صاحب لايف",7.5f,Color.rgb(60,235,200),true).apply{
+       includeFontPadding=false;gravity=Gravity.CENTER
+       setPadding(dp(7),0,dp(7),0)
+       background=GradientDrawable().apply{setColor(Color.argb(165,0,0,0));cornerRadius=dp(7).toFloat()}
+      },FrameLayout.LayoutParams(-2,dp(13),Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply{bottomMargin=dp(9)})
      }else{
       if(occupied){
        addView(label("جالس",7.5f,Color.rgb(45,34,18),true).apply{
@@ -2187,11 +2192,8 @@ class RoomActivity : Activity() {
       ellipsize=android.text.TextUtils.TruncateAt.END
       includeFontPadding=false
       setShadowLayer(3f,0f,1f,Color.argb(190,0,0,0))
-     },LinearLayout.LayoutParams(0,dp(16),1f))
+     },LinearLayout.LayoutParams(0,dp(15),1f))
       val seatSvipLevel=seat.optInt("svip_level",uid?.let{svipLevelsByUser[it]}?:0).coerceIn(0,7)
-      if(seatSvipLevel in 1..7){
-       nameLine.addView(svipBadge(seatSvipLevel,5.5f,11,false),0,LinearLayout.LayoutParams(-2,dp(11)).apply{marginEnd=dp(3)})
-      }
      if(seatLevel>=100){
       nameLine.addView(label("♛100",8f,Color.rgb(255,224,151),true).apply{
        background=GradientDrawable().apply{
@@ -2202,7 +2204,10 @@ class RoomActivity : Activity() {
        setPadding(dp(3),0,dp(3),0)
       },LinearLayout.LayoutParams(-2,dp(14)))
      }
-     tile.addView(nameLine,LinearLayout.LayoutParams(-1,dp(16)))
+     tile.addView(nameLine,LinearLayout.LayoutParams(-1,dp(15)))
+     if(seatSvipLevel in 1..7){
+      tile.addView(svipBadge(seatSvipLevel,5.5f,11,false),LinearLayout.LayoutParams(-2,dp(11)).apply{gravity=Gravity.CENTER_HORIZONTAL;topMargin=dp(1)})
+     }
     }else{
      tile.addView(label(if(!seatsLoaded)"···" else if(seatLocked)"مقفل" else "اجلس",10f,if(seatLocked)Color.rgb(255,205,105) else Color.argb(170,225,235,245),false).apply{
       includeFontPadding=false
@@ -2219,7 +2224,7 @@ class RoomActivity : Activity() {
     }else{
      tile.setOnClickListener{if(!seatsLoaded)return@setOnClickListener; if(cameraMode)claimCameraSeat(seatNumber) else if(isOwner)showAudioSeatLockMenu(seatNumber,seatLocked) else if(seatLocked)Toast.makeText(this@RoomActivity,"هذا المقعد مقفل من صاحب الغرفة",Toast.LENGTH_SHORT).show() else claimSeat(seatNumber)}
     }
-    line.addView(tile,LinearLayout.LayoutParams(0,dp(96),1f).apply{
+    line.addView(tile,LinearLayout.LayoutParams(0,dp(104),1f).apply{
      setMargins(dp(3),dp(2),dp(3),dp(2))
      })
    }
@@ -2990,8 +2995,7 @@ class RoomActivity : Activity() {
  private fun showGiftCatalogDialog(gifts:List<Gift>,recipientId:String,recipientName:String,coins:Long?){
   val ink=Color.argb(30,255,255,255)
   val purple=Color.rgb(255,64,129)
-  val muted=Color.rgb(160,151,170)
-  val gold=Color.rgb(255,196,49)
+  val muted=Color.rgb(160,151,170)  val gold=Color.rgb(255,196,49)
   val root=LinearLayout(this).apply{
    orientation=LinearLayout.VERTICAL
    setPadding(dp(14),dp(10),dp(14),dp(14))
@@ -3744,8 +3748,8 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   }
  }
 
- // Room info sheet - compact cream/peach floating card. Layout is forced LTR and children are
- // ordered manually so the labels sit on the RIGHT even if the app has supportsRtl=false.
+ // Room info sheet - replica of the reference card: full-width bottom sheet, peach->white gradient,
+ // labels on the right / values on the left, drag-down to dismiss, rows scroll if they overflow.
  private fun showRoomInfoSheet(owner:JSONObject){
   val uid=roomOwnerUserId
   val name=owner.optString("display_name").takeIf{it.isNotBlank()&&it!="null"}
@@ -3756,69 +3760,98 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   val avatarUrl=owner.optString("avatar_url").takeIf{it.isNotBlank()&&it!="null"}.orEmpty()
   val roomTitle=intent.getStringExtra("room_name").orEmpty().ifBlank{name}
   val level=currentRoomLevel.coerceIn(1,100)
+  val grayText=Color.rgb(140,142,150)
   val dialog=android.app.Dialog(this)
-  val root=FrameLayout(this).apply{setBackgroundColor(Color.TRANSPARENT);setPadding(dp(14),0,dp(14),dp(12))}
+  val root=FrameLayout(this).apply{setBackgroundColor(Color.TRANSPARENT)}
   val card=LinearLayout(this).apply{
    orientation=LinearLayout.VERTICAL
    layoutDirection=View.LAYOUT_DIRECTION_LTR
-   setPadding(dp(18),dp(10),dp(18),dp(16))
+   setPadding(dp(22),0,dp(22),dp(18))
    background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-    intArrayOf(Color.rgb(255,238,210),Color.rgb(255,249,239),Color.WHITE)).apply{cornerRadius=dp(26).toFloat()}
-   elevation=dp(8).toFloat()
+    intArrayOf(Color.rgb(255,228,190),Color.rgb(255,243,226),Color.WHITE)).apply{
+     val r=dp(28).toFloat();cornerRadii=floatArrayOf(r,r,r,r,0f,0f,0f,0f)
+    }
   }
   root.addView(card,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM))
-  card.addView(View(this).apply{
-   background=GradientDrawable().apply{cornerRadius=dp(3).toFloat();setColor(Color.argb(110,160,160,170))}
-  },LinearLayout.LayoutParams(dp(36),dp(4)).apply{gravity=Gravity.CENTER_HORIZONTAL;bottomMargin=dp(10)})
 
-  // ---- header: [text column][avatar]  (avatar on the right) ----
+  // ---- drag down to dismiss (handle + header) ----
+  val startY=floatArrayOf(0f)
+  val dragListener=View.OnTouchListener{_,e->
+   when(e.actionMasked){
+    android.view.MotionEvent.ACTION_DOWN->{startY[0]=e.rawY;true}
+    android.view.MotionEvent.ACTION_MOVE->{card.translationY=(e.rawY-startY[0]).coerceAtLeast(0f);true}
+    android.view.MotionEvent.ACTION_UP,android.view.MotionEvent.ACTION_CANCEL->{
+     if(card.translationY>dp(90))dialog.dismiss()
+     else card.animate().translationY(0f).setDuration(180).start()
+     true
+    }
+    else->false
+   }
+  }
+  val handleBox=FrameLayout(this)
+  handleBox.addView(View(this).apply{
+   background=GradientDrawable().apply{cornerRadius=dp(3).toFloat();setColor(Color.argb(130,170,165,160))}
+  },FrameLayout.LayoutParams(dp(36),dp(4),Gravity.CENTER))
+  handleBox.setOnTouchListener(dragListener)
+  card.addView(handleBox,LinearLayout.LayoutParams(-1,dp(28)))
+
+  // ---- header: [title/id column][square avatar]  ----
   val header=LinearLayout(this).apply{
    orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL
    layoutDirection=View.LAYOUT_DIRECTION_LTR
   }
+  header.setOnTouchListener(dragListener)
   val titleCol=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;gravity=Gravity.END;layoutDirection=View.LAYOUT_DIRECTION_LTR}
   val titleRow=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_LTR}
-  titleRow.addView(TextView(this).apply{text="⏰";textSize=14f;gravity=Gravity.CENTER;alpha=0.5f},
-   LinearLayout.LayoutParams(dp(28),dp(28)).apply{marginEnd=dp(4)})
-  titleRow.addView(label(roomTitle,18f,Color.rgb(34,34,40),true).apply{
+  titleRow.addView(TextView(this).apply{text="⏰";textSize=13f;gravity=Gravity.CENTER;alpha=0.45f},
+   LinearLayout.LayoutParams(dp(24),dp(24)).apply{marginEnd=dp(6)})
+  titleRow.addView(label(roomTitle,20f,Color.rgb(34,34,40),true).apply{
    gravity=Gravity.END or Gravity.CENTER_VERTICAL;maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END
    textDirection=View.TEXT_DIRECTION_RTL
   },LinearLayout.LayoutParams(-2,-2))
   titleCol.addView(titleRow,LinearLayout.LayoutParams(-2,-2))
   val idRow=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_LTR}
   idRow.addView(TextView(this).apply{
-   text="⧉";textSize=15f;gravity=Gravity.CENTER;setTextColor(Color.rgb(125,127,135))
+   text="⧉";textSize=16f;gravity=Gravity.CENTER;setTextColor(grayText)
    setOnClickListener{
     val cm=getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
     cm.setPrimaryClip(android.content.ClipData.newPlainText("room_id",publicId))
     Toast.makeText(this@RoomActivity,"تم نسخ المعرّف",Toast.LENGTH_SHORT).show()
    }
-  },LinearLayout.LayoutParams(dp(30),dp(28)).apply{marginEnd=dp(2)})
-  idRow.addView(label("المعزّف: $publicId",14f,Color.rgb(125,127,135)).apply{
+  },LinearLayout.LayoutParams(dp(28),dp(26)).apply{marginEnd=dp(8)})
+  idRow.addView(label("المعزّف: $publicId",15f,grayText).apply{
    gravity=Gravity.END or Gravity.CENTER_VERTICAL;textDirection=View.TEXT_DIRECTION_RTL
   },LinearLayout.LayoutParams(-2,-2))
-  titleCol.addView(idRow,LinearLayout.LayoutParams(-2,-2).apply{topMargin=dp(4)})
+  titleCol.addView(idRow,LinearLayout.LayoutParams(-2,-2).apply{topMargin=dp(6)})
   header.addView(View(this),LinearLayout.LayoutParams(0,1,1f))
   header.addView(titleCol,LinearLayout.LayoutParams(-2,-2).apply{marginEnd=dp(12)})
   val roomAvatar=ImageView(this).apply{
    scaleType=ImageView.ScaleType.CENTER_CROP
-   background=GradientDrawable().apply{setColor(Color.rgb(242,243,245));cornerRadius=dp(18).toFloat()}
+   background=GradientDrawable().apply{setColor(Color.rgb(242,243,245));cornerRadius=dp(16).toFloat()}
    clipToOutline=true
    outlineProvider=object:android.view.ViewOutlineProvider(){
-    override fun getOutline(v:View,o:android.graphics.Outline){o.setRoundRect(0,0,v.width,v.height,dp(18).toFloat())}
+    override fun getOutline(v:View,o:android.graphics.Outline){o.setRoundRect(0,0,v.width,v.height,dp(16).toFloat())}
    }
    setImageDrawable(VectorIcon("user",Color.GRAY,dp(26)))
   }
   val roomImageUrl=roomCoverUrl.ifBlank{avatarUrl}
   if(roomImageUrl.isNotBlank())loadAvatarInto(roomAvatar,roomImageUrl)
-  header.addView(roomAvatar,LinearLayout.LayoutParams(dp(68),dp(68)))
-  card.addView(header,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(12)})
+  header.addView(roomAvatar,LinearLayout.LayoutParams(dp(74),dp(74)))
+  card.addView(header,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(14)})
 
-  // ---- rows: [chevron][value]....[label]  (label on the right) ----
+  // ---- rows live in a height-capped ScrollView ----
+  val rowsBox=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_LTR}
+  val maxRowsHeight=(resources.displayMetrics.heightPixels*0.46f).toInt()
+  val scroll=object:android.widget.ScrollView(this){
+   override fun onMeasure(w:Int,h:Int){super.onMeasure(w,View.MeasureSpec.makeMeasureSpec(maxRowsHeight,View.MeasureSpec.AT_MOST))}
+  }.apply{isVerticalScrollBarEnabled=false;overScrollMode=View.OVER_SCROLL_NEVER}
+  scroll.addView(rowsBox,FrameLayout.LayoutParams(-1,-2))
+  card.addView(scroll,LinearLayout.LayoutParams(-1,-2))
+
   fun infoRow(title:String,chevron:Boolean,divider:Boolean,onClick:(()->Unit)?=null,valueBuilder:(LinearLayout)->Unit){
    val row=LinearLayout(this).apply{
     orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL
-    layoutDirection=View.LAYOUT_DIRECTION_LTR;setPadding(dp(2),0,dp(2),0)
+    layoutDirection=View.LAYOUT_DIRECTION_LTR
     if(onClick!=null)setOnClickListener{onClick()}
    }
    val valueBox=LinearLayout(this).apply{
@@ -3826,18 +3859,20 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
     layoutDirection=View.LAYOUT_DIRECTION_LTR
    }
    if(chevron)valueBox.addView(TextView(this).apply{
-    text="‹";textSize=26f;gravity=Gravity.CENTER;setTextColor(Color.rgb(125,128,136))
-   },LinearLayout.LayoutParams(dp(24),-1).apply{marginEnd=dp(8)})
+    text="›";textSize=30f;gravity=Gravity.CENTER;setTextColor(Color.rgb(120,122,130));rotation=180f
+    includeFontPadding=false
+   },LinearLayout.LayoutParams(dp(22),-1).apply{marginEnd=dp(8)})
    valueBuilder(valueBox)
    row.addView(valueBox,LinearLayout.LayoutParams(0,-1,1f))
-   row.addView(label(title,16f,Color.rgb(125,128,136)).apply{gravity=Gravity.END or Gravity.CENTER_VERTICAL;textDirection=View.TEXT_DIRECTION_RTL},
+   row.addView(label(title,16.5f,grayText).apply{gravity=Gravity.END or Gravity.CENTER_VERTICAL;textDirection=View.TEXT_DIRECTION_RTL},
     LinearLayout.LayoutParams(-2,-1).apply{marginStart=dp(10)})
-   card.addView(row,LinearLayout.LayoutParams(-1,dp(52)))
-   if(divider)card.addView(View(this).apply{setBackgroundColor(Color.rgb(238,238,241))},LinearLayout.LayoutParams(-1,dp(1)))
+   rowsBox.addView(row,LinearLayout.LayoutParams(-1,dp(46)))
+   if(divider)rowsBox.addView(View(this).apply{setBackgroundColor(Color.rgb(234,234,238))},
+    LinearLayout.LayoutParams(-1,dp(1)).apply{topMargin=dp(4);bottomMargin=dp(4)})
   }
   fun plainValue(box:LinearLayout,text:String){
    if(text.isBlank())return
-   box.addView(label(text,15f,Color.rgb(140,142,150)).apply{gravity=Gravity.START or Gravity.CENTER_VERTICAL;maxLines=1
+   box.addView(label(text,16f,grayText).apply{gravity=Gravity.START or Gravity.CENTER_VERTICAL;maxLines=1
     ellipsize=android.text.TextUtils.TruncateAt.END;textDirection=View.TEXT_DIRECTION_RTL},LinearLayout.LayoutParams(-2,-2))
   }
   val family=owner.optString("family_name").takeIf{it.isNotBlank()&&it!="null"}
@@ -3849,28 +3884,29 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   val announcement=owner.optString("room_announcement").takeIf{it.isNotBlank()&&it!="null"}
    ?:owner.optString("announcement").takeIf{it.isNotBlank()&&it!="null"}
 
-  // level: clean gold pill "Lv.N" (no star icon)
+  // level: plain "Lv.N" followed by a small gem emblem (as in the reference)
   infoRow("مستوى الغرفة",true,false){box->
+   box.addView(label("Lv.$level",22f,Color.rgb(40,40,46)).apply{gravity=Gravity.CENTER_VERTICAL;includeFontPadding=false},
+    LinearLayout.LayoutParams(-2,-2).apply{marginEnd=dp(6)})
    box.addView(TextView(this).apply{
-    text="Lv.$level";textSize=15f;gravity=Gravity.CENTER;setTextColor(Color.rgb(92,56,12))
-    typeface=android.graphics.Typeface.DEFAULT_BOLD;setPadding(dp(14),0,dp(14),0)
-    background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-     intArrayOf(Color.rgb(255,224,150),Color.rgb(246,178,70))).apply{cornerRadius=dp(14).toFloat()}
+    text="◆";textSize=11f;gravity=Gravity.CENTER;setTextColor(Color.WHITE)
+    background=GradientDrawable(GradientDrawable.Orientation.TL_BR,
+     intArrayOf(Color.rgb(255,214,110),Color.rgb(240,150,50))).apply{shape=GradientDrawable.OVAL;setStroke(dp(3),Color.rgb(140,200,240))}
     contentDescription="مستوى الغرفة $level"
-   },LinearLayout.LayoutParams(-2,dp(28)))
+   },LinearLayout.LayoutParams(dp(32),dp(32)))
   }
   infoRow("العائلة",true,true){box->
    if(family==null)plainValue(box,"غير منضم إلى عائلة")
    else box.addView(TextView(this).apply{
     text=family;textSize=14f;gravity=Gravity.CENTER;setTextColor(Color.WHITE)
-    typeface=android.graphics.Typeface.DEFAULT_BOLD;maxLines=1;setPadding(dp(12),0,dp(12),0)
+    typeface=android.graphics.Typeface.DEFAULT_BOLD;maxLines=1;setPadding(dp(26),0,dp(26),0)
     background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-     intArrayOf(Color.rgb(116,132,214),Color.rgb(160,170,236))).apply{cornerRadius=dp(8).toFloat()}
-   },LinearLayout.LayoutParams(-2,dp(28)))
+     intArrayOf(Color.rgb(112,128,212),Color.rgb(150,160,232))).apply{cornerRadius=dp(6).toFloat()}
+   },LinearLayout.LayoutParams(-2,dp(30)))
   }
   infoRow("علامة",false,false){box->plainValue(box,mark?:"دون علامة")}
-  infoRow("موضوع",false,false){box->plainValue(box,topic?:"غير محدد")}
-  infoRow("إعلان",true,true){box->plainValue(box,announcement?:"لا يوجد إعلان")}
+  infoRow("موضوع",false,false){box->plainValue(box,topic?:"")}
+  infoRow("إعلان",true,true){box->plainValue(box,announcement?:"")}
   val ownerMember=JSONObject(owner.toString()).apply{put("user_id",uid)}
   infoRow("صانع محتوى",true,false,{dialog.dismiss();showMemberProfile(ownerMember)}){box->
    val smallAvatar=ImageView(this).apply{
@@ -3879,12 +3915,11 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
     clipToOutline=true;setImageDrawable(VectorIcon("user",Color.GRAY,dp(16)))
    }
    if(avatarUrl.isNotBlank())loadAvatarInto(smallAvatar,avatarUrl)
-   box.addView(smallAvatar,LinearLayout.LayoutParams(dp(38),dp(38)).apply{marginEnd=dp(10)})
-   box.addView(label(name,15f,Color.rgb(50,52,60),true).apply{maxLines=1;maxWidth=dp(150)
+   box.addView(smallAvatar,LinearLayout.LayoutParams(dp(40),dp(40)).apply{marginEnd=dp(8)})
+   box.addView(label(name,16f,Color.rgb(50,52,60)).apply{maxLines=1;maxWidth=dp(170)
     ellipsize=android.text.TextUtils.TruncateAt.END;textDirection=View.TEXT_DIRECTION_RTL},LinearLayout.LayoutParams(-2,-2))
   }
-
-  // moderators row: overlapping avatars; tap opens the single moderator's profile or a list
+  // moderators row (inside the scroll area)
   val moderators=JSONArray()
   infoRow("المشرف",true,false,{
    if(moderators.length()==0)Toast.makeText(this,"لا يوجد مشرفون في هذه الغرفة",Toast.LENGTH_SHORT).show()
@@ -3910,7 +3945,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
        clipToOutline=true;setImageDrawable(VectorIcon("user",Color.GRAY,dp(16)))
       }
       m.optString("avatar_url").takeIf{it.isNotBlank()&&it!="null"}?.let{loadAvatarInto(img,it)}
-      box.addView(img,LinearLayout.LayoutParams(dp(38),dp(38)).apply{if(i>0)marginStart=dp(-10)})
+      box.addView(img,LinearLayout.LayoutParams(dp(40),dp(40)).apply{if(i>0)marginStart=dp(-10)})
      }
     }catch(_:Exception){if(dialog.isShowing)plainValue(box,"لا يوجد مشرفون")}
    }
@@ -3919,22 +3954,22 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   // ---- actions: [share (left)] [follow (right)] ----
   val actions=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER;layoutDirection=View.LAYOUT_DIRECTION_LTR}
   val share=TextView(this).apply{
-   text="مشاركة";textSize=16f;gravity=Gravity.CENTER;setTextColor(Color.rgb(40,42,48))
-   typeface=android.graphics.Typeface.DEFAULT_BOLD;compoundDrawablePadding=dp(8)
-   val ic=VectorIcon("share",Color.rgb(40,42,48),dp(20));ic.setBounds(0,0,dp(20),dp(20))
-   setCompoundDrawables(ic,null,null,null);setPadding(dp(30),0,dp(30),0)
-   background=GradientDrawable().apply{setColor(Color.WHITE);cornerRadius=dp(24).toFloat();setStroke(dp(1),Color.rgb(210,212,217))}
+   text="مشاركة";textSize=16.5f;gravity=Gravity.CENTER;setTextColor(Color.rgb(30,30,36))
+   typeface=android.graphics.Typeface.DEFAULT_BOLD;compoundDrawablePadding=dp(8);textDirection=View.TEXT_DIRECTION_RTL
+   val ic=VectorIcon("share",Color.rgb(30,30,36),dp(18));ic.setBounds(0,0,dp(18),dp(18))
+   setCompoundDrawables(null,null,ic,null);setPadding(dp(20),0,dp(20),0)
+   background=GradientDrawable().apply{setColor(Color.WHITE);cornerRadius=dp(24).toFloat();setStroke(dp(1),Color.rgb(205,207,212))}
    setOnClickListener{
     val send=Intent(Intent.ACTION_SEND).apply{type="text/plain";putExtra(Intent.EXTRA_TEXT,"تعال إلى غرفتي في BAK LIVE: $roomTitle")}
     startActivity(Intent.createChooser(send,"مشاركة الغرفة"))
    }
   }
-  actions.addView(share,LinearLayout.LayoutParams(0,dp(52),1f).apply{marginEnd=dp(10)})
+  actions.addView(share,LinearLayout.LayoutParams(0,dp(48),1f).apply{marginEnd=dp(14)})
   val follow=TextView(this).apply{
-   text=if(followRequestSent)"✓ متابَع" else "＋ تابع";textSize=16f;gravity=Gravity.CENTER;setTextColor(Color.WHITE)
-   typeface=android.graphics.Typeface.DEFAULT_BOLD
+   text=if(followRequestSent)"✓  متابَع" else "＋  تابع";textSize=16.5f;gravity=Gravity.CENTER;setTextColor(Color.WHITE)
+   typeface=android.graphics.Typeface.DEFAULT_BOLD;textDirection=View.TEXT_DIRECTION_RTL
    background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-    intArrayOf(Color.rgb(52,226,200),Color.rgb(8,200,232))).apply{cornerRadius=dp(24).toFloat()}
+    intArrayOf(Color.rgb(44,224,204),Color.rgb(4,200,235))).apply{cornerRadius=dp(24).toFloat()}
    setOnClickListener{toggleOwnerFollow(this)}
   }
   if(uid==currentUserId){follow.text="صاحب الغرفة";follow.isEnabled=false}
@@ -3943,12 +3978,12 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
     val state=withContext(Dispatchers.IO){AuthApi.get("/api/follows/status/$uid",authToken)}
     if(state.status in 200..299 && dialog.isShowing){
      followRequestSent=state.body.optBoolean("following",false)
-     follow.text=if(followRequestSent)"✓ متابَع" else "＋ تابع"
+     follow.text=if(followRequestSent)"✓  متابَع" else "＋  تابع"
     }
    }catch(_:Exception){}
   }
-  actions.addView(follow,LinearLayout.LayoutParams(0,dp(52),1.2f))
-  card.addView(actions,LinearLayout.LayoutParams(-1,dp(52)).apply{topMargin=dp(14)})
+  actions.addView(follow,LinearLayout.LayoutParams(0,dp(48),1f))
+  card.addView(actions,LinearLayout.LayoutParams(-1,dp(48)).apply{topMargin=dp(12)})
   presentSheet(dialog,root)
  }
  private fun showModeratorsSheet(moderators:JSONArray){
@@ -3959,8 +3994,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
    val m=moderators.optJSONObject(i)?:continue
    val mName=m.optString("display_name").ifBlank{m.optString("username","مستخدم")}
    val row=LinearLayout(this).apply{
-    orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_LTR
-    setPadding(dp(4),dp(6),dp(4),dp(6))
+    orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_LTR    setPadding(dp(4),dp(6),dp(4),dp(6))
     setOnClickListener{dialog.dismiss();showMemberProfile(m)}
    }
    row.addView(View(this),LinearLayout.LayoutParams(0,1,1f))
@@ -4959,8 +4993,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
  }
  @Deprecated("Deprecated in Android") override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,grantResults:IntArray){super.onRequestPermissionsResult(requestCode,permissions,grantResults);if(requestCode==4102){if(grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED)connect() else status.text="يجب السماح باستخدام المايك"}else if(requestCode==4103){if(grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED)toggleCamera() else Toast.makeText(this,"يجب السماح باستخدام الكاميرا",Toast.LENGTH_SHORT).show()}else if(requestCode==4203){if(grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED)showRoomAudioLibrary() else Toast.makeText(this,"اسمح بالوصول إلى الملفات الصوتية لعرض مكتبة الموسيقى",Toast.LENGTH_LONG).show()}}
  private fun shareRoom(){
-  if(roomId.isBlank())return
-  val roomName=intent.getStringExtra("room_name").orEmpty().ifBlank{"غرفة صوتية"}
+  if(roomId.isBlank())return  val roomName=intent.getStringExtra("room_name").orEmpty().ifBlank{"غرفة صوتية"}
   val shareText="تعال انضم إلينا في $roomName على BAK LIVE\nمعرّف الغرفة: $roomId"
   val send=Intent(Intent.ACTION_SEND).apply{
    type="text/plain"
