@@ -497,8 +497,7 @@ class RoomActivity : Activity() {
   grid=LinearLayout(this).apply{orientation=1}
   roomPage.addView(grid,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(8)})
   status=label("",11f,Color.rgb(90,105,95)).apply{visibility=View.GONE}
-  mic=action("المايك","mic",Color.rgb(83,126,94),Color.rgb(145,174,139)){toggleMic()}
-  mic.visibility=View.GONE
+  mic=action("المايك","mic",Color.rgb(83,126,94),Color.rgb(145,174,139)){toggleMic()}  mic.visibility=View.GONE
   musicButton=action("موسيقى","music",Color.rgb(91,130,94),Color.rgb(157,178,145)){showMusicOptions()}
   musicButton.visibility=View.GONE
   roomPage.addView(buildInlineChat(),LinearLayout.LayoutParams(-1,0,1f).apply{topMargin=dp(4)})
@@ -997,8 +996,7 @@ class RoomActivity : Activity() {
     background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.rgb(48,48,52))}
     clipToOutline=true
     setImageDrawable(VectorIcon("user",Color.WHITE,dp(24)))
-   }
-   avatarFrame.addView(ownerAvatarView,FrameLayout.LayoutParams(-1,-1,Gravity.CENTER))
+   }   avatarFrame.addView(ownerAvatarView,FrameLayout.LayoutParams(-1,-1,Gravity.CENTER))
    val details=LinearLayout(this).apply{
     orientation=LinearLayout.VERTICAL
     gravity=Gravity.CENTER_VERTICAL or Gravity.RIGHT
@@ -1240,22 +1238,22 @@ class RoomActivity : Activity() {
    micControl=ImageView(this@RoomActivity).apply{
     setImageDrawable(VectorIcon("mic",Color.WHITE,dp(18)))
     scaleType=ImageView.ScaleType.CENTER_INSIDE
-    setPadding(dp(11),dp(11),dp(11),dp(11))
+    setPadding(dp(9),dp(9),dp(9),dp(9))
     background=ctrlBg()
     contentDescription="تشغيل أو إيقاف المايك"
     setOnClickListener{toggleMic();refreshMicControl()}
    }
-   composer.addView(micControl,LinearLayout.LayoutParams(dp(44),dp(44)).apply{marginEnd=dp(6)})
+   composer.addView(micControl,LinearLayout.LayoutParams(dp(36),dp(36)).apply{marginEnd=dp(5)})
    cameraControl=ImageView(this@RoomActivity).apply{
     setImageDrawable(VectorIcon("camera",Color.WHITE,dp(18)))
     scaleType=ImageView.ScaleType.CENTER_INSIDE
-    setPadding(dp(11),dp(11),dp(11),dp(11))
+    setPadding(dp(9),dp(9),dp(9),dp(9))
     background=ctrlBg()
     contentDescription="تشغيل الكاميرا"
     visibility=View.GONE
     setOnClickListener{toggleCamera()}
    }
-   composer.addView(cameraControl,LinearLayout.LayoutParams(dp(44),dp(44)).apply{marginEnd=dp(6)})
+   composer.addView(cameraControl,LinearLayout.LayoutParams(dp(36),dp(36)).apply{marginEnd=dp(5)})
    chatInput=EditText(this@RoomActivity).apply{
     hint="اكتب تعليقاً...";textSize=14f;maxLines=1;setSingleLine(true)
     imeOptions=EditorInfo.IME_ACTION_SEND
@@ -1271,7 +1269,7 @@ class RoomActivity : Activity() {
      cornerRadius=dp(24).toFloat()
      setStroke(dp(1),Color.argb(150,255,92,170))
     }
-    minHeight=dp(46)
+    minHeight=dp(38)
     includeFontPadding=false
    }
    chatInput.visibility=View.GONE
@@ -1349,45 +1347,45 @@ class RoomActivity : Activity() {
     }
     startAnimation(pulse)
    }
-   composer.addView(roomGiftButton,LinearLayout.LayoutParams(dp(54),dp(54)).apply{marginEnd=dp(6)})
+   composer.addView(roomGiftButton,LinearLayout.LayoutParams(dp(44),dp(44)).apply{marginEnd=dp(5)})
    // Flexible gap keeps mic + gift anchored on the left and menu + chat anchored on the right.
    // The flexible middle area is now a "say something" pill that opens the composer.
    controlsSpacer=TextView(this@RoomActivity).apply{
     text="قل شيئاً..."
-    textSize=13f
+    textSize=12f
     gravity=Gravity.CENTER_VERTICAL or Gravity.END
     setTextColor(Color.argb(215,255,255,255))
-    setPadding(dp(18),0,dp(18),0)
+    setPadding(dp(14),0,dp(14),0)
     includeFontPadding=false
-    background=pillBg(22,150)
+    background=pillBg(18,150)
     contentDescription="فتح كتابة تعليق"
     isClickable=true;isFocusable=true
     setOnClickListener{expandRoomComposer()}
    }
-   composer.addView(controlsSpacer,LinearLayout.LayoutParams(0,dp(44),1f).apply{marginEnd=dp(6)})
-   composer.addView(chatInput,LinearLayout.LayoutParams(0,dp(48),1f).apply{marginEnd=dp(7)})
+   composer.addView(controlsSpacer,LinearLayout.LayoutParams(0,dp(36),1f).apply{marginEnd=dp(5)})
+   composer.addView(chatInput,LinearLayout.LayoutParams(0,dp(40),1f).apply{marginEnd=dp(6)})
    sendButton=TextView(this@RoomActivity).apply{
-    text="إرسال";textSize=13f;gravity=Gravity.CENTER
+    text="إرسال";textSize=12f;gravity=Gravity.CENTER
     typeface=android.graphics.Typeface.DEFAULT_BOLD
-    setTextColor(Color.WHITE);setPadding(dp(18),0,dp(18),0)
-    background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,intArrayOf(Color.rgb(255,64,140),Color.rgb(255,140,60))).apply{cornerRadius=dp(23).toFloat()}
+    setTextColor(Color.WHITE);setPadding(dp(16),0,dp(16),0)
+    background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,intArrayOf(Color.rgb(255,64,140),Color.rgb(255,140,60))).apply{cornerRadius=dp(19).toFloat()}
     visibility=View.GONE
     setOnClickListener{sendRoomMessage()}
    }
-   composer.addView(sendButton,LinearLayout.LayoutParams(-2,dp(46)))
+   composer.addView(sendButton,LinearLayout.LayoutParams(-2,dp(38)))
    roomToolsButton=ImageView(this@RoomActivity).apply{
     setImageDrawable(VectorIcon("grid",Color.WHITE,dp(20)))
     scaleType=ImageView.ScaleType.CENTER_INSIDE
-    setPadding(dp(11),dp(11),dp(11),dp(11))
+    setPadding(dp(9),dp(9),dp(9),dp(9))
     contentDescription="إعدادات الغرفة"
     background=ctrlBg()
     isClickable=true
     isFocusable=true
     setOnClickListener{showRoomTools()}
    }
-   composer.addView(roomToolsButton,LinearLayout.LayoutParams(dp(44),dp(44)).apply{marginStart=dp(2)})
+   composer.addView(roomToolsButton,LinearLayout.LayoutParams(dp(36),dp(36)).apply{marginStart=dp(2)})
    // chatIcon stays as an object (visibility toggles use it) but the pill above replaces it visually.
-   addView(composer,LinearLayout.LayoutParams(-1,dp(58)).apply{topMargin=dp(4);bottomMargin=dp(2)})
+   addView(composer,LinearLayout.LayoutParams(-1,dp(46)).apply{topMargin=dp(2);bottomMargin=dp(0)})
 
   }
 
@@ -1497,8 +1495,7 @@ class RoomActivity : Activity() {
          val selected=selections.optJSONObject(index)?:continue
          val userId=selected.optString("user_id")
          val itemId=selected.optString("item_id")
-         if(userId.isNotBlank() && itemId.startsWith("chat-bubble-")){
-          chatBubbleStylesByUser[userId]=itemId
+         if(userId.isNotBlank() && itemId.startsWith("chat-bubble-")){          chatBubbleStylesByUser[userId]=itemId
           selectedUserIds.add(userId)
          }
         }
@@ -1797,7 +1794,8 @@ class RoomActivity : Activity() {
     }
    }
   }
-  scope.launch{   val r=withContext(Dispatchers.IO){runCatching{AuthApi.get("/api/levels/me",authToken)}.getOrNull()}
+  scope.launch{
+   val r=withContext(Dispatchers.IO){runCatching{AuthApi.get("/api/levels/me",authToken)}.getOrNull()}
    if(r!=null && r.status in 200..299){
     val lv=r.body.optInt("level",1).coerceIn(1,100)
     val changed=lv!=currentUserLevel
@@ -1996,8 +1994,7 @@ class RoomActivity : Activity() {
      connection.getInputStream().use{android.graphics.BitmapFactory.decodeStream(it)}
     }
     if(bitmap!=null && loadedBackgroundUrl==url){
-     // Keep the uploaded original crisp and proportionally cropped edge-to-edge.
-     roomBackgroundView.scaleType=ImageView.ScaleType.CENTER_CROP
+     // Keep the uploaded original crisp and proportionally cropped edge-to-edge.     roomBackgroundView.scaleType=ImageView.ScaleType.CENTER_CROP
      roomBackgroundView.setImageBitmap(bitmap)
     }
    }catch(_:Exception){
@@ -2496,8 +2493,7 @@ class RoomActivity : Activity() {
  private fun loadSeatFrame(view:RoyalGifFrame,url:String){
   val cached=seatFrameBytes[url]
   if(cached!=null){view.setGif(cached);view.startAnimation();return}
-  if(!seatFrameLoading.add(url))return
-  scope.launch{
+  if(!seatFrameLoading.add(url))return  scope.launch{
    try{
     val bytes=withContext(Dispatchers.IO){
      java.net.URL(url).openConnection().apply{connectTimeout=10000;readTimeout=15000}.getInputStream().use{it.readBytes()}
@@ -2996,8 +2992,7 @@ class RoomActivity : Activity() {
   "magic_lantern"->R.drawable.gift_magic_lantern
   "ruby_ring"->R.drawable.gift_ruby_ring
   "royal_crown"->R.drawable.gift_royal_crown
-  else->0
- }
+  else->0 }
  private fun showGiftCatalogDialog(gifts:List<Gift>,recipientId:String,recipientName:String,coins:Long?){
   val ink=Color.argb(30,255,255,255)
   val purple=Color.rgb(255,64,129)
@@ -3496,8 +3491,7 @@ class RoomActivity : Activity() {
        val avatarUrl=member?.optString("avatar_url")?.takeIf{!it.isNullOrBlank()&&it!="null"}
          ?:member?.optString("profile_image")?.takeIf{!it.isNullOrBlank()&&it!="null"}
          ?:nested?.optString("avatar_url")?.takeIf{!it.isNullOrBlank()&&it!="null"}
-         ?:nested?.optString("profile_image")?.takeIf{!it.isNullOrBlank()&&it!="null"}
-       thumb.setImageDrawable(VectorIcon("user",Color.rgb(255,190,220),dp(13)))
+         ?:nested?.optString("profile_image")?.takeIf{!it.isNullOrBlank()&&it!="null"}       thumb.setImageDrawable(VectorIcon("user",Color.rgb(255,190,220),dp(13)))
        thumb.tag=avatarUrl.orEmpty()
        if(!avatarUrl.isNullOrBlank())loadAvatarInto(thumb,avatarUrl)
        thumb.visibility=if(member!=null)View.VISIBLE else View.INVISIBLE
@@ -3597,7 +3591,7 @@ class RoomActivity : Activity() {
    val userId=member.optString("user_id")
    if(userId.isBlank() || userId=="null" || userId==currentUserId)return
    val name=member.optString("display_name").ifBlank{member.optString("username","مستخدم")}
-    scope.launch{
+   scope.launch{
     try{
      val response=withContext(Dispatchers.IO){AuthApi.get("/api/voice-rooms/$roomId/moderation",authToken)}
      if(response.status !in 200..299)throw Exception(response.body.optString("error","تعذر تحميل حالة العضو"))
@@ -3996,8 +3990,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
     setOnClickListener{dialog.dismiss();showMemberProfile(m)}
    }
    row.addView(View(this),LinearLayout.LayoutParams(0,1,1f))
-   row.addView(label(mName,15f,Color.rgb(40,42,48),true).apply{maxLines=1;textDirection=View.TEXT_DIRECTION_RTL},LinearLayout.LayoutParams(-2,-2).apply{marginEnd=dp(10)})
-   val img=ImageView(this).apply{
+   row.addView(label(mName,15f,Color.rgb(40,42,48),true).apply{maxLines=1;textDirection=View.TEXT_DIRECTION_RTL},LinearLayout.LayoutParams(-2,-2).apply{marginEnd=dp(10)})   val img=ImageView(this).apply{
     scaleType=ImageView.ScaleType.CENTER_CROP
     background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.rgb(242,243,245))}
     clipToOutline=true;setImageDrawable(VectorIcon("user",Color.GRAY,dp(18)))
@@ -4995,8 +4988,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   startActivity(Intent.createChooser(send,"مشاركة البث"))
  }
  private fun leaveRoom(){
-  if(leaving)return
-  if(isOwner){
+  if(leaving)return  if(isOwner){
    showChoiceSheet("إدارة الغرفة","يمكنك العودة إلى الصفحة الرئيسية من زر البيت مع استمرار الغرفة، أو إغلاقها نهائياً.",listOf(
     SheetOption("إغلاق الغرفة نهائياً",1){closeRoomNow()},
     SheetOption("إلغاء",2){}))
@@ -5396,7 +5388,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
 /** موجة صوتية دائرية بنفسجية حول صورة المتحدث، تتفاعل مع مستوى الصوت القادم من LiveKit. */
 private class CircularAudioWaveView(context:android.content.Context):View(context){
  private val density=resources.displayMetrics.density
-  private val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{
+ private val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{
   color=Color.rgb(64,224,255)
   style=Paint.Style.STROKE
   strokeCap=Paint.Cap.ROUND
@@ -5495,8 +5487,7 @@ private class VectorIcon(private val kind:String,private val tint:Int,private va
    "crown"->{
     val crown=Path().apply{moveTo(4f,25f);lineTo(3f,10f);lineTo(10f,16f);lineTo(m,5f);lineTo(22f,16f);lineTo(29f,10f);lineTo(28f,25f);close()}
     val cf=Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.FILL;shader=LinearGradient(0f,5f,0f,26f,Color.rgb(255,236,150),Color.rgb(240,160,50),Shader.TileMode.CLAMP)}
-    c.drawPath(crown,cf)
-    cf.shader=null;cf.color=Color.rgb(255,248,210)
+    c.drawPath(crown,cf)    cf.shader=null;cf.color=Color.rgb(255,248,210)
     c.drawCircle(m,9.5f,1.6f,cf);c.drawCircle(5f,12.5f,1.3f,cf);c.drawCircle(27f,12.5f,1.3f,cf)
    }
    "user"->{
