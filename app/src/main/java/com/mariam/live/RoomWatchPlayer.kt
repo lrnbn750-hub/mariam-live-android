@@ -70,11 +70,11 @@ class RoomWatchPlayer(
         const val EMBED_ORIGIN = "https://nokiraq.duckdns.org"
         const val HEARTBEAT_MS = 5000L
         /** مقدار تصغير المقاعد أثناء المشاهدة (1.0 = بدون تصغير). */
-        const val SEAT_SCALE = 0.8f
+        const val SEAT_SCALE = 0.92f
         /** ارتفاع أكبر ليستغل الفيديو عرض المساحة المتاحة بنسبة 16:9. */
         const val MAX_VIDEO_DP = 240
-        const val VOLUME_ROW_DP = 32
-        const val VOLUME_GAP_DP = 4
+        const val VOLUME_ROW_DP = 28
+        const val VOLUME_GAP_DP = 3
         const val PREF_VOLUME = "watch_volume"
         const val PREF_VOLUME_LAST = "watch_volume_last"
     }
@@ -615,7 +615,7 @@ class RoomWatchPlayer(
         dockFraction = f
         (host.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
             lp.height = (dockHeightPx * f).toInt()
-            lp.topMargin = (dp(8) * f).toInt()
+            lp.topMargin = (dp(1) * f).toInt()
             host.layoutParams = lp
         }
         panelWindow?.alpha = ((f - 0.25f) / 0.75f).coerceIn(0f, 1f)
@@ -897,8 +897,7 @@ class RoomWatchPlayer(
           var current='';
           try{current=ytPlayer.getVideoData().video_id||'';}catch(e){}
           var start=Math.max(0,time||0);
-          if(id && current!==id){
-            if(state==='playing'){ytPlayer.loadVideoById({videoId:id,startSeconds:start});}
+          if(id && current!==id){            if(state==='playing'){ytPlayer.loadVideoById({videoId:id,startSeconds:start});}
             else{ytPlayer.cueVideoById({videoId:id,startSeconds:start});}
             return;
           }
