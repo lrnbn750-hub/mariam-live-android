@@ -175,6 +175,55 @@ class FamilyActivity : Activity() {
         }
     }
 
+    private fun promptPublicId(title: String, hint: String, onSubmit: (String) -> Unit) {
+        val field = EditText(this).apply { this.hint = hint; maxLines = 1 }
+        AlertDialog.Builder(this).setTitle(title).setView(field)
+            .setNegativeButton("إلغاء", null)
+            .setPositiveButton("متابعة") { _, _ ->
+                val value = field.text.toString().trim()
+                if (value.isNotBlank()) onSubmit(value)
+                else Toast.makeText(this, "أدخل ID المستخدم", Toast.LENGTH_SHORT).show()
+            }.show()
+    }
+
+    private fun postFamilyAction(path: String, payload: JSONObject, successRefresh: Boolean = true) {
+        call(path, "POST", payload) { result ->
+            Toast.makeText(this, message(result), Toast.LENGTH_LONG).show()
+            if (result != null && result.status in 200..299 && successRefresh) refresh()
+        }
+    }
+
+    private fun showJoinRequests(familyId: Long) {
+        call("/api/families/" + familyId + "/requests") { result ->
+            if (result == null || result.status !in 200..299) {
+                Toast.makeText(this, message(result), Toast.LENGTH_LONG).show()
+                return@call
+            }
+            val requests = result.body?.optJSONArray("requests") ?: JSONArray()
+            if (requests.length() == 0) {
+                AlertDialog.Builder(this).setTitle("طلبات الانضمام")
+                    .setMessage("لا توجد طلبات معلقة حالياً").setPositiveButton("حسناً", null).show()
+                return@call
+            }
+            val labels = Array(requests.length()) { i ->
+                val r = requests.optJSONObject(i) ?: JSONObject()
+                r.optString("display_name").ifBlank {
+                    r.optString("username").ifBlank { r.optString("public_id", "مستخدم") }
+                } + "  •  " + r.optString("public_id")
+            }
+            AlertDialog.Builder(this).setTitle("طلبات الانضمام")
+                .setItems(labels) { _, which ->
+                    val request = requests.optJSONObject(which) ?: return@setItems
+                    val requestId = request.optLong("id")
+                    AlertDialog.Builder(this).setTitle(labels[which])
+                        .setItems(arrayOf("قبول الطلب", "رفض الطلب")) { _, action ->
+                            postFamilyAction("/api/families/requests/" + requestId + "/respond",
+                                JSONObject().put("action", if (action == 0) "approve" else "reject"))
+                        }.setNegativeButton("إلغاء", null).show()
+                }.setPositiveButton("إغلاق", null).show()
+        }
+    }
+
     private fun renderMine(f: JSONObject) {
         body.addView(text("عائلتي", 25f, ink, true))
         gap(body, 14)
@@ -210,6 +259,45 @@ class FamilyActivity : Activity() {
                     m.optString("username", m.optString("public_id", "عضو")))
                 body.addView(text("• " + name + " — " + role, 14f, ink))
                 gap(body, 5)
+            }
+        }
+        val familyId = f.optLong("id")
+        val myRole = f.optString("role")
+        val isOwner = myRole == "owner"
+        val isManager = isOwner || myRole == "deputy"
+        if (isManager && familyId > 0) {
+            gap(body, 14)
+            val requestsButton = actionButton("طلبات الانضمام", false)
+            body.addView(requestsButton, LinearLayout.LayoutParams(-1, dp(44)))
+            requestsButton.setOnClickListener { showJoinRequests(familyId) }
+        }
+        if (isOwner && familyId > 0) {
+            gap(body, 8)
+            val deputyButton = actionButton("إدارة النواب", false)
+            body.addView(deputyButton, LinearLayout.LayoutParams(-1, dp(44)))
+            deputyButton.setOnClickListener {
+                AlertDialog.Builder(this).setTitle("إدارة النواب")
+                    .setItems(arrayOf("تعيين نائب", "عزل نائب")) { _, which ->
+                        promptPublicId(if (which == 0) "تعيين نائب" else "عزل نائب", "Public ID") { publicId ->
+                            postFamilyAction("/api/families/" + familyId + "/deputies",
+                                JSONObject().put("public_id", publicId)
+                                    .put("action", if (which == 0) "appoint" else "remove"))
+                        }
+                    }.setNegativeButton("إلغاء", null).show()
+            }
+            gap(body, 8)
+            val transferButton = actionButton("نقل قيادة العائلة", false)
+            body.addView(transferButton, LinearLayout.LayoutParams(-1, dp(44)))
+            transferButton.setOnClickListener {
+                promptPublicId("نقل القيادة إلى نائب", "Public ID للنائب") { publicId ->
+                    AlertDialog.Builder(this).setTitle("تأكيد نقل القيادة")
+                        .setMessage("بعد النقل ستصبح عضواً عادياً ولن تعود قائداً.")
+                        .setNegativeButton("إلغاء", null)
+                        .setPositiveButton("نقل القيادة") { _, _ ->
+                            postFamilyAction("/api/families/" + familyId + "/transfer-leadership",
+                                JSONObject().put("public_id", publicId))
+                        }.show()
+                }
             }
         }
         gap(body, 18)
