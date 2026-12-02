@@ -20,6 +20,7 @@ class FamilyActivity : Activity() {
     private val muted = Color.rgb(125, 132, 140)
     private lateinit var body: LinearLayout
     private var myFamily: JSONObject? = null
+    private var familyMembers = JSONArray()
     private var canCreate = false
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -88,6 +89,11 @@ class FamilyActivity : Activity() {
         body.addView(text("جارٍ تحميل بيانات العائلة...", 14f, muted))
         call("/api/families/me") { mine ->
             myFamily = if (mine != null && mine.status in 200..299) familyObject(mine.body) else null
+            familyMembers = if (mine != null && mine.status in 200..299)
+                mine.body?.optJSONArray("members")
+                    ?: mine.body?.optJSONObject("data")?.optJSONArray("members")
+                    ?: JSONArray()
+                else JSONArray()
             call("/api/families") { listing ->
                 if (listing == null || listing.status !in 200..299) {
                     body.removeAllViews()
@@ -97,8 +103,10 @@ class FamilyActivity : Activity() {
                     return@call
                 }
                 val json = listing.body
+                val eligibility = json.optJSONObject("eligibility")
                 canCreate = json.optBoolean("can_create",
-                    json.optJSONObject("eligibility")?.optBoolean("allowed", false) ?: false)
+                    eligibility?.optBoolean("can_create", false) ?: false) &&
+                    !(eligibility?.optBoolean("already_created_family", false) ?: false)
                 val rows = json.optJSONArray("families")
                     ?: json.optJSONObject("data")?.optJSONArray("families")
                     ?: JSONArray()
@@ -185,7 +193,9 @@ class FamilyActivity : Activity() {
         gap(body, 17)
         body.addView(text("أعضاء العائلة", 18f, ink, true))
         gap(body, 8)
-        val members = f.optJSONArray("members") ?: f.optJSONObject("data")?.optJSONArray("members")
+        val members = f.optJSONArray("members")
+            ?: f.optJSONObject("data")?.optJSONArray("members")
+            ?: familyMembers
         if (members == null || members.length() == 0) {
             body.addView(text("تفاصيل الأعضاء غير موجودة في استجابة الخادم", 12f, muted))
         } else {
@@ -241,8 +251,8 @@ class FamilyActivity : Activity() {
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val value = name.text.toString().trim()
-                if (value.length !in 3..30) {
-                    name.error = "اسم العائلة يجب أن يكون من 3 إلى 30 حرفاً"
+                if (value.length !in 3..50) {
+                    name.error = "اسم العائلة يجب أن يكون من 3 إلى 50 حرفاً"
                     return@setOnClickListener
                 }
                 val payload = JSONObject().put("name", value)
