@@ -1723,23 +1723,7 @@ class RoomActivity : Activity() {
      }
     }
     // Optimistic local echo: show messages immediately while the network request runs.
-     pendingRoomChatMessages.forEach{pending->
-      val pendingBubble=TextView(this@RoomActivity).apply{
-       text=pending.text+"  ···"
-       textSize=14f;setTextColor(Color.WHITE);gravity=Gravity.RIGHT
-       textDirection=View.TEXT_DIRECTION_FIRST_STRONG_RTL
-       includeFontPadding=false;maxWidth=(resources.displayMetrics.widthPixels*0.72f).toInt()
-       setPadding(dp(11),dp(5),dp(11),dp(6))
-       background=ChatFrameDrawable(chatBubbleTheme(0),dp(12).toFloat(),dp(1).toFloat())
-       alpha=0.82f
-      }
-      val pendingLine=LinearLayout(this@RoomActivity).apply{
-       orientation=LinearLayout.HORIZONTAL;gravity=Gravity.END
-       setPadding(dp(8),dp(2),dp(12),dp(2))
-       addView(pendingBubble,LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(2);marginEnd=dp(2)})
-      }
-      chatMessages.addView(pendingLine,LinearLayout.LayoutParams(-1,-2))
-     }
+    pendingRoomChatMessages.forEach{appendPendingRoomChatBubble(it)}
      chatScroll.post{
      if(wasAtBottom)chatScroll.fullScroll(View.FOCUS_DOWN)
      else chatScroll.scrollTo(0,previousScrollY.coerceAtMost(chatMessages.height-chatScroll.height).coerceAtLeast(0))
@@ -1754,6 +1738,25 @@ class RoomActivity : Activity() {
   }
  }
 
+ private fun appendPendingRoomChatBubble(pending:PendingRoomChatMessage){
+  val pendingBubble=TextView(this).apply{
+   text=pending.text+"  ···"
+   textSize=14f;setTextColor(Color.WHITE);gravity=Gravity.RIGHT
+   textDirection=View.TEXT_DIRECTION_FIRST_STRONG_RTL
+   includeFontPadding=false;maxWidth=(resources.displayMetrics.widthPixels*0.72f).toInt()
+   setPadding(dp(11),dp(5),dp(11),dp(6))
+   background=ChatFrameDrawable(chatBubbleTheme(0),dp(12).toFloat(),dp(1).toFloat())
+   alpha=0.82f
+  }
+  val pendingLine=LinearLayout(this).apply{
+   orientation=LinearLayout.HORIZONTAL;gravity=Gravity.END
+   setPadding(dp(8),dp(2),dp(12),dp(2))
+   addView(pendingBubble,LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(2);marginEnd=dp(2)})
+  }
+  chatMessages.addView(pendingLine,LinearLayout.LayoutParams(-1,-2))
+  chatScroll.post{chatScroll.fullScroll(View.FOCUS_DOWN)}
+ }
+
  private fun sendRoomMessage(){
   val message=chatInput.text.toString().trim()
   if(message.isEmpty())return
@@ -1766,6 +1769,7 @@ class RoomActivity : Activity() {
   chatInput.setText("")
   collapseRoomComposer()
   lastRenderedChatSignature=""
+  appendPendingRoomChatBubble(pendingMessage)
   loadRoomMessages()
   scope.launch{
    try{
