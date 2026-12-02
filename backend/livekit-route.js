@@ -327,13 +327,31 @@ module.exports = function registerLiveKitRoutes(app, db, authenticateToken) {
           WHERE h.room_id = $1 ORDER BY h.requested_at
         `, [roomId])
       ]);
+      // Room XP is independent from the owner's account level. Credit one XP
+      // per completed active room minute, at most once per elapsed minute.
+      await db.query(
+        `UPDATE voice_rooms
+         SET room_level_xp = room_level_xp +
+             GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (NOW()-room_level_last_tick_at))/60))::bigint,
+             room_level_last_tick_at = NOW()
+         WHERE id=$1 AND status='active'
+           AND room_level_last_tick_at <= NOW()-INTERVAL '1 minute'`,
+        [roomId]
+      );
       const room = await getRoom(roomId);
+      const roomXp = Math.max(0, Number(room && room.room_level_xp) || 0);
+      let roomLevel = 1;
+      let roomNextLevelXp = 100;
+      while (roomLevel < 100 && roomXp >= roomNextLevelXp) {
+        roomLevel += 1;
+        roomNextLevelXp = roomLevel * roomLevel * 100;
+      }
       const capacity = Math.max(2, Math.min(15, Number(room && room.max_members) || 8));
       const occupied = new Map(seats.rows.map(s => [Number(s.seat_number), s]));
       const activeSeats = Array.from({ length: capacity }, (_, i) =>
         occupied.get(i + 1) || { seat_number: i + 1, user_id: null, is_muted: false, is_locked: false, display_name: null }
       );
-      return res.json({ seats: activeSeats, handRaises: hands.rows, ownerId: room && room.owner_id, backgroundUrl: room && room.room_background_url });
+      return res.json({ seats: activeSeats, handRaises: hands.rows, ownerId: room && room.owner_id, backgroundUrl: room && room.room_background_url, roomLevel, roomXp });
     } catch (error) {
       console.error("List voice seats:", error.message);
       return res.status(500).json({ error: "Could not load voice seats" });
