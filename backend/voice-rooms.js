@@ -367,10 +367,6 @@ module.exports = (app, db, authenticateToken) => {
         [req.params.roomId, req.userId]
       );
 
-      await db.query(
-        "DELETE FROM voice_room_presence WHERE room_id=$1 AND user_id=$2",
-        [req.params.roomId, req.userId]
-      );
       if (!result.rows.length) {
         return res.status(404).json({ error: "Membership not found" });
       }
