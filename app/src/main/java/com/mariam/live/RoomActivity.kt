@@ -897,7 +897,8 @@ class RoomActivity : Activity() {
      val next=Intent(this@RoomActivity,RoomActivity::class.java)
       .putExtra("room_id",target.first)
       .putExtra("room_name",target.second)
-     startActivity(next)     finish()
+     startActivity(next)
+     finish()
     }catch(e:Exception){
      withContext(Dispatchers.IO){
       AuthApi.post("/api/voice-rooms/${target.first}/leave",JSONObject().put("keep_open",true),authToken)
@@ -2695,7 +2696,8 @@ class RoomActivity : Activity() {
   if(!isOwner){
    showMemberProfile(JSONObject(s.toString()).put("user_id",uid).put("display_name",name))
    return
-  }  showActionSheet(name,listOf(if(muted)"إلغاء كتم المايك" else "كتم المايك", "إزالة من مقعد الكاميرا", if(isOpen)"إغلاق المقعد" else "فتح المقعد", "تعيين كاميرته رئيسية")){which->
+  }
+  showActionSheet(name,listOf(if(muted)"إلغاء كتم المايك" else "كتم المايك", "إزالة من مقعد الكاميرا", if(isOpen)"إغلاق المقعد" else "فتح المقعد", "تعيين كاميرته رئيسية")){which->
    scope.launch{
     try{
      val result=withContext(Dispatchers.IO){when(which){
@@ -3594,7 +3596,8 @@ class RoomActivity : Activity() {
    if(!isOwner)return
    val userId=member.optString("user_id")
    if(userId.isBlank() || userId=="null" || userId==currentUserId)return
-   val name=member.optString("display_name").ifBlank{member.optString("username","مستخدم")}   scope.launch{
+   val name=member.optString("display_name").ifBlank{member.optString("username","مستخدم")}
+    scope.launch{
     try{
      val response=withContext(Dispatchers.IO){AuthApi.get("/api/voice-rooms/$roomId/moderation",authToken)}
      if(response.status !in 200..299)throw Exception(response.body.optString("error","تعذر تحميل حالة العضو"))
@@ -5392,7 +5395,8 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
 
 /** موجة صوتية دائرية بنفسجية حول صورة المتحدث، تتفاعل مع مستوى الصوت القادم من LiveKit. */
 private class CircularAudioWaveView(context:android.content.Context):View(context){
- private val density=resources.displayMetrics.density private val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{
+ private val density=resources.displayMetrics.density
+  private val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{
   color=Color.rgb(64,224,255)
   style=Paint.Style.STROKE
   strokeCap=Paint.Cap.ROUND
