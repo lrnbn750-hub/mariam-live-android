@@ -3730,19 +3730,128 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
    Toast.makeText(this,"بيانات صاحب الغرفة غير جاهزة",Toast.LENGTH_SHORT).show()
    return
   }
-  val roomLevel=currentRoomLevel.coerceIn(1,100)
   scope.launch{
    try{
     val response=withContext(Dispatchers.IO){AuthApi.get("/api/users/$uid",authToken)}
     if(response.status !in 200..299)throw Exception(response.body.optString("error","تعذر تحميل معلومات صاحب الغرفة"))
-    val full=response.body.optJSONObject("user")?:response.body.optJSONObject("profile")?:response.body
-    val merged=JSONObject(full.toString())
-    if(!merged.has("user_id"))merged.put("user_id",uid)
-    renderMemberProfile(merged,roomLevel)
+    val owner=response.body.optJSONObject("user")?:response.body.optJSONObject("profile")?:response.body
+    showRoomInfoSheet(owner)
    }catch(e:Exception){
-    Toast.makeText(this@RoomActivity,e.message?:"تعذر تحميل معلومات صاحب الغرفة",Toast.LENGTH_SHORT).show()
+    Toast.makeText(this@RoomActivity,e.message?:"تعذر تحميل معلومات الغرفة",Toast.LENGTH_SHORT).show()
    }
   }
+ }
+
+ // Dedicated room sheet: never show account XP, account level, account statistics or account actions here.
+ private fun showRoomInfoSheet(owner:JSONObject){
+  val uid=roomOwnerUserId
+  val name=owner.optString("display_name").takeIf{it.isNotBlank()&&it!="null"}
+   ?:owner.optString("username").takeIf{it.isNotBlank()&&it!="null"}?:ownerNameView.text.toString()
+  val publicId=owner.optString("public_id").takeIf{it.isNotBlank()&&it!="null"}
+   ?:owner.optString("account_id").takeIf{it.isNotBlank()&&it!="null"}
+   ?:ownerIdView.text.toString().removePrefix("ID: ").ifBlank{"—"}
+  val avatarUrl=owner.optString("avatar_url").takeIf{it.isNotBlank()&&it!="null"}.orEmpty()
+  val level=currentRoomLevel.coerceIn(1,100)
+  val dialog=android.app.Dialog(this)
+  val root=FrameLayout(this).apply{setBackgroundColor(Color.TRANSPARENT);clipChildren=false;clipToPadding=false}
+  val card=LinearLayout(this).apply{
+   orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER_HORIZONTAL
+   layoutDirection=View.LAYOUT_DIRECTION_RTL
+   setPadding(dp(20),dp(14),dp(20),dp(22))
+   background=GradientDrawable().apply{
+    setColor(Color.WHITE);val r=dp(28).toFloat()
+    cornerRadii=floatArrayOf(r,r,r,r,0f,0f,0f,0f)
+   }
+   clipChildren=false;clipToPadding=false;elevation=dp(10).toFloat()
+  }
+  root.addView(card,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM).apply{topMargin=dp(66)})
+  val top=FrameLayout(this)
+  val close=TextView(this).apply{
+   text="×";textSize=28f;gravity=Gravity.CENTER;setTextColor(Color.rgb(75,78,84))
+   setOnClickListener{dialog.dismiss()}
+  }
+  top.addView(close,FrameLayout.LayoutParams(dp(38),dp(38),Gravity.START or Gravity.TOP))
+  val report=TextView(this).apply{
+   text="⚑ إبلاغ";textSize=12f;gravity=Gravity.CENTER
+   setTextColor(Color.rgb(85,88,95))
+   background=GradientDrawable().apply{setColor(Color.rgb(248,249,251));cornerRadius=dp(20).toFloat();setStroke(dp(1),Color.rgb(230,232,235))}
+   setPadding(dp(12),0,dp(12),0)
+   setOnClickListener{reportRoomMember(uid,name,dialog)}
+  }
+  top.addView(report,FrameLayout.LayoutParams(-2,dp(34),Gravity.END or Gravity.TOP))
+  card.addView(top,LinearLayout.LayoutParams(-1,dp(40)))
+  val avatar=ImageView(this).apply{
+   scaleType=ImageView.ScaleType.CENTER_CROP
+   background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.rgb(242,243,245))}
+   clipToOutline=true;setImageDrawable(VectorIcon("user",Color.GRAY,dp(30)))
+  }
+  if(avatarUrl.isNotBlank())loadAvatarInto(avatar,avatarUrl)
+  card.addView(avatar,LinearLayout.LayoutParams(dp(92),dp(92)).apply{topMargin=dp(-2)})
+  card.addView(label(name,21f,Color.rgb(30,31,35),true).apply{gravity=Gravity.CENTER},
+   LinearLayout.LayoutParams(-1,dp(38)).apply{topMargin=dp(12)})
+  card.addView(label("ID: $publicId",13f,Color.rgb(145,147,152)).apply{gravity=Gravity.CENTER},
+   LinearLayout.LayoutParams(-1,dp(26)))
+  val roomLevelBadge=TextView(this).apply{
+   text="★  Lv.$level";textSize=14f;gravity=Gravity.CENTER
+   typeface=android.graphics.Typeface.DEFAULT_BOLD;setTextColor(Color.rgb(255,235,190))
+   background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+    intArrayOf(Color.rgb(67,42,22),Color.rgb(130,82,38),Color.rgb(67,42,22))).apply{
+     cornerRadius=dp(24).toFloat();setStroke(dp(1),Color.rgb(222,180,112))
+    }
+   contentDescription="مستوى الغرفة $level"
+  }
+  card.addView(roomLevelBadge,LinearLayout.LayoutParams(dp(126),dp(42)).apply{topMargin=dp(10);bottomMargin=dp(18)})
+  fun infoRow(title:String,value:String,divider:Boolean=true){
+   val row=LinearLayout(this).apply{
+    orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL
+    layoutDirection=View.LAYOUT_DIRECTION_RTL;setPadding(dp(2),dp(12),dp(2),dp(12))
+   }
+   row.addView(label(value,14f,Color.rgb(112,115,121)),LinearLayout.LayoutParams(0,dp(28),1f))
+   row.addView(label(title,14f,Color.rgb(135,138,144)),LinearLayout.LayoutParams(-2,dp(28)))
+   card.addView(row,LinearLayout.LayoutParams(-1,dp(52)))
+   if(divider)card.addView(View(this).apply{setBackgroundColor(Color.rgb(235,236,238))},LinearLayout.LayoutParams(-1,dp(1)))
+  }
+  val family=owner.optString("family_name").takeIf{it.isNotBlank()&&it!="null"}
+   ?:owner.optString("family").takeIf{it.isNotBlank()&&it!="null"}?: "غير منضم إلى عائلة"
+  val mark=owner.optString("room_mark").takeIf{it.isNotBlank()&&it!="null"}
+   ?:owner.optString("tag").takeIf{it.isNotBlank()&&it!="null"}?: "دون علامة"
+  val topic=owner.optString("room_topic").takeIf{it.isNotBlank()&&it!="null"}
+   ?:owner.optString("topic").takeIf{it.isNotBlank()&&it!="null"}?: "غير محدد"
+  val announcement=owner.optString("room_announcement").takeIf{it.isNotBlank()&&it!="null"}
+   ?:owner.optString("announcement").takeIf{it.isNotBlank()&&it!="null"}?: "لا يوجد إعلان"
+  infoRow("العائلة",family)
+  infoRow("علامة",mark)
+  infoRow("موضوع",topic)
+  infoRow("إعلان",announcement)
+  infoRow("صانع محتوى",name,false)
+  val actions=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER;layoutDirection=View.LAYOUT_DIRECTION_LTR}
+  val share=TextView(this).apply{
+   text="مشاركة  ↗";textSize=15f;gravity=Gravity.CENTER;setTextColor(Color.rgb(50,52,57))
+   background=GradientDrawable().apply{setColor(Color.WHITE);cornerRadius=dp(28).toFloat();setStroke(dp(1),Color.rgb(220,222,226))}
+   setOnClickListener{
+    val send=Intent(Intent.ACTION_SEND).apply{type="text/plain";putExtra(Intent.EXTRA_TEXT,"تعال إلى غرفتي في BAK LIVE: $name")}
+    startActivity(Intent.createChooser(send,"مشاركة الغرفة"))
+   }
+  }
+  actions.addView(share,LinearLayout.LayoutParams(0,dp(52),1f).apply{marginEnd=dp(8)})
+  val follow=TextView(this).apply{
+   text=if(followRequestSent)"✓ متابَع" else "＋ تابع";textSize=15f;gravity=Gravity.CENTER;setTextColor(Color.WHITE)
+   background=GradientDrawable().apply{setColor(Color.rgb(27,196,190));cornerRadius=dp(28).toFloat()}
+   setOnClickListener{toggleOwnerFollow(this)}
+  }
+  if(uid==currentUserId){follow.text="صاحب الغرفة";follow.isEnabled=false}
+  else scope.launch{
+   try{
+    val state=withContext(Dispatchers.IO){AuthApi.get("/api/follows/status/$uid",authToken)}
+    if(state.status in 200..299 && dialog.isShowing){
+     followRequestSent=state.body.optBoolean("following",false)
+     follow.text=if(followRequestSent)"✓ متابَع" else "＋ تابع"
+    }
+   }catch(_:Exception){}
+  }
+  actions.addView(follow,LinearLayout.LayoutParams(0,dp(52),1f))
+  card.addView(actions,LinearLayout.LayoutParams(-1,dp(54)).apply{topMargin=dp(18)})
+  presentSheet(dialog,root)
  }
  private fun renderMemberProfile(member:JSONObject,roomLevelOverride:Int?=null){
   val uid=member.optString("user_id")
