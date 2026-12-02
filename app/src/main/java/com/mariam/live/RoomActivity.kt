@@ -495,7 +495,7 @@ class RoomActivity : Activity() {
   watchLayer=watchHost
   roomPage.addView(watchHost,LinearLayout.LayoutParams(-1,0))
   grid=LinearLayout(this).apply{orientation=1}
-  roomPage.addView(grid,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(8)})
+  roomPage.addView(grid,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(ROOM_SEAT_GRID_TOP_MARGIN_DP)})
   status=label("",11f,Color.rgb(90,105,95)).apply{visibility=View.GONE}
   mic=action("المايك","mic",Color.rgb(83,126,94),Color.rgb(145,174,139)){toggleMic()}
   mic.visibility=View.GONE
@@ -2054,13 +2054,13 @@ class RoomActivity : Activity() {
     val isHost=if(cameraMode)false else i==0
     val name=seat.optString("display_name").takeIf{it.isNotBlank()&&it!="null"}
      ?:if(occupied)"متحدث" else "مقعد فارغ"
-    val seatScale=1.15f
+    val seatScale=ROOM_SEAT_SCALE
     fun sd(v:Int)=dp((v*seatScale).toInt())
     val tile=LinearLayout(this).apply{
      orientation=LinearLayout.VERTICAL
      gravity=Gravity.CENTER_HORIZONTAL
       layoutDirection=View.LAYOUT_DIRECTION_LTR
-     setPadding(dp(2),dp(4),dp(2),dp(4))
+     setPadding(0,0,0,0)
      isClickable=true
      isFocusable=true
      background=null
@@ -2130,7 +2130,7 @@ class RoomActivity : Activity() {
       }
       addView(avatar,FrameLayout.LayoutParams(-1,-1,Gravity.CENTER))
      }
-     addView(photoFrame,FrameLayout.LayoutParams(sd(54),sd(54),Gravity.CENTER))
+     addView(photoFrame,FrameLayout.LayoutParams(sd(ROOM_SEAT_PHOTO_FRAME_DP),sd(ROOM_SEAT_PHOTO_FRAME_DP),Gravity.CENTER))
      val liveVideoTrack=if(occupied && uid!=null)videoTrackFor(uid) else null
      if(liveVideoTrack!=null){
       avatar.visibility=View.GONE
@@ -2149,11 +2149,11 @@ class RoomActivity : Activity() {
        visibility=View.VISIBLE
        tag=frameUrl
       }
-      addView(frameView,FrameLayout.LayoutParams(sd(65),sd(65),Gravity.CENTER))
+      addView(frameView,FrameLayout.LayoutParams(sd(ROOM_SEAT_DECOR_FRAME_DP),sd(ROOM_SEAT_DECOR_FRAME_DP),Gravity.CENTER))
       seatFrameViews.getOrPut(frameUrl){mutableListOf()}.add(frameView)
       loadSeatFrame(frameView,frameUrl)
      }
-     if(occupied && seatSvipLevel==1)addLocalSvipOneFrame(this,sd(68))
+     if(occupied && seatSvipLevel==1)addLocalSvipOneFrame(this,sd(ROOM_SEAT_DECOR_FRAME_DP))
      // Place the mute badge INSIDE the avatar image, centered and translucent.
      // All viewers receive the same is_muted state from the shared seat snapshot.
      if(occupied && seatMuted){
@@ -2184,7 +2184,7 @@ class RoomActivity : Activity() {
       },FrameLayout.LayoutParams(dp(17),dp(17),Gravity.BOTTOM or Gravity.END))
      }
     }
-    tile.addView(avatarStage,LinearLayout.LayoutParams(sd(66),sd(66)))
+    tile.addView(avatarStage,LinearLayout.LayoutParams(sd(ROOM_SEAT_AVATAR_STAGE_DP),sd(ROOM_SEAT_AVATAR_STAGE_DP)))
     if(occupied){
      val seatLevel=(if(seat.has("level"))seat.optInt("level",1) else seat.optInt("user_level",1)).coerceIn(1,100)
      val nameLine=LinearLayout(this).apply{
@@ -2229,8 +2229,8 @@ class RoomActivity : Activity() {
     }else{
      tile.setOnClickListener{if(!seatsLoaded)return@setOnClickListener; if(cameraMode)claimCameraSeat(seatNumber) else if(isOwner)showAudioSeatLockMenu(seatNumber,seatLocked) else if(seatLocked)Toast.makeText(this@RoomActivity,"هذا المقعد مقفل من صاحب الغرفة",Toast.LENGTH_SHORT).show() else claimSeat(seatNumber)}
     }
-    line.addView(tile,LinearLayout.LayoutParams(0,dp(118),1f).apply{
-     setMargins(dp(3),dp(2),dp(3),dp(2))
+    line.addView(tile,LinearLayout.LayoutParams(0,dp(ROOM_SEAT_TILE_HEIGHT_DP),1f).apply{
+     setMargins(dp(ROOM_SEAT_HORIZONTAL_MARGIN_DP),dp(ROOM_SEAT_VERTICAL_MARGIN_DP),dp(ROOM_SEAT_HORIZONTAL_MARGIN_DP),dp(ROOM_SEAT_VERTICAL_MARGIN_DP))
      })
    }
    grid.addView(line,LinearLayout.LayoutParams(-1,-2))
@@ -5705,6 +5705,16 @@ private class ComboRingView(context:android.content.Context):View(context){
   canvas.drawArc(box,-90f,360f*progress,false,arc)
  }
 }
+
+// ======================= Room layout dimensions (BIGO-style) =======================
+private const val ROOM_SEAT_SCALE=1.0f
+private const val ROOM_SEAT_TILE_HEIGHT_DP=100
+private const val ROOM_SEAT_HORIZONTAL_MARGIN_DP=3
+private const val ROOM_SEAT_VERTICAL_MARGIN_DP=2
+private const val ROOM_SEAT_PHOTO_FRAME_DP=54
+private const val ROOM_SEAT_AVATAR_STAGE_DP=66
+private const val ROOM_SEAT_DECOR_FRAME_DP=65
+private const val ROOM_SEAT_GRID_TOP_MARGIN_DP=8
 
 // ======================= Chat bubble / badge theme helpers =======================
 /** Set to true to bring back the old drawable/svip1_gold_chat_bubble image for SVIP 1. */
