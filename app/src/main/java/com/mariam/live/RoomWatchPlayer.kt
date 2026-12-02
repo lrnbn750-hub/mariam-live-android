@@ -71,7 +71,7 @@ class RoomWatchPlayer(
         const val EMBED_ORIGIN = "https://nokiraq.duckdns.org"
         const val HEARTBEAT_MS = 5000L
         /** مقدار تصغير المقاعد أثناء المشاهدة (1.0 = بدون تصغير). في BIGO ≈ 0.85. */
-        const val SEAT_SCALE = 0.86f
+        const val SEAT_SCALE = 0.92f
         /** أقصى ارتفاع للفيديو كنسبة من ارتفاع الشاشة (حماية للشاشات القصيرة). */
         const val MAX_VIDEO_SCREEN_FRACTION = 0.30f
         /** يصعد الفيديو هذا المقدار فوق بداية محتوى الصفحة ليلتصق بصف المشاهدين مباشرة. */
