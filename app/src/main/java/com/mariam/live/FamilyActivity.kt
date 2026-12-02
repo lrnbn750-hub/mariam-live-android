@@ -21,6 +21,7 @@ class FamilyActivity : Activity() {
     private lateinit var body: LinearLayout
     private var myFamily: JSONObject? = null
     private var myFamilyMembers: JSONArray? = null
+    private var pendingRequest: JSONObject? = null
     private var canCreate = false
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -103,8 +104,10 @@ class FamilyActivity : Activity() {
                     return@call
                 }
                 val json = listing.body
+                val eligibility = json.optJSONObject("eligibility")
                 canCreate = json.optBoolean("can_create",
-                    json.optJSONObject("eligibility")?.optBoolean("allowed", false) ?: false)
+                    eligibility?.optBoolean("can_create", false) ?: false)
+                pendingRequest = json.optJSONObject("pending_request")
                 val rows = json.optJSONArray("families")
                     ?: json.optJSONObject("data")?.optJSONArray("families")
                     ?: JSONArray()
@@ -154,9 +157,14 @@ class FamilyActivity : Activity() {
             val familyCode = f.optString("family_code")
             if (familyCode.isNotBlank()) card.addView(text("رمز العائلة: " + familyCode, 12f, muted))
             gap(card, 11)
-            val join = actionButton("طلب انضمام", false)
-            card.addView(join, LinearLayout.LayoutParams(-1, dp(43)))
             val id = f.optLong("id", f.optLong("family_id", 0))
+            val waitingForThisFamily = pendingRequest?.optLong("family_id", -1L) == id && id > 0
+            val join = actionButton(
+                if (waitingForThisFamily) "طلبك قيد المراجعة" else "طلب انضمام",
+                !waitingForThisFamily
+            )
+            join.isEnabled = !waitingForThisFamily
+            card.addView(join, LinearLayout.LayoutParams(-1, dp(43)))
             join.setOnClickListener {
                 if (id <= 0) {
                     Toast.makeText(this, "معرّف العائلة غير صالح", Toast.LENGTH_SHORT).show()
