@@ -216,6 +216,15 @@ class FamilyActivity : Activity() {
                 gap(body, 5)
             }
         }
+        gap(body, 16)
+        body.addView(text("طلبات الانضمام", 18f, ink, true))
+        gap(body, 8)
+        val requestsBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        body.addView(requestsBox, LinearLayout.LayoutParams(-1, -2))
+        loadJoinRequests(f.optLong("id", 0L), requestsBox)
+
         gap(body, 18)
         val refreshButton = actionButton("تحديث البيانات", false).apply {
             setOnClickListener { refresh() }
@@ -238,6 +247,103 @@ class FamilyActivity : Activity() {
                         if (result != null && result.status in 200..299) refresh()
                     }
                 }.show()
+        }
+    }
+
+
+    private fun loadJoinRequests(familyId: Long, target: LinearLayout) {
+        target.removeAllViews()
+        if (familyId <= 0L) {
+            target.addView(text("تعذر تحديد العائلة", 12f, muted))
+            return
+        }
+        target.addView(text("جارٍ تحميل الطلبات...", 12f, muted))
+        call("/api/families/" + familyId + "/requests") { result ->
+            target.removeAllViews()
+            if (result == null || result.status !in 200..299) {
+                target.addView(text("تعذر تحميل طلبات الانضمام: " + message(result), 12f, muted))
+                val retry = actionButton("إعادة تحميل الطلبات", false).apply {
+                    setOnClickListener { loadJoinRequests(familyId, target) }
+                }
+                target.addView(retry, LinearLayout.LayoutParams(-1, dp(42)))
+                return@call
+            }
+
+            val requests = result.body.optJSONArray("requests") ?: JSONArray()
+            if (requests.length() == 0) {
+                target.addView(text("لا توجد طلبات انضمام جديدة", 13f, muted))
+                return@call
+            }
+
+            for (i in 0 until requests.length()) {
+                val request = requests.optJSONObject(i) ?: continue
+                val requestId = request.optLong("id", 0L)
+                val displayName = request.optString("display_name").takeIf { it.isNotBlank() }
+                    ?: request.optString("username").takeIf { it.isNotBlank() }
+                    ?: request.optString("public_id").takeIf { it.isNotBlank() }
+                    ?: "مستخدم"
+                val publicId = request.optString("public_id")
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = shape(Color.WHITE, 13)
+                    setPadding(dp(13), dp(11), dp(13), dp(11))
+                }
+                card.addView(text(displayName, 15f, ink, true))
+                if (publicId.isNotBlank()) {
+                    card.addView(text("ID: " + publicId, 11f, muted))
+                }
+                gap(card, 9)
+                val actions = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                val approve = actionButton("قبول", true)
+                val reject = actionButton("رفض", false).apply {
+                    setTextColor(Color.rgb(190, 45, 60))
+                    background = shape(Color.rgb(255, 235, 238), 12)
+                }
+                actions.addView(approve, LinearLayout.LayoutParams(0, dp(42), 1f).apply {
+                    marginEnd = dp(5)
+                })
+                actions.addView(reject, LinearLayout.LayoutParams(0, dp(42), 1f).apply {
+                    marginStart = dp(5)
+                })
+                card.addView(actions)
+                target.addView(card, LinearLayout.LayoutParams(-1, -2).apply {
+                    bottomMargin = dp(9)
+                })
+
+                val respond: (String) -> Unit = { action ->
+                    approve.isEnabled = false
+                    reject.isEnabled = false
+                    val payload = JSONObject().put("action", action)
+                    call("/api/families/requests/" + requestId + "/respond", "POST", payload) { response ->
+                        Toast.makeText(this, message(response), Toast.LENGTH_LONG).show()
+                        if (response != null && response.status in 200..299) {
+                            refresh()
+                        } else {
+                            approve.isEnabled = true
+                            reject.isEnabled = true
+                        }
+                    }
+                }
+                approve.setOnClickListener {
+                    AlertDialog.Builder(this)
+                        .setTitle("قبول طلب الانضمام")
+                        .setMessage("هل تريد قبول " + displayName + " في العائلة؟")
+                        .setNegativeButton("إلغاء", null)
+                        .setPositiveButton("قبول") { _, _ -> respond("approve") }
+                        .show()
+                }
+                reject.setOnClickListener {
+                    AlertDialog.Builder(this)
+                        .setTitle("رفض طلب الانضمام")
+                        .setMessage("هل تريد رفض طلب " + displayName + "؟")
+                        .setNegativeButton("إلغاء", null)
+                        .setPositiveButton("رفض") { _, _ -> respond("reject") }
+                        .show()
+                }
+            }
         }
     }
 
