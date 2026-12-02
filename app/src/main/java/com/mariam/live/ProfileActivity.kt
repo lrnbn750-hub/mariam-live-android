@@ -1093,7 +1093,7 @@ class ProfileActivity : Activity() {
             "host" -> startActivity(Intent(this, CreatorCenterActivity::class.java))
             "agency" -> startActivity(Intent(this, AgencyActivity::class.java))
             "svip" -> startActivity(Intent(this, SvipActivity::class.java))
-            "family" -> showInfo("العائلة")
+            "family" -> startActivity(Intent(this, FamilyActivity::class.java))
             "help" -> showInfo("المساعدة والدعم")
             "post" -> showInfo("أنشر")
         }
