@@ -128,6 +128,7 @@ class RoomActivity : Activity() {
  private lateinit var musicButton:LinearLayout
  private var musicMixer:RoomMusicMixer?=null
  private var roomMusicIndicator:View?=null
+ private var musicSlot:FrameLayout?=null
  private var roomMusicDiscAnimator:android.animation.ObjectAnimator?=null
  private var roomMusicSyncJob:Job?=null
  private var remoteRoomMusicTitle:String?=null
@@ -484,16 +485,17 @@ class RoomActivity : Activity() {
   // Same layout as the reference: viewers on the left, trend points on the right.
   val statsRow=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_LTR}
   statsRow.addView(membersButton,LinearLayout.LayoutParams(-2,dp(34)))
-  statsRow.addView(View(this),LinearLayout.LayoutParams(0,1,1f))
+  // Free space between the viewers chip and the trend chip: the music player lives here so it never covers a seat.
+  musicSlot=FrameLayout(this).also{statsRow.addView(it,LinearLayout.LayoutParams(0,-1,1f))}
   statsRow.addView(trendChip,LinearLayout.LayoutParams(-2,dp(34)))
-  top.addView(statsRow,LinearLayout.LayoutParams(-1,dp(36)).apply{topMargin=dp(6)})
+  top.addView(statsRow,LinearLayout.LayoutParams(-1,dp(36)).apply{topMargin=dp(2)})
   // The owner header and viewer counter are attached to the root below, not the swipeable page.
   // مكان مخصص لمشغل يوتيوب فوق المقاعد: ارتفاعه 0 ويُفتح فقط أثناء المشاهدة (يديره RoomWatchPlayer).
   val watchHost=FrameLayout(this).apply{isClickable=false;isFocusable=false}
   watchLayer=watchHost
   roomPage.addView(watchHost,LinearLayout.LayoutParams(-1,0))
   grid=LinearLayout(this).apply{orientation=1}
-  roomPage.addView(grid,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(16)})
+  roomPage.addView(grid,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(8)})
   status=label("",11f,Color.rgb(90,105,95)).apply{visibility=View.GONE}
   mic=action("المايك","mic",Color.rgb(83,126,94),Color.rgb(145,174,139)){toggleMic()}
   mic.visibility=View.GONE
@@ -995,8 +997,7 @@ class RoomActivity : Activity() {
     background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.rgb(48,48,52))}
     clipToOutline=true
     setImageDrawable(VectorIcon("user",Color.WHITE,dp(24)))
-   }
-   avatarFrame.addView(ownerAvatarView,FrameLayout.LayoutParams(-1,-1,Gravity.CENTER))
+   }   avatarFrame.addView(ownerAvatarView,FrameLayout.LayoutParams(-1,-1,Gravity.CENTER))
    val details=LinearLayout(this).apply{
     orientation=LinearLayout.VERTICAL
     gravity=Gravity.CENTER_VERTICAL or Gravity.RIGHT
@@ -1995,8 +1996,7 @@ class RoomActivity : Activity() {
      connection.getInputStream().use{android.graphics.BitmapFactory.decodeStream(it)}
     }
     if(bitmap!=null && loadedBackgroundUrl==url){
-     // Keep the uploaded original crisp and proportionally cropped edge-to-edge.
-     roomBackgroundView.scaleType=ImageView.ScaleType.CENTER_CROP
+     // Keep the uploaded original crisp and proportionally cropped edge-to-edge.     roomBackgroundView.scaleType=ImageView.ScaleType.CENTER_CROP
      roomBackgroundView.setImageBitmap(bitmap)
     }
    }catch(_:Exception){
@@ -2054,6 +2054,8 @@ class RoomActivity : Activity() {
     val isHost=if(cameraMode)false else i==0
     val name=seat.optString("display_name").takeIf{it.isNotBlank()&&it!="null"}
      ?:if(occupied)"متحدث" else "مقعد فارغ"
+    val seatScale=1.15f
+    fun sd(v:Int)=dp((v*seatScale).toInt())
     val tile=LinearLayout(this).apply{
      orientation=LinearLayout.VERTICAL
      gravity=Gravity.CENTER_HORIZONTAL
@@ -2128,12 +2130,12 @@ class RoomActivity : Activity() {
       }
       addView(avatar,FrameLayout.LayoutParams(-1,-1,Gravity.CENTER))
      }
-     addView(photoFrame,FrameLayout.LayoutParams(dp(54),dp(54),Gravity.CENTER))
+     addView(photoFrame,FrameLayout.LayoutParams(sd(54),sd(54),Gravity.CENTER))
      val liveVideoTrack=if(occupied && uid!=null)videoTrackFor(uid) else null
      if(liveVideoTrack!=null){
       avatar.visibility=View.GONE
       val videoRenderer=obtainCameraRenderer(uid!!,liveVideoTrack)
-      addView(videoRenderer,FrameLayout.LayoutParams(dp(50),dp(50),Gravity.CENTER))
+      addView(videoRenderer,FrameLayout.LayoutParams(sd(50),sd(50),Gravity.CENTER))
      }
       val seatSvipLevel=(seat.optInt("svip_level",0).takeIf{it>0}
        ?:seatUser?.optInt("svip_level",0)?.takeIf{it>0}
@@ -2147,11 +2149,11 @@ class RoomActivity : Activity() {
        visibility=View.VISIBLE
        tag=frameUrl
       }
-      addView(frameView,FrameLayout.LayoutParams(dp(65),dp(65),Gravity.CENTER))
+      addView(frameView,FrameLayout.LayoutParams(sd(65),sd(65),Gravity.CENTER))
       seatFrameViews.getOrPut(frameUrl){mutableListOf()}.add(frameView)
       loadSeatFrame(frameView,frameUrl)
      }
-     if(occupied && seatSvipLevel==1)addLocalSvipOneFrame(this,dp(68))
+     if(occupied && seatSvipLevel==1)addLocalSvipOneFrame(this,sd(68))
      // Place the mute badge INSIDE the avatar image, centered and translucent.
      // All viewers receive the same is_muted state from the shared seat snapshot.
      if(occupied && seatMuted){
@@ -2182,7 +2184,7 @@ class RoomActivity : Activity() {
       },FrameLayout.LayoutParams(dp(17),dp(17),Gravity.BOTTOM or Gravity.END))
      }
     }
-    tile.addView(avatarStage,LinearLayout.LayoutParams(dp(66),dp(66)))
+    tile.addView(avatarStage,LinearLayout.LayoutParams(sd(66),sd(66)))
     if(occupied){
      val seatLevel=(if(seat.has("level"))seat.optInt("level",1) else seat.optInt("user_level",1)).coerceIn(1,100)
      val nameLine=LinearLayout(this).apply{
@@ -2190,7 +2192,7 @@ class RoomActivity : Activity() {
       gravity=Gravity.CENTER
       layoutDirection=View.LAYOUT_DIRECTION_LTR
      }
-     nameLine.addView(label(name,10.5f,if(seatLevel>=100||isHost)Color.rgb(255,226,150) else Color.WHITE,true).apply{
+     nameLine.addView(label(name,11.5f,if(seatLevel>=100||isHost)Color.rgb(255,226,150) else Color.WHITE,true).apply{
       maxLines=1
       ellipsize=android.text.TextUtils.TruncateAt.END
       includeFontPadding=false
@@ -2227,7 +2229,7 @@ class RoomActivity : Activity() {
     }else{
      tile.setOnClickListener{if(!seatsLoaded)return@setOnClickListener; if(cameraMode)claimCameraSeat(seatNumber) else if(isOwner)showAudioSeatLockMenu(seatNumber,seatLocked) else if(seatLocked)Toast.makeText(this@RoomActivity,"هذا المقعد مقفل من صاحب الغرفة",Toast.LENGTH_SHORT).show() else claimSeat(seatNumber)}
     }
-    line.addView(tile,LinearLayout.LayoutParams(0,dp(104),1f).apply{
+    line.addView(tile,LinearLayout.LayoutParams(0,dp(118),1f).apply{
      setMargins(dp(3),dp(2),dp(3),dp(2))
      })
    }
@@ -2993,8 +2995,7 @@ class RoomActivity : Activity() {
   "magic_lantern"->R.drawable.gift_magic_lantern
   "ruby_ring"->R.drawable.gift_ruby_ring
   "royal_crown"->R.drawable.gift_royal_crown
-  else->0
- }
+  else->0 }
  private fun showGiftCatalogDialog(gifts:List<Gift>,recipientId:String,recipientName:String,coins:Long?){
   val ink=Color.argb(30,255,255,255)
   val purple=Color.rgb(255,64,129)
@@ -3993,8 +3994,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
     setOnClickListener{dialog.dismiss();showMemberProfile(m)}
    }
    row.addView(View(this),LinearLayout.LayoutParams(0,1,1f))
-   row.addView(label(mName,15f,Color.rgb(40,42,48),true).apply{maxLines=1;textDirection=View.TEXT_DIRECTION_RTL},LinearLayout.LayoutParams(-2,-2).apply{marginEnd=dp(10)})
-   val img=ImageView(this).apply{
+   row.addView(label(mName,15f,Color.rgb(40,42,48),true).apply{maxLines=1;textDirection=View.TEXT_DIRECTION_RTL},LinearLayout.LayoutParams(-2,-2).apply{marginEnd=dp(10)})   val img=ImageView(this).apply{
     scaleType=ImageView.ScaleType.CENTER_CROP
     background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.rgb(242,243,245))}
     clipToOutline=true;setImageDrawable(VectorIcon("user",Color.GRAY,dp(18)))
@@ -4833,8 +4833,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
  }
 
  private fun showRoomMusicIndicator(songTitle:String){
-  val host=roomOverlayLayer
-  if(!::roomOverlayLayer.isInitialized)return
+  val slot=musicSlot?:return
   hideRoomMusicIndicator()
   val displayTitle=songTitle.ifBlank{"موسيقى الغرفة"}
   val chip=LinearLayout(this).apply{
@@ -4862,17 +4861,13 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   disc.addView(grooves,FrameLayout.LayoutParams(-1,-1))
   val name=TextView(this).apply{
    text=displayTitle;textSize=10f;setTextColor(Color.WHITE);typeface=android.graphics.Typeface.DEFAULT_BOLD
-   maxWidth=dp(88);maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.MARQUEE
+   maxWidth=dp(74);maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.MARQUEE
    marqueeRepeatLimit=-1;isSingleLine=true;isSelected=true
   }
   // LTR ordering keeps the song title on the left and the rotating disc on the right.
-  chip.addView(name,LinearLayout.LayoutParams(dp(88),dp(22)).apply{marginEnd=dp(6)})
-  chip.addView(disc,LinearLayout.LayoutParams(dp(28),dp(28)))
-  val params=FrameLayout.LayoutParams(-2,dp(34),Gravity.TOP or Gravity.RIGHT).apply{
-   rightMargin=dp(10)
-   topMargin=(resources.displayMetrics.heightPixels*0.46f).toInt().coerceAtLeast(dp(300))
-  }
-  host.addView(chip,params)
+  chip.addView(name,LinearLayout.LayoutParams(dp(74),dp(22)).apply{marginEnd=dp(6)})
+  chip.addView(disc,LinearLayout.LayoutParams(dp(26),dp(26)))
+  slot.addView(chip,FrameLayout.LayoutParams(-2,dp(30),Gravity.CENTER))
   roomMusicIndicator=chip
   roomMusicDiscAnimator=android.animation.ObjectAnimator.ofFloat(disc,View.ROTATION,0f,360f).apply{
    duration=3200L;repeatCount=android.animation.ValueAnimator.INFINITE;interpolator=android.view.animation.LinearInterpolator();start()
@@ -4998,8 +4993,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   startActivity(Intent.createChooser(send,"مشاركة البث"))
  }
  private fun leaveRoom(){
-  if(leaving)return
-  if(isOwner){
+  if(leaving)return  if(isOwner){
    showChoiceSheet("إدارة الغرفة","يمكنك العودة إلى الصفحة الرئيسية من زر البيت مع استمرار الغرفة، أو إغلاقها نهائياً.",listOf(
     SheetOption("إغلاق الغرفة نهائياً",1){closeRoomNow()},
     SheetOption("إلغاء",2){}))
