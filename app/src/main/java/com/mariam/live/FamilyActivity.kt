@@ -23,6 +23,9 @@ class FamilyActivity : Activity() {
     private var myFamilyMembers: JSONArray? = null
     private var pendingRequest: JSONObject? = null
     private var canCreate = false
+    private var currentUserId = ""
+    private var currentPublicId = ""
+    private var canManageJoinRequests = false
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun shape(color: Int, radius: Int) = GradientDrawable().apply {
@@ -88,14 +91,21 @@ class FamilyActivity : Activity() {
     private fun refresh() {
         body.removeAllViews()
         body.addView(text("جارٍ تحميل بيانات العائلة...", 14f, muted))
-        call("/api/families/me") { mine ->
-            myFamily = if (mine != null && mine.status in 200..299) familyObject(mine.body) else null
-            myFamilyMembers = if (mine != null && mine.status in 200..299) {
-                mine.body.optJSONArray("members")
-                    ?: mine.body.optJSONObject("data")?.optJSONArray("members")
-                    ?: myFamily?.optJSONArray("members")
-            } else null
-            call("/api/families") { listing ->
+        // Resolve the signed-in account first so member permissions fail closed.
+        call("/api/auth/me") { accountResult ->
+            val account = if (accountResult != null && accountResult.status in 200..299)
+                accountResult.body.optJSONObject("user") else null
+            currentUserId = account?.optString("id").orEmpty().takeUnless { it == "null" }.orEmpty()
+            currentPublicId = account?.optString("public_id").orEmpty().takeUnless { it == "null" }.orEmpty()
+            call("/api/families/me") { mine ->
+                myFamily = if (mine != null && mine.status in 200..299) familyObject(mine.body) else null
+                myFamilyMembers = if (mine != null && mine.status in 200..299) {
+                    mine.body.optJSONArray("members")
+                        ?: mine.body.optJSONObject("data")?.optJSONArray("members")
+                        ?: myFamily?.optJSONArray("members")
+                } else null
+                canManageJoinRequests = hasFamilyManagementRole(myFamily, myFamilyMembers)
+                call("/api/families") { listing ->
                 if (listing == null || listing.status !in 200..299) {
                     body.removeAllViews()
                     body.addView(text("تعذر تحميل العوائل: " + message(listing), 14f, muted))
@@ -112,8 +122,42 @@ class FamilyActivity : Activity() {
                     ?: json.optJSONObject("data")?.optJSONArray("families")
                     ?: JSONArray()
                 render(rows)
+                }
             }
         }
+    }
+
+    /**
+     * Only the family owner or a deputy may see or load join requests.
+     * Unknown/missing account or member identifiers deliberately hide the section.
+     */
+    private fun hasFamilyManagementRole(family: JSONObject?, members: JSONArray?): Boolean {
+        if (family == null || currentUserId.isBlank()) return false
+
+        val familyRole = family.optString("my_role", family.optString("role", ""))
+            .trim().lowercase()
+        if (familyRole == "owner" || familyRole == "deputy") return true
+
+        val ownerId = family.optString("owner_user_id").takeUnless { it == "null" }.orEmpty()
+        if (ownerId.isNotBlank() && ownerId == currentUserId) return true
+
+        if (members == null) return false
+        for (i in 0 until members.length()) {
+            val member = members.optJSONObject(i) ?: continue
+            val role = member.optString("role").trim().lowercase()
+            if (role != "owner" && role != "deputy") continue
+
+            val userId = member.optString("user_id")
+                .ifBlank { member.optString("account_id") }
+                .ifBlank { member.optString("member_user_id") }
+                .takeUnless { it == "null" }.orEmpty()
+            val publicId = member.optString("public_id").takeUnless { it == "null" }.orEmpty()
+            val isCurrentMember = member.optBoolean("is_me", false) ||
+                (userId.isNotBlank() && userId == currentUserId) ||
+                (currentPublicId.isNotBlank() && publicId == currentPublicId)
+            if (isCurrentMember) return true
+        }
+        return false
     }
 
     private fun render(rows: JSONArray) {
@@ -216,14 +260,16 @@ class FamilyActivity : Activity() {
                 gap(body, 5)
             }
         }
-        gap(body, 16)
-        body.addView(text("طلبات الانضمام", 18f, ink, true))
-        gap(body, 8)
-        val requestsBox = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        if (canManageJoinRequests) {
+            gap(body, 16)
+            body.addView(text("طلبات الانضمام", 18f, ink, true))
+            gap(body, 8)
+            val requestsBox = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+            }
+            body.addView(requestsBox, LinearLayout.LayoutParams(-1, -2))
+            loadJoinRequests(f.optLong("id", 0L), requestsBox)
         }
-        body.addView(requestsBox, LinearLayout.LayoutParams(-1, -2))
-        loadJoinRequests(f.optLong("id", 0L), requestsBox)
 
         gap(body, 18)
         val refreshButton = actionButton("تحديث البيانات", false).apply {
