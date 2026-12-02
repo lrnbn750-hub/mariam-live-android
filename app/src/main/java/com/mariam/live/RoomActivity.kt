@@ -173,8 +173,11 @@ class RoomActivity : Activity() {
  private val comboBanners=HashMap<String,ComboBanner>()
  private var previousMemberIds:MutableSet<String>?=null
  private var roomMembersLoadInFlight=false
- private data class RoomJoinNotice(val name:String,val level:Int,val userId:String,val avatarUrl:String="",val createdAt:Long=System.currentTimeMillis(),val vipLevel:Int=0,val svipLevel:Int=0,val svipEntryEffectUrl:String="")
+ private data class RoomJoinNotice(val name:String,val level:Int,val userId:String,val avatarUrl:String="",val createdAt:Long=System.currentTimeMillis(),val vipLevel:Int=0,val svipLevel:Int=0,val svipEntryEffectUrl:String="",val anchorKey:String="")
  private val joinNotices=ArrayList<RoomJoinNotice>()
+ private var lastChatMessageKey=""
+ private fun chatMessageKey(m:JSONObject):String=m.optString("id").takeIf{it.isNotBlank()&&it!="null"}
+  ?:(m.optString("user_id")+"|"+m.optString("created_at")+"|"+m.optString("message"))
  private val pendingJoinToasts=ArrayList<RoomJoinNotice>()
  private var joinToastShowing=false
  private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
@@ -997,7 +1000,8 @@ class RoomActivity : Activity() {
    val details=LinearLayout(this).apply{
     orientation=LinearLayout.VERTICAL
     gravity=Gravity.CENTER_VERTICAL or Gravity.RIGHT
-    layoutDirection=View.LAYOUT_DIRECTION_RTL   }
+    layoutDirection=View.LAYOUT_DIRECTION_RTL
+   }
    ownerNameView=label("صاحب البث",12.5f,Color.WHITE,true).apply{
     maxWidth=dp(150)
     gravity=Gravity.RIGHT or Gravity.CENTER_VERTICAL
@@ -1502,14 +1506,15 @@ class RoomActivity : Activity() {
       }catch(_:Exception){ /* Keep the last known skin if the optional lookup is unavailable. */ }
      }
     }
-    val activeJoinNotices=joinNotices.filter{nowForBubbleSync-it.createdAt<=30000L}.takeLast(3)
+    lastChatMessageKey=messages.optJSONObject(messages.length()-1)?.let{chatMessageKey(it)}.orEmpty()
+    val activeJoinNotices=joinNotices.takeLast(12)
     val chatRenderSignature=buildString{
      append(messages.toString())
      append('|')
      append(chatBubbleStylesByUser.toSortedMap().entries.joinToString(";"){it.key+":"+it.value})
      append("|svip:").append(svipLevelsByUser.toSortedMap().entries.joinToString(";"){it.key+":"+it.value})
      append('|')
-     activeJoinNotices.forEach{append(it.userId).append(':').append(it.createdAt/1000L).append(';')}
+     activeJoinNotices.forEach{append(it.userId).append(':').append(it.createdAt/1000L).append(':').append(it.anchorKey).append(';')}
     }
     // Polling should not tear down and recreate identical chat bubbles every 3 seconds.
     if(chatRenderSignature==lastRenderedChatSignature)return@launch
@@ -1522,6 +1527,59 @@ class RoomActivity : Activity() {
     chatMessages.removeAllViews()
     // Show the latest eight chat messages in the room overlay.
     val visibleMessageStart=(messages.length()-8).coerceAtLeast(0)
+    // A join notice is a comment: it is rendered right after the message that was last in the chat when the person joined,
+    // so later comments appear BELOW it and it moves up like any other comment.
+    fun addJoinNoticeView(notice:RoomJoinNotice){
+     val noticeSvip=notice.svipLevel.coerceIn(0,7)
+     val noticeTheme=chatBubbleTheme(noticeSvip)
+     val noticeMine=notice.userId==currentUserId
+     // Same bubble, fonts and spacing as a normal comment: "level  SVIP  name :  لقد انضممت"
+     val joinBubble=FrameLayout(this@RoomActivity).apply{
+      layoutDirection=View.LAYOUT_DIRECTION_LTR
+      background=ChatFrameDrawable(noticeTheme,dp(12).toFloat(),dp(1).toFloat())
+      elevation=dp(2).toFloat()
+     }
+     val joinRow=LinearLayout(this@RoomActivity).apply{
+      orientation=LinearLayout.HORIZONTAL
+      gravity=Gravity.CENTER_VERTICAL or Gravity.RIGHT
+      layoutDirection=View.LAYOUT_DIRECTION_LTR
+     }
+     // inserted at index 0 => visually: "لقد انضممت", name :, SVIP, level (level on the right)
+     joinRow.addView(chatLevelBadge(notice.level.coerceIn(1,100),16,10f),0,LinearLayout.LayoutParams(-2,dp(16)).apply{marginStart=dp(4)})
+     if(noticeSvip>0){
+      joinRow.addView(svipBadge(noticeSvip,8.5f,16,false),0,LinearLayout.LayoutParams(-2,dp(16)).apply{marginStart=dp(4)})
+     }
+     joinRow.addView(TextView(this@RoomActivity).apply{
+      text="${notice.name} :"
+      textSize=12.5f
+      setTextColor(CHAT_NAME_COLOR)
+      typeface=android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.BOLD)
+      maxLines=1
+      ellipsize=android.text.TextUtils.TruncateAt.END
+      maxWidth=(resources.displayMetrics.widthPixels*0.36f).toInt()
+      includeFontPadding=false
+      setShadowLayer(2.5f,0f,1f,Color.argb(200,0,0,0))
+     },0,LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(4)})
+     joinRow.addView(TextView(this@RoomActivity).apply{
+      text="لقد انضممت"
+      textSize=14f
+      setTextColor(Color.WHITE)
+      typeface=android.graphics.Typeface.create("sans-serif",android.graphics.Typeface.NORMAL)
+      includeFontPadding=false
+      setShadowLayer(2f,0f,1f,Color.argb(190,0,0,0))
+     },0,LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(1)})
+     joinBubble.addView(joinRow,FrameLayout.LayoutParams(-2,-2,Gravity.CENTER).apply{
+      leftMargin=dp(11);rightMargin=dp(11);topMargin=dp(5);bottomMargin=dp(6)
+     })
+     val joinLine=LinearLayout(this@RoomActivity).apply{
+      orientation=LinearLayout.HORIZONTAL
+      gravity=if(noticeMine)Gravity.END else Gravity.START
+      setPadding(dp(8),dp(2),dp(12),dp(2))
+      addView(joinBubble,LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(2);marginEnd=dp(2)})
+     }
+     chatMessages.addView(joinLine,LinearLayout.LayoutParams(-1,-2))
+    }
+    if(visibleMessageStart==0)joinNotices.filter{it.anchorKey.isBlank()}.takeLast(12).forEach{addJoinNoticeView(it)}
     for(i in visibleMessageStart until messages.length()){
      val item=messages.optJSONObject(i)?:continue
      val sender=item.optString("display_name").ifBlank{item.optString("username","مستخدم")}
@@ -1637,6 +1695,8 @@ class RoomActivity : Activity() {
       })
      }
      chatMessages.addView(line,LinearLayout.LayoutParams(-1,-2))
+     val thisKey=chatMessageKey(item)
+     joinNotices.filter{it.anchorKey==thisKey}.forEach{addJoinNoticeView(it)}
      if(i==messages.length()-1){
       val newestKey="$senderId|${item.optString("id")}|${item.optString("created_at")}|$body"
       if(newestKey!=lastAnimatedChatKey){
@@ -1645,59 +1705,6 @@ class RoomActivity : Activity() {
        line.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(300).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
       }
      }
-    }
-    // Join line (same look as the reference): [level gem] [SVIP] name  "لقد انضممت" inside a soft dark pill.
-    val now=System.currentTimeMillis()
-    joinNotices.removeAll{now-it.createdAt>30000L}
-    for(notice in joinNotices.takeLast(3)){
-     val noticeSvip=notice.svipLevel.coerceIn(0,7)
-     val noticeTheme=chatBubbleTheme(noticeSvip)
-     val noticeMine=notice.userId==currentUserId
-     // Same bubble, fonts and spacing as a normal comment: "level  SVIP  name :  لقد انضممت"
-     val joinBubble=FrameLayout(this@RoomActivity).apply{
-      layoutDirection=View.LAYOUT_DIRECTION_LTR
-      background=ChatFrameDrawable(noticeTheme,dp(12).toFloat(),dp(1).toFloat())
-      elevation=dp(2).toFloat()
-     }
-     val joinRow=LinearLayout(this@RoomActivity).apply{
-      orientation=LinearLayout.HORIZONTAL
-      gravity=Gravity.CENTER_VERTICAL or Gravity.RIGHT
-      layoutDirection=View.LAYOUT_DIRECTION_LTR
-     }
-     // inserted at index 0 => visually: "لقد انضممت", name :, SVIP, level (level on the right)
-     joinRow.addView(chatLevelBadge(notice.level.coerceIn(1,100),16,10f),0,LinearLayout.LayoutParams(-2,dp(16)).apply{marginStart=dp(4)})
-     if(noticeSvip>0){
-      joinRow.addView(svipBadge(noticeSvip,8.5f,16,false),0,LinearLayout.LayoutParams(-2,dp(16)).apply{marginStart=dp(4)})
-     }
-     joinRow.addView(TextView(this@RoomActivity).apply{
-      text="${notice.name} :"
-      textSize=12.5f
-      setTextColor(CHAT_NAME_COLOR)
-      typeface=android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.BOLD)
-      maxLines=1
-      ellipsize=android.text.TextUtils.TruncateAt.END
-      maxWidth=(resources.displayMetrics.widthPixels*0.36f).toInt()
-      includeFontPadding=false
-      setShadowLayer(2.5f,0f,1f,Color.argb(200,0,0,0))
-     },0,LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(4)})
-     joinRow.addView(TextView(this@RoomActivity).apply{
-      text="لقد انضممت"
-      textSize=14f
-      setTextColor(Color.WHITE)
-      typeface=android.graphics.Typeface.create("sans-serif",android.graphics.Typeface.NORMAL)
-      includeFontPadding=false
-      setShadowLayer(2f,0f,1f,Color.argb(190,0,0,0))
-     },0,LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(1)})
-     joinBubble.addView(joinRow,FrameLayout.LayoutParams(-2,-2,Gravity.CENTER).apply{
-      leftMargin=dp(11);rightMargin=dp(11);topMargin=dp(5);bottomMargin=dp(6)
-     })
-     val joinLine=LinearLayout(this@RoomActivity).apply{
-      orientation=LinearLayout.HORIZONTAL
-      gravity=if(noticeMine)Gravity.END else Gravity.START
-      setPadding(dp(8),dp(2),dp(12),dp(2))
-      addView(joinBubble,LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(2);marginEnd=dp(2)})
-     }
-     chatMessages.addView(joinLine,LinearLayout.LayoutParams(-1,-2))
     }
     chatScroll.post{
      if(wasAtBottom)chatScroll.fullScroll(View.FOCUS_DOWN)
@@ -1996,7 +2003,8 @@ class RoomActivity : Activity() {
     if(loadedBackgroundUrl==url){
      roomBackgroundView.setImageDrawable(null)
      roomBackgroundView.background=defaultBackdrop()
-    }   }
+    }
+   }
   }
  }
 
@@ -2158,12 +2166,7 @@ class RoomActivity : Activity() {
       },FrameLayout.LayoutParams(dp(23),dp(23),Gravity.CENTER))
      }
      if(isHost){
-      // "صاحب لايف" sits INSIDE the bottom of the photo (like the reference "Host" tag), so it never covers the frame.
-      addView(label("صاحب لايف",7.5f,Color.rgb(60,235,200),true).apply{
-       includeFontPadding=false;gravity=Gravity.CENTER
-       setPadding(dp(7),0,dp(7),0)
-       background=GradientDrawable().apply{setColor(Color.argb(165,0,0,0));cornerRadius=dp(7).toFloat()}
-      },FrameLayout.LayoutParams(-2,dp(13),Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply{bottomMargin=dp(9)})
+      // host seat: no extra label
      }else{
       if(occupied){
        addView(label("جالس",7.5f,Color.rgb(45,34,18),true).apply{
@@ -2995,7 +2998,8 @@ class RoomActivity : Activity() {
  private fun showGiftCatalogDialog(gifts:List<Gift>,recipientId:String,recipientName:String,coins:Long?){
   val ink=Color.argb(30,255,255,255)
   val purple=Color.rgb(255,64,129)
-  val muted=Color.rgb(160,151,170); val gold=Color.rgb(255,196,49)
+  val muted=Color.rgb(160,151,170)
+  val gold=Color.rgb(255,196,49)
   val root=LinearLayout(this).apply{
    orientation=LinearLayout.VERTICAL
    setPadding(dp(14),dp(10),dp(14),dp(14))
@@ -3453,7 +3457,7 @@ class RoomActivity : Activity() {
      val myName=me?.optString("display_name").orEmpty().ifBlank{me?.optString("username").orEmpty()}.ifBlank{"مستخدم"}
      val myLevel=me?.optInt("level",currentUserLevel)?:currentUserLevel
      val myNotice=RoomJoinNotice(myName,myLevel.coerceIn(1,100),currentUserId,me?.optString("avatar_url").orEmpty(),vipLevel=(me?.optInt("vip_level",0)?:0).coerceIn(0,12),svipLevel=me?.optInt("svip_level",0)?.coerceIn(0,7)?:0,svipEntryEffectUrl=me?.optString("svip_entry_effect_asset_url").orEmpty())
-     joinNotices.add(myNotice)
+     joinNotices.add(myNotice.copy(anchorKey=lastChatMessageKey))
      // Show the entrance banner for the current user too; initial membership
      // is the first observed state, so it must not be treated as a silent baseline.
      showRoomJoinToast(myNotice)
@@ -3470,7 +3474,7 @@ class RoomActivity : Activity() {
        val avatarUrl=member.optString("avatar_url").takeIf{it.isNotBlank()&&it!="null"}
         ?:nested?.optString("avatar_url").orEmpty()
        val notice=RoomJoinNotice(name,level,id,avatarUrl,vipLevel=(if(member.has("vip_level"))member.optInt("vip_level",0) else nested?.optInt("vip_level",0)?:0).coerceIn(0,12),svipLevel=member.optInt("svip_level",svipLevelsByUser[id]?:0).coerceIn(0,7),svipEntryEffectUrl=member.optString("svip_entry_effect_asset_url").ifBlank{svipEntryEffectsByUser[id].orEmpty()})
-       joinNotices.add(notice)
+       joinNotices.add(notice.copy(anchorKey=lastChatMessageKey))
        showRoomJoinToast(notice)
       }
      }
@@ -3877,13 +3881,6 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   }
   val family=owner.optString("family_name").takeIf{it.isNotBlank()&&it!="null"}
    ?:owner.optString("family").takeIf{it.isNotBlank()&&it!="null"}
-  val mark=owner.optString("room_mark").takeIf{it.isNotBlank()&&it!="null"}
-   ?:owner.optString("tag").takeIf{it.isNotBlank()&&it!="null"}
-  val topic=owner.optString("room_topic").takeIf{it.isNotBlank()&&it!="null"}
-   ?:owner.optString("topic").takeIf{it.isNotBlank()&&it!="null"}
-  val announcement=owner.optString("room_announcement").takeIf{it.isNotBlank()&&it!="null"}
-   ?:owner.optString("announcement").takeIf{it.isNotBlank()&&it!="null"}
-
   // level: plain "Lv.N" followed by a small gem emblem (as in the reference)
   infoRow("مستوى الغرفة",true,false){box->
    box.addView(label("Lv.$level",22f,Color.rgb(40,40,46)).apply{gravity=Gravity.CENTER_VERTICAL;includeFontPadding=false},
@@ -3904,9 +3901,6 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
      intArrayOf(Color.rgb(112,128,212),Color.rgb(150,160,232))).apply{cornerRadius=dp(6).toFloat()}
    },LinearLayout.LayoutParams(-2,dp(30)))
   }
-  infoRow("علامة",false,false){box->plainValue(box,mark?:"دون علامة")}
-  infoRow("موضوع",false,false){box->plainValue(box,topic?:"")}
-  infoRow("إعلان",true,true){box->plainValue(box,announcement?:"")}
   val ownerMember=JSONObject(owner.toString()).apply{put("user_id",uid)}
   infoRow("صانع محتوى",true,false,{dialog.dismiss();showMemberProfile(ownerMember)}){box->
    val smallAvatar=ImageView(this).apply{
@@ -3994,7 +3988,8 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
    val m=moderators.optJSONObject(i)?:continue
    val mName=m.optString("display_name").ifBlank{m.optString("username","مستخدم")}
    val row=LinearLayout(this).apply{
-    orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_LTR; setPadding(dp(4),dp(6),dp(4),dp(6))
+    orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_LTR
+    setPadding(dp(4),dp(6),dp(4),dp(6))
     setOnClickListener{dialog.dismiss();showMemberProfile(m)}
    }
    row.addView(View(this),LinearLayout.LayoutParams(0,1,1f))
@@ -4993,7 +4988,8 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
  }
  @Deprecated("Deprecated in Android") override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,grantResults:IntArray){super.onRequestPermissionsResult(requestCode,permissions,grantResults);if(requestCode==4102){if(grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED)connect() else status.text="يجب السماح باستخدام المايك"}else if(requestCode==4103){if(grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED)toggleCamera() else Toast.makeText(this,"يجب السماح باستخدام الكاميرا",Toast.LENGTH_SHORT).show()}else if(requestCode==4203){if(grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED)showRoomAudioLibrary() else Toast.makeText(this,"اسمح بالوصول إلى الملفات الصوتية لعرض مكتبة الموسيقى",Toast.LENGTH_LONG).show()}}
  private fun shareRoom(){
-  if(roomId.isBlank())return; val roomName=intent.getStringExtra("room_name").orEmpty().ifBlank{"غرفة صوتية"}
+  if(roomId.isBlank())return
+  val roomName=intent.getStringExtra("room_name").orEmpty().ifBlank{"غرفة صوتية"}
   val shareText="تعال انضم إلينا في $roomName على BAK LIVE\nمعرّف الغرفة: $roomId"
   val send=Intent(Intent.ACTION_SEND).apply{
    type="text/plain"
