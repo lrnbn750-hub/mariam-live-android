@@ -497,7 +497,8 @@ class RoomActivity : Activity() {
   grid=LinearLayout(this).apply{orientation=1}
   roomPage.addView(grid,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(8)})
   status=label("",11f,Color.rgb(90,105,95)).apply{visibility=View.GONE}
-  mic=action("المايك","mic",Color.rgb(83,126,94),Color.rgb(145,174,139)){toggleMic()}  mic.visibility=View.GONE
+  mic=action("المايك","mic",Color.rgb(83,126,94),Color.rgb(145,174,139)){toggleMic()}
+  mic.visibility=View.GONE
   musicButton=action("موسيقى","music",Color.rgb(91,130,94),Color.rgb(157,178,145)){showMusicOptions()}
   musicButton.visibility=View.GONE
   roomPage.addView(buildInlineChat(),LinearLayout.LayoutParams(-1,0,1f).apply{topMargin=dp(4)})
@@ -996,7 +997,8 @@ class RoomActivity : Activity() {
     background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.rgb(48,48,52))}
     clipToOutline=true
     setImageDrawable(VectorIcon("user",Color.WHITE,dp(24)))
-   }   avatarFrame.addView(ownerAvatarView,FrameLayout.LayoutParams(-1,-1,Gravity.CENTER))
+   }
+   avatarFrame.addView(ownerAvatarView,FrameLayout.LayoutParams(-1,-1,Gravity.CENTER))
    val details=LinearLayout(this).apply{
     orientation=LinearLayout.VERTICAL
     gravity=Gravity.CENTER_VERTICAL or Gravity.RIGHT
@@ -2493,7 +2495,8 @@ class RoomActivity : Activity() {
  private fun loadSeatFrame(view:RoyalGifFrame,url:String){
   val cached=seatFrameBytes[url]
   if(cached!=null){view.setGif(cached);view.startAnimation();return}
-  if(!seatFrameLoading.add(url))return  scope.launch{
+  if(!seatFrameLoading.add(url))return
+  scope.launch{
    try{
     val bytes=withContext(Dispatchers.IO){
      java.net.URL(url).openConnection().apply{connectTimeout=10000;readTimeout=15000}.getInputStream().use{it.readBytes()}
@@ -3491,7 +3494,8 @@ class RoomActivity : Activity() {
        val avatarUrl=member?.optString("avatar_url")?.takeIf{!it.isNullOrBlank()&&it!="null"}
          ?:member?.optString("profile_image")?.takeIf{!it.isNullOrBlank()&&it!="null"}
          ?:nested?.optString("avatar_url")?.takeIf{!it.isNullOrBlank()&&it!="null"}
-         ?:nested?.optString("profile_image")?.takeIf{!it.isNullOrBlank()&&it!="null"}       thumb.setImageDrawable(VectorIcon("user",Color.rgb(255,190,220),dp(13)))
+         ?:nested?.optString("profile_image")?.takeIf{!it.isNullOrBlank()&&it!="null"}
+       thumb.setImageDrawable(VectorIcon("user",Color.rgb(255,190,220),dp(13)))
        thumb.tag=avatarUrl.orEmpty()
        if(!avatarUrl.isNullOrBlank())loadAvatarInto(thumb,avatarUrl)
        thumb.visibility=if(member!=null)View.VISIBLE else View.INVISIBLE
@@ -3990,7 +3994,8 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
     setOnClickListener{dialog.dismiss();showMemberProfile(m)}
    }
    row.addView(View(this),LinearLayout.LayoutParams(0,1,1f))
-   row.addView(label(mName,15f,Color.rgb(40,42,48),true).apply{maxLines=1;textDirection=View.TEXT_DIRECTION_RTL},LinearLayout.LayoutParams(-2,-2).apply{marginEnd=dp(10)})   val img=ImageView(this).apply{
+   row.addView(label(mName,15f,Color.rgb(40,42,48),true).apply{maxLines=1;textDirection=View.TEXT_DIRECTION_RTL},LinearLayout.LayoutParams(-2,-2).apply{marginEnd=dp(10)})
+   val img=ImageView(this).apply{
     scaleType=ImageView.ScaleType.CENTER_CROP
     background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.rgb(242,243,245))}
     clipToOutline=true;setImageDrawable(VectorIcon("user",Color.GRAY,dp(18)))
@@ -5487,7 +5492,8 @@ private class VectorIcon(private val kind:String,private val tint:Int,private va
    "crown"->{
     val crown=Path().apply{moveTo(4f,25f);lineTo(3f,10f);lineTo(10f,16f);lineTo(m,5f);lineTo(22f,16f);lineTo(29f,10f);lineTo(28f,25f);close()}
     val cf=Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.FILL;shader=LinearGradient(0f,5f,0f,26f,Color.rgb(255,236,150),Color.rgb(240,160,50),Shader.TileMode.CLAMP)}
-    c.drawPath(crown,cf)    cf.shader=null;cf.color=Color.rgb(255,248,210)
+    c.drawPath(crown,cf)
+    cf.shader=null;cf.color=Color.rgb(255,248,210)
     c.drawCircle(m,9.5f,1.6f,cf);c.drawCircle(5f,12.5f,1.3f,cf);c.drawCircle(27f,12.5f,1.3f,cf)
    }
    "user"->{
