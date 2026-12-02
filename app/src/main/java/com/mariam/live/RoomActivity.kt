@@ -2995,7 +2995,8 @@ class RoomActivity : Activity() {
   val root=LinearLayout(this).apply{
    orientation=LinearLayout.VERTICAL
    setPadding(dp(14),dp(10),dp(14),dp(14))
-   background=sheetBg()   addView(View(this@RoomActivity).apply{
+   background=sheetBg()
+   addView(View(this@RoomActivity).apply{
     background=GradientDrawable().apply{cornerRadius=dp(3).toFloat();setColor(Color.argb(90,255,255,255))}
    },LinearLayout.LayoutParams(dp(40),dp(4)).apply{gravity=Gravity.CENTER_HORIZONTAL;bottomMargin=dp(8)})
   }
@@ -3994,7 +3995,8 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   val fans=profileValue(member,listOf("fans_count","fans","followers_count","followersCount"))
   val followers=profileValue(member,listOf("following_count","following","follow_count","followings_count"))
   val sent=profileValue(member,listOf("diamonds_sent","total_diamonds_sent","sent_diamonds","total_sent"))
-  val received=profileValue(member,listOf("diamonds_received","total_diamonds_received","received_diamonds","total_received"))  val dialog=android.app.Dialog(this)
+  val received=profileValue(member,listOf("diamonds_received","total_diamonds_received","received_diamonds","total_received"))
+  val dialog=android.app.Dialog(this)
   val root=FrameLayout(this).apply{
    setBackgroundColor(Color.TRANSPARENT)
    clipChildren=false
@@ -4993,7 +4995,8 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
     stopService(Intent(this@RoomActivity,VoiceForegroundService::class.java))
    }
    finally{
-    val prefs=getSharedPreferences("MariamLive",MODE_PRIVATE)    if(prefs.getString("active_room_id",null)==roomId)prefs.edit().remove("active_room_id").apply()
+    val prefs=getSharedPreferences("MariamLive",MODE_PRIVATE)
+    if(prefs.getString("active_room_id",null)==roomId)prefs.edit().remove("active_room_id").apply()
     finish()
    }
   }
