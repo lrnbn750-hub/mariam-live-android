@@ -5706,7 +5706,7 @@ private class ComboRingView(context:android.content.Context):View(context){
  }
 }
 
-// ======================= Room layout dimensions (BIGO-style) =======================
+// ======================= Room layout dimensions (BIGO-style; approved 2026-12-02) =======================
 private const val ROOM_SEAT_SCALE=1.0f
 private const val ROOM_SEAT_TILE_HEIGHT_DP=100
 private const val ROOM_SEAT_HORIZONTAL_MARGIN_DP=3
