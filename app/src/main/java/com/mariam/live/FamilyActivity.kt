@@ -20,6 +20,7 @@ class FamilyActivity : Activity() {
     private val muted = Color.rgb(125, 132, 140)
     private lateinit var body: LinearLayout
     private var myFamily: JSONObject? = null
+    private var myFamilyMembers: JSONArray? = null
     private var canCreate = false
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -88,6 +89,11 @@ class FamilyActivity : Activity() {
         body.addView(text("جارٍ تحميل بيانات العائلة...", 14f, muted))
         call("/api/families/me") { mine ->
             myFamily = if (mine != null && mine.status in 200..299) familyObject(mine.body) else null
+            myFamilyMembers = if (mine != null && mine.status in 200..299) {
+                mine.body.optJSONArray("members")
+                    ?: mine.body.optJSONObject("data")?.optJSONArray("members")
+                    ?: myFamily?.optJSONArray("members")
+            } else null
             call("/api/families") { listing ->
                 if (listing == null || listing.status !in 200..299) {
                     body.removeAllViews()
@@ -111,7 +117,7 @@ class FamilyActivity : Activity() {
         body.removeAllViews()
         val mine = myFamily
         if (mine != null) {
-            renderMine(mine)
+            renderMine(mine, myFamilyMembers)
             return
         }
         body.addView(text("العوائل", 25f, ink, true))
@@ -167,7 +173,7 @@ class FamilyActivity : Activity() {
         }
     }
 
-    private fun renderMine(f: JSONObject) {
+    private fun renderMine(f: JSONObject, members: JSONArray?) {
         body.addView(text("عائلتي", 25f, ink, true))
         gap(body, 14)
         val card = LinearLayout(this).apply {
@@ -185,7 +191,6 @@ class FamilyActivity : Activity() {
         gap(body, 17)
         body.addView(text("أعضاء العائلة", 18f, ink, true))
         gap(body, 8)
-        val members = f.optJSONArray("members") ?: f.optJSONObject("data")?.optJSONArray("members")
         if (members == null || members.length() == 0) {
             body.addView(text("تفاصيل الأعضاء غير موجودة في استجابة الخادم", 12f, muted))
         } else {
