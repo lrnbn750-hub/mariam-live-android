@@ -76,8 +76,8 @@ class RoomWatchPlayer(
         const val MAX_VIDEO_SCREEN_FRACTION = 0.30f
         /** يصعد الفيديو هذا المقدار فوق بداية محتوى الصفحة ليلتصق بصف المشاهدين مباشرة. */
         const val TOP_OVERLAP_DP = 10
-        /** فراغ صغير بين أسفل الفيديو وأول صف مقاعد. */
-        const val VIDEO_GAP_DP = 6
+        /** فراغ أسفل الفيديو؛ مع هامش شبكة المقاعد 8dp يصبح الإجمالي 16dp مثل BIGO. */
+        const val VIDEO_GAP_DP = 8
         const val PREF_VOLUME = "watch_volume"
         const val PREF_VOLUME_LAST = "watch_volume_last"
     }
