@@ -242,29 +242,60 @@ class FamilyActivity : Activity() {
         gap(body, 17)
         body.addView(text("أعضاء العائلة", 18f, ink, true))
         gap(body, 8)
+        val familyId = f.optLong("id")
+        val myRole = f.optString("role")
+        val isOwner = myRole == "owner"
+        val isManager = isOwner || myRole == "deputy"
         val members = f.optJSONArray("members")
             ?: f.optJSONObject("data")?.optJSONArray("members")
             ?: familyMembers
-        if (members == null || members.length() == 0) {
+        if (members.length() == 0) {
             body.addView(text("تفاصيل الأعضاء غير موجودة في استجابة الخادم", 12f, muted))
         } else {
             for (i in 0 until members.length()) {
                 val m = members.optJSONObject(i) ?: continue
-                val role = when (m.optString("role")) {
+                val targetRole = m.optString("role")
+                val roleLabel = when (targetRole) {
                     "owner" -> "القائد"
                     "deputy" -> "نائب"
                     else -> "عضو"
                 }
                 val name = m.optString("display_name",
                     m.optString("username", m.optString("public_id", "عضو")))
-                body.addView(text("• " + name + " — " + role, 14f, ink))
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                row.addView(text("• " + name + " — " + roleLabel, 14f, ink),
+                    LinearLayout.LayoutParams(0, dp(44), 1f))
+                val publicId = m.optString("public_id")
+                val canRemoveTarget = isManager && targetRole != "owner" &&
+                    (isOwner || targetRole == "member") && publicId.isNotBlank()
+                if (canRemoveTarget) {
+                    val remove = actionButton("إزالة", false).apply {
+                        textSize = 12f
+                        setPadding(dp(12), dp(7), dp(12), dp(7))
+                        setTextColor(Color.rgb(190, 45, 60))
+                        background = shape(Color.rgb(255, 235, 238), 9)
+                    }
+                    remove.setOnClickListener {
+                        AlertDialog.Builder(this@FamilyActivity)
+                            .setTitle("إزالة عضو")
+                            .setMessage("هل تريد إزالة " + name + " من العائلة؟")
+                            .setNegativeButton("إلغاء", null)
+                            .setPositiveButton("إزالة") { _, _ ->
+                                postFamilyAction(
+                                    "/api/families/" + familyId + "/members/remove",
+                                    JSONObject().put("public_id", publicId)
+                                )
+                            }.show()
+                    }
+                    row.addView(remove)
+                }
+                body.addView(row)
                 gap(body, 5)
             }
         }
-        val familyId = f.optLong("id")
-        val myRole = f.optString("role")
-        val isOwner = myRole == "owner"
-        val isManager = isOwner || myRole == "deputy"
         if (isManager && familyId > 0) {
             gap(body, 14)
             val requestsButton = actionButton("طلبات الانضمام", false)
