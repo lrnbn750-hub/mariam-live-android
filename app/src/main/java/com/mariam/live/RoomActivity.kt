@@ -5721,8 +5721,8 @@ private const val ROOM_SEAT_GRID_TOP_MARGIN_DP=8
 // ======================= Chat bubble / badge theme helpers =======================
 /** Set to true to bring back the old drawable/svip1_gold_chat_bubble image for SVIP 1. */
 private const val LEGACY_SVIP1_ASSET=false
-/** Poll period for chat, seats, members and gifts. 1 second everywhere. */
-private const val ROOM_POLL_MS=1000L
+/** Visible-room polling: reduce chat, seats, members, gifts and trend requests to once every 3 seconds. */
+private const val ROOM_POLL_MS=3000L
 /** Poll period while the room is not on screen (background, no PiP / floating window). */
 private const val ROOM_POLL_BG_MS=5000L
 /** One name colour for every member in chat and join lines (not tied to the SVIP tier). */
