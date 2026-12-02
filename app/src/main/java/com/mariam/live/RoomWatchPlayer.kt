@@ -110,6 +110,7 @@ class RoomWatchPlayer(
     private var released = false
     private var hostPaused = false
     private var poll: Job? = null
+    private var stateRefreshInFlight = false
     private var controlsJob: Job? = null
     private var isOwner = false
     private var playerReady = false
@@ -157,7 +158,9 @@ class RoomWatchPlayer(
         poll = scope.launch {
             while (isActive) {
                 if (!hostPaused) refreshState()
-                delay(if (visible) 2200L else 3500L)
+                // Match the room's 3s visible / 5s background cadence.
+                // Hidden watch panels still check occasionally so new owner playback is discovered.
+                delay(if (visible) 3000L else 5000L)
             }
         }
     }
@@ -244,6 +247,8 @@ class RoomWatchPlayer(
     // =====================================================================
 
     private suspend fun refreshState() {
+        if (released || hostPaused || stateRefreshInFlight) return
+        stateRefreshInFlight = true
         try {
             val result = withContext(Dispatchers.IO) {
                 AuthApi.get("/api/voice-rooms/$roomId/watch/state", token)
@@ -301,6 +306,8 @@ class RoomWatchPlayer(
             throw e
         } catch (_: Exception) {
             // نتجاهل أخطاء الشبكة المؤقتة، المحاولة التالية خلال ثوانٍ.
+        } finally {
+            stateRefreshInFlight = false
         }
     }
 
