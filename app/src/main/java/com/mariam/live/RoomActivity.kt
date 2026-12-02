@@ -897,8 +897,7 @@ class RoomActivity : Activity() {
      val next=Intent(this@RoomActivity,RoomActivity::class.java)
       .putExtra("room_id",target.first)
       .putExtra("room_name",target.second)
-     startActivity(next)
-     finish()
+     startActivity(next)     finish()
     }catch(e:Exception){
      withContext(Dispatchers.IO){
       AuthApi.post("/api/voice-rooms/${target.first}/leave",JSONObject().put("keep_open",true),authToken)
@@ -997,7 +996,8 @@ class RoomActivity : Activity() {
     background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.rgb(48,48,52))}
     clipToOutline=true
     setImageDrawable(VectorIcon("user",Color.WHITE,dp(24)))
-   }   avatarFrame.addView(ownerAvatarView,FrameLayout.LayoutParams(-1,-1,Gravity.CENTER))
+   }
+   avatarFrame.addView(ownerAvatarView,FrameLayout.LayoutParams(-1,-1,Gravity.CENTER))
    val details=LinearLayout(this).apply{
     orientation=LinearLayout.VERTICAL
     gravity=Gravity.CENTER_VERTICAL or Gravity.RIGHT
@@ -1796,8 +1796,7 @@ class RoomActivity : Activity() {
     }
    }
   }
-  scope.launch{
-   val r=withContext(Dispatchers.IO){runCatching{AuthApi.get("/api/levels/me",authToken)}.getOrNull()}
+  scope.launch{   val r=withContext(Dispatchers.IO){runCatching{AuthApi.get("/api/levels/me",authToken)}.getOrNull()}
    if(r!=null && r.status in 200..299){
     val lv=r.body.optInt("level",1).coerceIn(1,100)
     val changed=lv!=currentUserLevel
@@ -1996,7 +1995,8 @@ class RoomActivity : Activity() {
      connection.getInputStream().use{android.graphics.BitmapFactory.decodeStream(it)}
     }
     if(bitmap!=null && loadedBackgroundUrl==url){
-     // Keep the uploaded original crisp and proportionally cropped edge-to-edge.     roomBackgroundView.scaleType=ImageView.ScaleType.CENTER_CROP
+     // Keep the uploaded original crisp and proportionally cropped edge-to-edge.
+     roomBackgroundView.scaleType=ImageView.ScaleType.CENTER_CROP
      roomBackgroundView.setImageBitmap(bitmap)
     }
    }catch(_:Exception){
@@ -2695,8 +2695,7 @@ class RoomActivity : Activity() {
   if(!isOwner){
    showMemberProfile(JSONObject(s.toString()).put("user_id",uid).put("display_name",name))
    return
-  }
-  showActionSheet(name,listOf(if(muted)"إلغاء كتم المايك" else "كتم المايك", "إزالة من مقعد الكاميرا", if(isOpen)"إغلاق المقعد" else "فتح المقعد", "تعيين كاميرته رئيسية")){which->
+  }  showActionSheet(name,listOf(if(muted)"إلغاء كتم المايك" else "كتم المايك", "إزالة من مقعد الكاميرا", if(isOpen)"إغلاق المقعد" else "فتح المقعد", "تعيين كاميرته رئيسية")){which->
    scope.launch{
     try{
      val result=withContext(Dispatchers.IO){when(which){
@@ -2995,7 +2994,8 @@ class RoomActivity : Activity() {
   "magic_lantern"->R.drawable.gift_magic_lantern
   "ruby_ring"->R.drawable.gift_ruby_ring
   "royal_crown"->R.drawable.gift_royal_crown
-  else->0 }
+  else->0
+ }
  private fun showGiftCatalogDialog(gifts:List<Gift>,recipientId:String,recipientName:String,coins:Long?){
   val ink=Color.argb(30,255,255,255)
   val purple=Color.rgb(255,64,129)
@@ -3594,8 +3594,7 @@ class RoomActivity : Activity() {
    if(!isOwner)return
    val userId=member.optString("user_id")
    if(userId.isBlank() || userId=="null" || userId==currentUserId)return
-   val name=member.optString("display_name").ifBlank{member.optString("username","مستخدم")}
-   scope.launch{
+   val name=member.optString("display_name").ifBlank{member.optString("username","مستخدم")}   scope.launch{
     try{
      val response=withContext(Dispatchers.IO){AuthApi.get("/api/voice-rooms/$roomId/moderation",authToken)}
      if(response.status !in 200..299)throw Exception(response.body.optString("error","تعذر تحميل حالة العضو"))
@@ -3994,7 +3993,8 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
     setOnClickListener{dialog.dismiss();showMemberProfile(m)}
    }
    row.addView(View(this),LinearLayout.LayoutParams(0,1,1f))
-   row.addView(label(mName,15f,Color.rgb(40,42,48),true).apply{maxLines=1;textDirection=View.TEXT_DIRECTION_RTL},LinearLayout.LayoutParams(-2,-2).apply{marginEnd=dp(10)})   val img=ImageView(this).apply{
+   row.addView(label(mName,15f,Color.rgb(40,42,48),true).apply{maxLines=1;textDirection=View.TEXT_DIRECTION_RTL},LinearLayout.LayoutParams(-2,-2).apply{marginEnd=dp(10)})
+   val img=ImageView(this).apply{
     scaleType=ImageView.ScaleType.CENTER_CROP
     background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.rgb(242,243,245))}
     clipToOutline=true;setImageDrawable(VectorIcon("user",Color.GRAY,dp(18)))
@@ -4493,8 +4493,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
      }
 
      stopRoomMusic(restoreMic=false)
-     if(cameraEnabled){
-      try{room.localParticipant.setCameraEnabled(false)}catch(_:Exception){}
+     if(cameraEnabled){      try{room.localParticipant.setCameraEnabled(false)}catch(_:Exception){}
      }
      try{room.disconnect()}catch(_:Exception){}
      connected=false
@@ -4993,7 +4992,8 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   startActivity(Intent.createChooser(send,"مشاركة البث"))
  }
  private fun leaveRoom(){
-  if(leaving)return  if(isOwner){
+  if(leaving)return
+  if(isOwner){
    showChoiceSheet("إدارة الغرفة","يمكنك العودة إلى الصفحة الرئيسية من زر البيت مع استمرار الغرفة، أو إغلاقها نهائياً.",listOf(
     SheetOption("إغلاق الغرفة نهائياً",1){closeRoomNow()},
     SheetOption("إلغاء",2){}))
@@ -5392,8 +5392,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
 
 /** موجة صوتية دائرية بنفسجية حول صورة المتحدث، تتفاعل مع مستوى الصوت القادم من LiveKit. */
 private class CircularAudioWaveView(context:android.content.Context):View(context){
- private val density=resources.displayMetrics.density
- private val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{
+ private val density=resources.displayMetrics.density private val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{
   color=Color.rgb(64,224,255)
   style=Paint.Style.STROKE
   strokeCap=Paint.Cap.ROUND
