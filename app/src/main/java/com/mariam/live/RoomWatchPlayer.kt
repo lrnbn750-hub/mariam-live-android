@@ -48,7 +48,8 @@ import java.net.URLEncoder
 /**
  * مشغل المشاهدة الجماعية (YouTube) داخل الغرفة الصوتية نفسها.
  *
- * - مكان مخصص للمشغل فوق المقاعد: عند التشغيل تتصغر المقاعد قليلاً ويظهر الفيديو فوقها،
+ * - مكان مخصص للمشغل فوق المقاعد بتصميم BIGO: فيديو 16:9 بعرض الشاشة كاملاً (بدون حواف/زوايا)،
+ *   أزرار التحكم فوق الفيديو نفسه، والمقاعد تنزل تحته وتصغر قليلاً والدردشة تأخذ المساحة المتبقية.
  *   وعند الإغلاق ترجع المقاعد لشكلها الطبيعي (بدون نافذة عائمة وبدون Activity مستقلة).
  * - تحكم بالصوت (كتم + شريط مستوى) لكل مستخدم محلياً دون التأثير على بقية الأعضاء.
  * - المالك فقط يختار الفيديو ويتحكم بالتشغيل/الإيقاف/التقديم.
@@ -69,12 +70,14 @@ class RoomWatchPlayer(
         val ID_REGEX = Regex("[A-Za-z0-9_-]{11}")
         const val EMBED_ORIGIN = "https://nokiraq.duckdns.org"
         const val HEARTBEAT_MS = 5000L
-        /** مقدار تصغير المقاعد أثناء المشاهدة (1.0 = بدون تصغير). */
-        const val SEAT_SCALE = 0.92f
-        /** ارتفاع أكبر ليستغل الفيديو عرض المساحة المتاحة بنسبة 16:9. */
-        const val MAX_VIDEO_DP = 240
-        const val VOLUME_ROW_DP = 28
-        const val VOLUME_GAP_DP = 3
+        /** مقدار تصغير المقاعد أثناء المشاهدة (1.0 = بدون تصغير). في BIGO ≈ 0.85. */
+        const val SEAT_SCALE = 0.86f
+        /** أقصى ارتفاع للفيديو كنسبة من ارتفاع الشاشة (حماية للشاشات القصيرة). */
+        const val MAX_VIDEO_SCREEN_FRACTION = 0.30f
+        /** يصعد الفيديو هذا المقدار فوق بداية محتوى الصفحة ليلتصق بصف المشاهدين مباشرة. */
+        const val TOP_OVERLAP_DP = 10
+        /** فراغ صغير بين أسفل الفيديو وأول صف مقاعد. */
+        const val VIDEO_GAP_DP = 6
         const val PREF_VOLUME = "watch_volume"
         const val PREF_VOLUME_LAST = "watch_volume_last"
     }
@@ -82,20 +85,24 @@ class RoomWatchPlayer(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     // ---- views ----
-    private var panelWindow: LinearLayout? = null
+    private var panelWindow: FrameLayout? = null
     private var web: WebView? = null
     private var emptyView: TextView? = null
     private var topBar: LinearLayout? = null
     private var bottomBar: FrameLayout? = null
+    private var centerBar: LinearLayout? = null
     private var titleView: TextView? = null
+    private var timeView: TextView? = null
     private var volumeIcon: WatchGlyph? = null
     private var volumeSeek: SeekBar? = null
-    private var volumeText: TextView? = null
     private var playBtn: WatchGlyph? = null
-    private var backBtn: WatchGlyph? = null
-    private var fwdBtn: WatchGlyph? = null
-    private var searchBtn: WatchGlyph? = null
-    private var progressFill: View? = null
+    private var listBtn: WatchGlyph? = null
+    private var loopBtn: WatchGlyph? = null
+    private var progressLine: WatchProgressLine? = null
+    private var sliderJob: Job? = null
+    private var loopOn = false
+    private var curDuration = 0.0
+    private var scrubbing = false
     private var searchDialog: Dialog? = null
 
     // ---- state ----
@@ -370,38 +377,38 @@ class RoomWatchPlayer(
     private fun availWidth(): Int {
         if (host.width > 0) return host.width
         val p = host.parent as? View ?: return 0
-        return p.width - p.paddingLeft - p.paddingRight
+        return p.width
     }
 
-    /** مقاس الفيديو 16:9 بحد أقصى للارتفاع حتى لا تضيق الدردشة على الشاشات الصغيرة. */
+    /** فيديو 16:9 بعرض الشاشة كاملاً (مثل BIGO)، مع سقف للارتفاع للشاشات القصيرة. */
     private fun videoSize(): Pair<Int, Int> {
-        val maxH = minOf(dp(MAX_VIDEO_DP), (activity.resources.displayMetrics.heightPixels * 0.30f).toInt())
-        val availW = availWidth().coerceAtLeast(dp(220))
-        var w = availW
-        var h = w * 9 / 16
-        if (h > maxH) {
-            h = maxH
-            w = h * 16 / 9
-        }
+        val w = availWidth().coerceAtLeast(dp(220))
+        val maxH = (activity.resources.displayMetrics.heightPixels * MAX_VIDEO_SCREEN_FRACTION).toInt()
+        val h = (w * 9 / 16).coerceAtMost(maxH)
         return w to h
     }
 
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
-    private fun ensureWindow(): LinearLayout {
+    private fun ensureWindow(): FrameLayout {
         panelWindow?.let { return it }
-        val (vw, vh) = videoSize()
+        val (_, vh) = videoSize()
+        val accent = Color.rgb(255, 75, 90)
 
-        val dock = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            layoutDirection = View.LAYOUT_DIRECTION_LTR
-            alpha = 0f
+        // نخرج المشغل من حشوة صفحة الغرفة (12dp) ليلتصق بحافتي الشاشة.
+        (host.parent as? ViewGroup)?.let { p ->
+            p.clipToPadding = false
+            p.clipChildren = false
+            (host.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+                lp.leftMargin = -p.paddingLeft
+                lp.rightMargin = -p.paddingRight
+                host.layoutParams = lp
+            }
         }
 
         val box = FrameLayout(activity).apply {
             layoutDirection = View.LAYOUT_DIRECTION_LTR
-            background = rounded(Color.BLACK, 16, Color.argb(80, 255, 255, 255))
-            clipToOutline = true
+            setBackgroundColor(Color.BLACK)
+            alpha = 0f
         }
 
         val wv = WebView(activity).apply {
@@ -432,107 +439,127 @@ class RoomWatchPlayer(
         shield.setOnClickListener { toggleControls() }
         box.addView(shield, FrameLayout.LayoutParams(-1, -1))
 
-        val track = FrameLayout(activity).apply { setBackgroundColor(Color.argb(70, 255, 255, 255)) }
-        val fillView = View(activity).apply {
-            setBackgroundColor(Color.rgb(255, 75, 90))
-            pivotX = 0f
-            scaleX = 0f
-        }
-        progressFill = fillView
-        track.addView(fillView, FrameLayout.LayoutParams(-1, -1))
-        box.addView(track, FrameLayout.LayoutParams(-1, dp(3), Gravity.BOTTOM))
-
-        // ---- الشريط العلوي: [إغلاق] ......... [العنوان]
+        // ---- الشريط العلوي: [تشغيل/إيقاف] [قائمة] ............ [العنوان]
         val top = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.argb(190, 0, 0, 0), Color.TRANSPARENT)
+                intArrayOf(Color.argb(150, 0, 0, 0), Color.TRANSPARENT)
             )
-            setPadding(dp(6), dp(5), dp(10), dp(14))
+            setPadding(dp(5), dp(2), dp(12), dp(18))
         }
-        val closeBtn = glyphButton(WatchGlyph.CLOSE) { onClosePressed() }
+        val powerB = plainGlyph(WatchGlyph.POWER) { onClosePressed() }
+        val listB = plainGlyph(WatchGlyph.LIST) { showSearch() }
         val titleTv = TextView(activity).apply {
-            textSize = 11.5f
+            textSize = 14f
             setTextColor(Color.WHITE)
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            setShadowLayer(dp(2).toFloat(), 0f, dp(1).toFloat(), Color.argb(170, 0, 0, 0))
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             gravity = Gravity.CENTER_VERTICAL or Gravity.RIGHT
+            includeFontPadding = false
         }
-        top.addView(closeBtn, LinearLayout.LayoutParams(dp(30), dp(30)).apply { marginEnd = dp(8) })
-        top.addView(titleTv, LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(powerB, LinearLayout.LayoutParams(dp(32), dp(32)))
+        top.addView(listB, LinearLayout.LayoutParams(dp(32), dp(32)))
+        top.addView(titleTv, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(10) })
         box.addView(top, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
         topBar = top
         titleView = titleTv
+        listBtn = listB
 
-        // ---- الشريط السفلي (للمالك فقط)
+        // ---- وسط الفيديو (للمالك فقط): [السابق] (إيقاف/تشغيل) [التالي]
+        val center = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        val prevB = plainGlyph(WatchGlyph.SKIP_PREV) { ownerSeek(-10) }
+        val playB = plainGlyph(WatchGlyph.PAUSE) { ownerToggle() }.apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.argb(115, 0, 0, 0))
+            }
+        }
+        val nextB = plainGlyph(WatchGlyph.SKIP_NEXT) { ownerSeek(10) }
+        center.addView(prevB, LinearLayout.LayoutParams(dp(40), dp(40)))
+        center.addView(playB, LinearLayout.LayoutParams(dp(42), dp(42)).apply {
+            marginStart = dp(14); marginEnd = dp(14)
+        })
+        center.addView(nextB, LinearLayout.LayoutParams(dp(40), dp(40)))
+        box.addView(center, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        centerBar = center
+        playBtn = playB
+
+        // ---- الشريط السفلي: [صوت] [تكرار] [شريط الصوت] ............ [الوقت]
         val bottom = FrameLayout(activity).apply {
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             background = GradientDrawable(
                 GradientDrawable.Orientation.BOTTOM_TOP,
-                intArrayOf(Color.argb(190, 0, 0, 0), Color.TRANSPARENT)
-            )
-            setPadding(dp(8), dp(14), dp(8), dp(9))
+                intArrayOf(Color.argb(150, 0, 0, 0), Color.TRANSPARENT)            )
+            setPadding(dp(5), dp(18), dp(12), dp(7))
         }
-        val center = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        val backB = glyphButton(WatchGlyph.BACK) { ownerSeek(-10) }
-        val playB = glyphButton(WatchGlyph.PLAY) { ownerToggle() }
-        val fwdB = glyphButton(WatchGlyph.FWD) { ownerSeek(10) }
-        center.addView(backB, LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(12) })
-        center.addView(playB, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(12) })
-        center.addView(fwdB, LinearLayout.LayoutParams(dp(34), dp(34)))
-        bottom.addView(center, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
-        val searchB = glyphButton(WatchGlyph.SEARCH) { showSearch() }
-        bottom.addView(searchB, FrameLayout.LayoutParams(dp(34), dp(34), Gravity.END or Gravity.CENTER_VERTICAL))
-        box.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
-        bottomBar = bottom
-        backBtn = backB
-        playBtn = playB
-        fwdBtn = fwdB
-        searchBtn = searchB
-
-        dock.addView(box, LinearLayout.LayoutParams(vw, vh))
-        dock.addView(
-            buildVolumeRow(),
-            LinearLayout.LayoutParams(vw, dp(VOLUME_ROW_DP)).apply { topMargin = dp(VOLUME_GAP_DP) }
-        )
-
-        dockHeightPx = vh + dp(VOLUME_GAP_DP) + dp(VOLUME_ROW_DP)
-        host.addView(dock, FrameLayout.LayoutParams(-1, dockHeightPx, Gravity.TOP))
-        panelWindow = dock
-        return dock
-    }
-
-    // ---- صف التحكم بالصوت (محلي لكل مستخدم، لا يُزامن مع الخادم) ----
-    private fun buildVolumeRow(): LinearLayout {
-        val accent = Color.rgb(255, 75, 90)
-        val row = LinearLayout(activity).apply {
+        val leftRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
-            background = rounded(Color.argb(80, 16, 12, 30), 14, Color.argb(50, 255, 255, 255))
-            setPadding(dp(6), 0, dp(10), 0)
         }
-        val icon = WatchGlyph(activity, volumeGlyphKind()).apply {
+        val volB = WatchGlyph(activity, volumeGlyphKind()).apply {
             isClickable = true
-            setOnClickListener { toggleMute() }
+            setOnClickListener { toggleMute(); scheduleControlsHide() }
         }
-        volumeIcon = icon
-        row.addView(icon, LinearLayout.LayoutParams(dp(32), dp(32)))
+        volumeIcon = volB
+        val loopB = plainGlyph(WatchGlyph.LOOP) { toggleLoop() }
+        loopBtn = loopB
+        val slider = buildVolumeSlider().apply { visibility = View.GONE }
+        volumeSeek = slider
+        leftRow.addView(volB, LinearLayout.LayoutParams(dp(32), dp(32)))
+        leftRow.addView(loopB, LinearLayout.LayoutParams(dp(32), dp(32)))
+        leftRow.addView(slider, LinearLayout.LayoutParams(dp(110), dp(32)).apply { marginStart = dp(4) })
+        bottom.addView(leftRow, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL))
 
-        val seek = SeekBar(activity).apply {
+        val time = TextView(activity).apply {
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            setShadowLayer(dp(2).toFloat(), 0f, dp(1).toFloat(), Color.argb(170, 0, 0, 0))
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            includeFontPadding = false
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            text = "00:00 / 00:00"
+        }
+        timeView = time
+        bottom.addView(time, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.CENTER_VERTICAL).apply {
+            bottomMargin = dp(3)
+        })
+        box.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        bottomBar = bottom
+
+        // ---- خط التقدم الرفيع في أسفل الفيديو (يظهر دائماً؛ المالك فقط يستطيع السحب)
+        val line = WatchProgressLine(activity).apply {
+            onScrub = { scrubbing = it; if (it) controlsJob?.cancel() else scheduleControlsHide() }
+            onSeek = { frac -> if (curDuration > 0) ownerSeekTo(frac * curDuration) }
+        }
+        progressLine = line
+        box.addView(line, FrameLayout.LayoutParams(-1, dp(12), Gravity.BOTTOM))
+
+        host.addView(box, FrameLayout.LayoutParams(-1, vh, Gravity.TOP))
+        dockHeightPx = vh + dp(VIDEO_GAP_DP)
+        panelWindow = box
+        loopB.setTint(Color.WHITE)
+        return box
+    }
+
+    // ---- شريط الصوت (محلي لكل مستخدم، لا يُزامن مع الخادم) يظهر لثوانٍ عند الضغط على أيقونة الصوت ----
+    private fun buildVolumeSlider(): SeekBar {
+        val accent = Color.rgb(255, 75, 90)
+        return SeekBar(activity).apply {
             max = 100
             progress = volume
             setPadding(dp(10), 0, dp(10), 0)
             progressTintList = ColorStateList.valueOf(accent)
             thumbTintList = ColorStateList.valueOf(Color.WHITE)
-            progressBackgroundTintList = ColorStateList.valueOf(Color.argb(90, 255, 255, 255))
+            progressBackgroundTintList = ColorStateList.valueOf(Color.argb(110, 255, 255, 255))
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                     if (!fromUser) return
@@ -540,31 +567,36 @@ class RoomWatchPlayer(
                     if (p > 0) lastVolume = p
                     refreshVolumeUi(updateSeek = false)
                     applyVolume()
+                    revealVolumeSlider()
+                    scheduleControlsHide()
                 }
 
                 override fun onStartTrackingTouch(sb: SeekBar?) {}
                 override fun onStopTrackingTouch(sb: SeekBar?) { saveVolume() }
             })
         }
-        volumeSeek = seek
-        row.addView(seek, LinearLayout.LayoutParams(0, dp(32), 1f))
+    }
 
-        val pct = TextView(activity).apply {
-            textSize = 11f
-            setTextColor(Color.argb(210, 255, 255, 255))
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
-            gravity = Gravity.CENTER
-            text = "$volume%"
+    private fun revealVolumeSlider() {
+        val sl = volumeSeek ?: return
+        sl.visibility = View.VISIBLE
+        sliderJob?.cancel()
+        sliderJob = scope.launch {
+            delay(3000)
+            volumeSeek?.visibility = View.GONE
         }
-        volumeText = pct
-        row.addView(pct, LinearLayout.LayoutParams(dp(40), -1))
-        return row
+    }
+
+    private fun toggleLoop() {
+        if (!isOwner) return
+        loopOn = !loopOn
+        loopBtn?.setTint(if (loopOn) Color.rgb(255, 75, 90) else Color.WHITE)
+        toast(if (loopOn) "تم تفعيل تكرار الفيديو" else "تم إيقاف التكرار")
     }
 
     private fun volumeGlyphKind() = if (volume == 0) WatchGlyph.MUTE else WatchGlyph.VOLUME
 
     private fun refreshVolumeUi(updateSeek: Boolean) {
-        volumeText?.text = "$volume%"
         volumeIcon?.let {
             val k = volumeGlyphKind()
             if (it.kind != k) {
@@ -585,6 +617,7 @@ class RoomWatchPlayer(
         refreshVolumeUi(updateSeek = true)
         applyVolume()
         saveVolume()
+        revealVolumeSlider()
     }
 
     private fun applyVolume() {
@@ -595,12 +628,9 @@ class RoomWatchPlayer(
         prefs.edit().putInt(PREF_VOLUME, volume).putInt(PREF_VOLUME_LAST, lastVolume).apply()
     }
 
-    private fun glyphButton(kind: Int, onClick: () -> Unit): WatchGlyph =
+    private fun plainGlyph(kind: Int, onClick: () -> Unit): WatchGlyph =
         WatchGlyph(activity, kind).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.argb(120, 0, 0, 0))
-            }
+            isClickable = true
             setOnClickListener {
                 onClick()
                 scheduleControlsHide()
@@ -615,7 +645,7 @@ class RoomWatchPlayer(
         dockFraction = f
         (host.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
             lp.height = (dockHeightPx * f).toInt()
-            lp.topMargin = (dp(1) * f).toInt()
+            lp.topMargin = -(dp(TOP_OVERLAP_DP) * f).toInt()
             host.layoutParams = lp
         }
         panelWindow?.alpha = ((f - 0.25f) / 0.75f).coerceIn(0f, 1f)
@@ -701,11 +731,14 @@ class RoomWatchPlayer(
     }
 
     private fun applyRoleUi() {
-        val bar = bottomBar
-        if (bar != null) {
-            if (!isOwner) bar.visibility = View.GONE
-            else if (controlsShown) bar.visibility = View.VISIBLE
+        val center = centerBar
+        if (center != null) {
+            if (!isOwner) center.visibility = View.GONE
+            else if (controlsShown) center.visibility = View.VISIBLE
         }
+        listBtn?.visibility = if (isOwner) View.VISIBLE else View.GONE
+        loopBtn?.visibility = if (isOwner) View.VISIBLE else View.GONE
+        progressLine?.interactive = isOwner
         updatePlayPauseIcon()
         updateEmpty()
     }
@@ -740,7 +773,8 @@ class RoomWatchPlayer(
 
     private fun showControls(show: Boolean) {
         controlsShown = show
-        val bars = listOfNotNull(topBar, if (isOwner) bottomBar else null)
+        val bars = listOfNotNull(topBar, bottomBar, if (isOwner) centerBar else null)
+        if (!show) volumeSeek?.visibility = View.GONE
         for (v in bars) {
             if (show) {
                 v.visibility = View.VISIBLE
@@ -757,7 +791,7 @@ class RoomWatchPlayer(
         controlsJob?.cancel()
         controlsJob = scope.launch {
             delay(3200)
-            if (visible) showControls(false)
+            if (visible && !scrubbing) showControls(false)
         }
     }
 
@@ -773,6 +807,20 @@ class RoomWatchPlayer(
     private fun ownerSeek(delta: Int) {
         if (!isOwner) return
         web?.evaluateJavascript("ownerSeek($delta)", null)
+    }
+
+    private fun ownerSeekTo(seconds: Double) {
+        if (!isOwner) return
+        web?.evaluateJavascript("ownerSeekTo($seconds)", null)
+    }
+
+    private fun fmtTime(sec: Double): String {
+        val t = sec.toLong().coerceAtLeast(0L)
+        val h = t / 3600
+        val m = (t % 3600) / 60
+        val ss = t % 60
+        return if (h > 0) String.format(java.util.Locale.US, "%d:%02d:%02d", h, m, ss)
+        else String.format(java.util.Locale.US, "%02d:%02d", m, ss)
     }
 
     private fun selectVideo(id: String, title: String) {
@@ -826,8 +874,12 @@ class RoomWatchPlayer(
                 updatePlayPauseIcon()
                 if (state == 1) applyVolume() // المشغل أحياناً يعيد الصوت الافتراضي عند بدء فيديو جديد
                 if (state == 0 && isOwner && visible) {
-                    desired = "paused"
-                    persist("paused", seconds)
+                    if (loopOn) {
+                        web?.evaluateJavascript("ownerRestart()", null)
+                    } else {
+                        desired = "paused"
+                        persist("paused", seconds)
+                    }
                 }
             }
         }
@@ -838,7 +890,11 @@ class RoomWatchPlayer(
                 if (released) return@runOnUiThread
                 playerCode = state
                 curTime = seconds
-                progressFill?.scaleX = if (duration > 0) (seconds / duration).toFloat().coerceIn(0f, 1f) else 0f
+                curDuration = duration
+                if (!scrubbing) {
+                    progressLine?.progress = if (duration > 0) (seconds / duration).toFloat() else 0f
+                }
+                timeView?.text = fmtTime(seconds) + " / " + fmtTime(duration)
                 updatePlayPauseIcon()
                 val now = SystemClock.elapsedRealtime()
                 if (isOwner) {
@@ -897,7 +953,8 @@ class RoomWatchPlayer(
           var current='';
           try{current=ytPlayer.getVideoData().video_id||'';}catch(e){}
           var start=Math.max(0,time||0);
-          if(id && current!==id){            if(state==='playing'){ytPlayer.loadVideoById({videoId:id,startSeconds:start});}
+          if(id && current!==id){
+            if(state==='playing'){ytPlayer.loadVideoById({videoId:id,startSeconds:start});}
             else{ytPlayer.cueVideoById({videoId:id,startSeconds:start});}
             return;
           }
@@ -923,11 +980,23 @@ class RoomWatchPlayer(
           if(s===1||s===3){ytPlayer.pauseVideo();BakWatch.onCommand('paused',ytPlayer.getCurrentTime()||0);}
           else{ytPlayer.playVideo();BakWatch.onCommand('playing',ytPlayer.getCurrentTime()||0);}
         }
+        function ownerSeekTo(t){
+          if(!ytPlayer)return;
+          t=Math.max(0,t||0);
+          ytPlayer.seekTo(t,true);
+          var s=ytPlayer.getPlayerState();
+          BakWatch.onCommand((s===1||s===3)?'playing':'paused',t);
+        }
+        function ownerRestart(){
+          if(!ytPlayer)return;
+          ytPlayer.seekTo(0,true);
+          ytPlayer.playVideo();
+          BakWatch.onCommand('playing',0);
+        }
         function ownerSeek(delta){
           if(!ytPlayer)return;
           var t=Math.max(0,(ytPlayer.getCurrentTime()||0)+delta);
-          ytPlayer.seekTo(t,true);
-          var s=ytPlayer.getPlayerState();
+          ytPlayer.seekTo(t,true);          var s=ytPlayer.getPlayerState();
           BakWatch.onCommand((s===1||s===3)?'playing':'paused',t);
         }
         var tag=document.createElement('script');tag.src='https://www.youtube.com/iframe_api';
@@ -1138,6 +1207,18 @@ private class WatchGlyph(context: Context, var kind: Int) : View(context) {
         const val SEARCH = 7
         const val VOLUME = 8
         const val MUTE = 9
+        const val POWER = 10
+        const val LIST = 11
+        const val SKIP_PREV = 12
+        const val SKIP_NEXT = 13
+        const val LOOP = 14
+    }
+
+    fun setTint(c: Int) {
+        stroke.color = c
+        fill.color = c
+        text.color = c
+        invalidate()
     }
 
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1250,11 +1331,119 @@ private class WatchGlyph(context: Context, var kind: Int) : View(context) {
                     c.drawLine(x0, cy + s * 0.4f, x1, cy - s * 0.4f, stroke)
                 }
             }
+            POWER -> {
+                val r = s * 1.0f
+                c.drawArc(RectF(cx - r, cy - r, cx + r, cy + r), -60f, 300f, false, stroke)
+                c.drawLine(cx, cy - r * 1.1f, cx, cy - r * 0.1f, stroke)
+            }
+            LIST -> {
+                val dotR = stroke.strokeWidth * 0.7f
+                for (i in -1..1) {
+                    val y = cy + i * s * 0.75f
+                    c.drawCircle(cx - s * 1.0f, y, dotR, fill)
+                    c.drawLine(cx - s * 0.45f, y, cx + s * 1.0f, y, stroke)
+                }
+            }
+            SKIP_PREV -> {
+                val r = s * 0.1f
+                c.drawRoundRect(RectF(cx - s * 0.95f, cy - s * 0.8f, cx - s * 0.6f, cy + s * 0.8f), r, r, fill)
+                path.reset()
+                path.moveTo(cx - s * 0.4f, cy)
+                path.lineTo(cx + s * 0.95f, cy - s * 0.8f)
+                path.lineTo(cx + s * 0.95f, cy + s * 0.8f)
+                path.close()
+                c.drawPath(path, fill)
+            }
+            SKIP_NEXT -> {
+                val r = s * 0.1f
+                c.drawRoundRect(RectF(cx + s * 0.6f, cy - s * 0.8f, cx + s * 0.95f, cy + s * 0.8f), r, r, fill)
+                path.reset()
+                path.moveTo(cx + s * 0.4f, cy)
+                path.lineTo(cx - s * 0.95f, cy - s * 0.8f)
+                path.lineTo(cx - s * 0.95f, cy + s * 0.8f)
+                path.close()
+                c.drawPath(path, fill)
+            }
+            LOOP -> {
+                val r = s * 0.95f
+                c.drawArc(RectF(cx - r, cy - r, cx + r, cy + r), -40f, 270f, false, stroke)
+                // رأس السهم عند نهاية القوس (زاوية 230°) متجهاً باتجاه الدوران
+                val a = Math.toRadians(230.0)
+                val ex = cx + r * Math.cos(a).toFloat()
+                val ey = cy + r * Math.sin(a).toFloat()
+                val dx = (-Math.sin(a)).toFloat()
+                val dy = Math.cos(a).toFloat()
+                val px = Math.cos(a).toFloat()
+                val py = Math.sin(a).toFloat()
+                val hs = s * 0.6f
+                path.reset()
+                path.moveTo(ex + dx * hs * 1.1f, ey + dy * hs * 1.1f)
+                path.lineTo(ex - dx * hs * 0.2f + px * hs * 0.85f, ey - dy * hs * 0.2f + py * hs * 0.85f)
+                path.lineTo(ex - dx * hs * 0.2f - px * hs * 0.85f, ey - dy * hs * 0.2f - py * hs * 0.85f)
+                path.close()
+                c.drawPath(path, fill)
+            }
             SEARCH -> {
                 val r = s * 0.62f
                 c.drawCircle(cx - s * 0.18f, cy - s * 0.18f, r, stroke)
                 c.drawLine(cx + s * 0.28f, cy + s * 0.28f, cx + s * 0.9f, cy + s * 0.9f, stroke)
             }
         }
+    }
+}
+
+/** خط التقدم الرفيع أسفل الفيديو (مثل BIGO): خط شفاف + تعبئة بيضاء + نقطة. السحب للمالك فقط. */
+private class WatchProgressLine(context: Context) : View(context) {
+    var progress = 0f
+        set(v) {
+            field = v.coerceIn(0f, 1f)
+            invalidate()
+        }
+    var interactive = false
+    var onScrub: ((Boolean) -> Unit)? = null
+    var onSeek: ((Float) -> Unit)? = null
+
+    private val d = resources.displayMetrics.density
+    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(95, 255, 255, 255) }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(235, 255, 255, 255) }
+    private var dragging = false
+
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val thumbR = (if (dragging) 5f else 3.5f) * d
+        val y = h - 4f * d
+        val half = 0.8f * d
+        c.drawRect(0f, y - half, w, y + half, track)
+        val x = (w * progress).coerceIn(thumbR, w - thumbR)
+        c.drawRect(0f, y - half, x, y + half, fill)
+        c.drawCircle(x, y, thumbR, fill)
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+        if (!interactive) return false
+        val frac = (e.x / width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+        when (e.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
+                dragging = true
+                onScrub?.invoke(true)
+                progress = frac
+            }
+            android.view.MotionEvent.ACTION_MOVE -> progress = frac
+            android.view.MotionEvent.ACTION_UP -> {
+                dragging = false
+                progress = frac
+                onSeek?.invoke(frac)
+                onScrub?.invoke(false)
+            }
+            android.view.MotionEvent.ACTION_CANCEL -> {
+                dragging = false
+                onScrub?.invoke(false)
+                invalidate()
+            }
+        }
+        return true
     }
 }
