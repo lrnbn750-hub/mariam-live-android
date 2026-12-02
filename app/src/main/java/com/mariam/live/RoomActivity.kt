@@ -4993,7 +4993,8 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   startActivity(Intent.createChooser(send,"مشاركة البث"))
  }
  private fun leaveRoom(){
-  if(leaving)return  if(isOwner){
+  if(leaving)return
+  if(isOwner){
    showChoiceSheet("إدارة الغرفة","يمكنك العودة إلى الصفحة الرئيسية من زر البيت مع استمرار الغرفة، أو إغلاقها نهائياً.",listOf(
     SheetOption("إغلاق الغرفة نهائياً",1){closeRoomNow()},
     SheetOption("إلغاء",2){}))
