@@ -1509,15 +1509,17 @@ class RoomActivity : Activity() {
       }catch(_:Exception){ /* Keep the last known skin if the optional lookup is unavailable. */ }
      }
     }
+    val matchedServerMessageIndexes=HashSet<Int>()
     for(index in pendingRoomChatMessages.indices.reversed()){
      val pending=pendingRoomChatMessages[index]
-     var confirmed=false
+     var matchedIndex=-1
      for(messageIndex in messages.length()-1 downTo (messages.length()-8).coerceAtLeast(0)){
+      if(matchedServerMessageIndexes.contains(messageIndex))continue
       val serverMessage=messages.optJSONObject(messageIndex)?:continue
       val senderId=serverMessage.optString("user_id").ifBlank{serverMessage.optString("sender_id")}
-      if(senderId==currentUserId && serverMessage.optString("message")==pending.text){confirmed=true;break}
+      if(senderId==currentUserId && serverMessage.optString("message")==pending.text){matchedIndex=messageIndex;break}
      }
-     if(confirmed)pendingRoomChatMessages.removeAt(index)
+     if(matchedIndex>=0){matchedServerMessageIndexes.add(matchedIndex);pendingRoomChatMessages.removeAt(index)}
     }
     lastChatMessageKey=messages.optJSONObject(messages.length()-1)?.let{chatMessageKey(it)}.orEmpty()
     val activeJoinNotices=joinNotices.takeLast(12)
@@ -1759,7 +1761,8 @@ class RoomActivity : Activity() {
    Toast.makeText(this,"الحد الأقصى 500 حرف",Toast.LENGTH_SHORT).show()
    return
   }
-  pendingRoomChatMessages.add(PendingRoomChatMessage(message))
+  val pendingMessage=PendingRoomChatMessage(message)
+  pendingRoomChatMessages.add(pendingMessage)
   chatInput.setText("")
   collapseRoomComposer()
   lastRenderedChatSignature=""
@@ -1774,13 +1777,13 @@ class RoomActivity : Activity() {
      loadRoomMessages()
      broadcastRoomSync("chat")
     }else{
-     pendingRoomChatMessages.removeAll{it.text==message}
+     pendingRoomChatMessages.remove(pendingMessage)
      lastRenderedChatSignature=""
      loadRoomMessages()
      Toast.makeText(this@RoomActivity,result.body.optString("error","تعذر إرسال الرسالة"),Toast.LENGTH_SHORT).show()
     }
    }catch(_:Exception){
-    pendingRoomChatMessages.removeAll{it.text==message}
+    pendingRoomChatMessages.remove(pendingMessage)
     lastRenderedChatSignature=""
     loadRoomMessages()
     Toast.makeText(this@RoomActivity,"تعذر الاتصال بالخادم؛ لم تُرسل الرسالة",Toast.LENGTH_SHORT).show()
