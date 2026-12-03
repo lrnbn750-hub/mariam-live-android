@@ -552,9 +552,9 @@ class RoomActivity : Activity() {
    roomRoot.setOnApplyWindowInsetsListener{_,insets->
     val imeVisible=insets.isVisible(android.view.WindowInsets.Type.ime())
     val imeBottom=insets.getInsets(android.view.WindowInsets.Type.ime()).bottom
-    roomComposer.translationY= -imeBottom.toFloat()
-    if(imeVisible) window.decorView.systemUiVisibility=View.SYSTEM_UI_FLAG_VISIBLE
-    else hidePhoneNavigation()
+    roomComposer.translationY=if(imeVisible) -imeBottom.toFloat() else 0f
+    // Restore immersive room mode after the keyboard has fully closed.
+    if(!imeVisible) roomRoot.post { if(!isFinishing && !pipModeActive) hidePhoneNavigation() }
     insets
    }
    roomRoot.requestApplyInsets()
@@ -1399,8 +1399,8 @@ class RoomActivity : Activity() {
    return
   }
   composerExpanded=true
-  window.decorView.systemUiVisibility=View.SYSTEM_UI_FLAG_VISIBLE
-  window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+  // Keep immersive mode while typing; the IME inset listener moves the composer.
+  window.setSoftInputMode(if(Build.VERSION.SDK_INT>=30) android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING else android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
   chatIcon.visibility=View.GONE
   micControl.visibility=View.GONE
   cameraControl.visibility=View.GONE
