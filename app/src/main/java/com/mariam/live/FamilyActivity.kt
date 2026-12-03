@@ -115,64 +115,251 @@ class FamilyActivity : Activity() {
         }
     }
 
+    // ======== تصميم قائمة العوائل (لمن ليس في عائلة) ========
+    private val gold = Color.rgb(226, 167, 86)
+    private val imageExecutor = Executors.newFixedThreadPool(3)
+    private var sortBattle = false
+    private var searchQuery = ""
+    private var allRows = JSONArray()
+    private var podiumBox: LinearLayout? = null
+    private var listBox: LinearLayout? = null
+
+    private fun fmt(n: Long): String = when {
+        n >= 1_000_000 -> String.format(java.util.Locale.US, "%.1fM", n / 1_000_000.0)
+        n >= 1_000 -> String.format(java.util.Locale.US, "%.1fK", n / 1_000.0)
+        else -> n.toString()
+    }
+    private fun scoreOf(f: JSONObject): Long =
+        if (sortBattle) f.optLong("battle_points", f.optLong("points", 0)) else f.optLong("points", 0)
+
+    private inner class HexView(ctx: android.content.Context, private val strokeColor: Int) : View(ctx) {
+        var bitmap: android.graphics.Bitmap? = null
+            set(v) { field = v; invalidate() }
+        var letter: String = "♛"
+        private val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(20, 20, 20) }
+        private val line = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.STROKE; color = strokeColor; strokeWidth = dp(2).toFloat()
+        }
+        private val txt = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = gold; textAlign = android.graphics.Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD
+        }
+        override fun onDraw(c: android.graphics.Canvas) {
+            val w = width.toFloat(); val h = height.toFloat(); val s = line.strokeWidth
+            val p = android.graphics.Path().apply {
+                moveTo(w / 2, s); lineTo(w - s, h * 0.25f); lineTo(w - s, h * 0.75f)
+                lineTo(w / 2, h - s); lineTo(s, h * 0.75f); lineTo(s, h * 0.25f); close()
+            }
+            c.drawPath(p, fill)
+            val b = bitmap
+            if (b != null) {
+                c.save(); c.clipPath(p)
+                c.drawBitmap(b, null, android.graphics.RectF(0f, 0f, w, h), null)
+                c.restore()
+            } else {
+                txt.textSize = h * 0.4f
+                c.drawText(letter, w / 2, h / 2 + txt.textSize / 3, txt)
+            }
+            c.drawPath(p, line)
+        }
+    }
+
+    private fun hexAvatar(f: JSONObject, size: Int, stroke: Int): HexView {
+        val v = HexView(this, stroke)
+        val name = f.optString("name", "")
+        if (name.isNotBlank()) v.letter = name.take(1)
+        val url = listOf("avatar", "logo", "image", "avatar_url").map { f.optString(it) }
+            .firstOrNull { it.startsWith("http") }
+        if (url != null) imageExecutor.execute {
+            try {
+                val bmp = android.graphics.BitmapFactory.decodeStream(java.net.URL(url).openStream())
+                runOnUiThread { v.bitmap = bmp }
+            } catch (_: Exception) {}
+        }
+        v.layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
+        return v
+    }
+
+    private fun joinFamily(f: JSONObject, button: View) {
+        val id = f.optLong("id", f.optLong("family_id", 0))
+        if (id <= 0) {
+            Toast.makeText(this, "معرّف العائلة غير صالح", Toast.LENGTH_SHORT).show(); return
+        }
+        button.isEnabled = false
+        call("/api/families/" + id + "/requests", "POST") { result ->
+            Toast.makeText(this, message(result), Toast.LENGTH_LONG).show()
+            button.isEnabled = true
+            if (result != null && result.status in 200..299) refresh()
+        }
+    }
+
+    private fun sortedFiltered(): List<JSONObject> {
+        val list = ArrayList<JSONObject>()
+        for (i in 0 until allRows.length()) allRows.optJSONObject(i)?.let { list.add(it) }
+        list.sortByDescending { scoreOf(it) }
+        return list
+    }
+
+    private fun podiumCard(f: JSONObject, rank: Int): View {
+        val (top, bottom, stroke) = when (rank) {
+            1 -> Triple(Color.rgb(245, 214, 120), Color.rgb(196, 160, 60), Color.rgb(255, 224, 130))
+            2 -> Triple(Color.rgb(150, 195, 255), Color.rgb(90, 130, 235), Color.rgb(190, 220, 255))
+            else -> Triple(Color.rgb(224, 150, 105), Color.rgb(170, 95, 60), Color.rgb(240, 180, 140))
+        }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(top, bottom))
+                .apply { cornerRadius = dp(18).toFloat() }
+            setPadding(dp(6), dp(10), dp(6), dp(10))
+        }
+        card.addView(text("TOP$rank", 14f, Color.WHITE, true).apply { gravity = Gravity.CENTER })
+        gap(card, 4)
+        card.addView(hexAvatar(f, if (rank == 1) 78 else 64, stroke))
+        gap(card, 6)
+        card.addView(text(f.optString("name", "عائلة"), 13f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+        })
+        card.addView(text("🔥 " + fmt(scoreOf(f)), 12f, Color.WHITE).apply { gravity = Gravity.CENTER })
+        gap(card, 6)
+        card.addView(TextView(this).apply {
+            text = "+"; textSize = 20f; gravity = Gravity.CENTER; setTextColor(Color.rgb(120, 120, 120))
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.argb(200, 255, 255, 255)) }
+            setOnClickListener { joinFamily(f, this) }
+        }, LinearLayout.LayoutParams(dp(38), dp(38)))
+        return card
+    }
+
+    private fun familyRow(f: JSONObject, rank: Int): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(0, dp(10), 0, dp(10))
+        }
+        row.addView(text(rank.toString(), 16f, muted).apply { gravity = Gravity.CENTER },
+            LinearLayout.LayoutParams(dp(30), -2))
+        row.addView(hexAvatar(f, 62, gold))
+        val info = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), 0, dp(10), 0)
+        }
+        info.addView(text(f.optString("name", "عائلة"), 15f, ink, true).apply {
+            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+        })
+        val count = f.optInt("members_count", f.optInt("member_count", 0))
+        val max = f.optInt("max_members", f.optInt("capacity", 0))
+        info.addView(text("عضو: " + count + (if (max > 0) "/$max" else ""), 13f, muted))
+        info.addView(text("إجمالي نقاط النزال: " + fmt(scoreOf(f)), 12f, muted))
+        row.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(actionButton("انضم  ＋").apply {
+            background = shape(gold, 22)
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            setOnClickListener { joinFamily(f, this) }
+        })
+        return row
+    }
+
+    private fun refreshLists() {
+        val podium = podiumBox ?: return
+        val list = listBox ?: return
+        podium.removeAllViews(); list.removeAllViews()
+        val sorted = sortedFiltered()
+        if (sorted.isEmpty()) {
+            list.addView(text("لا توجد عوائل متاحة حالياً", 14f, muted)); return
+        }
+        // ترتيب العرض في RTL: TOP2 يمين، TOP1 وسط، TOP3 يسار
+        val order = listOf(1, 0, 2).filter { it < sorted.size }
+        for (idx in order) {
+            val lp = LinearLayout.LayoutParams(0, if (idx == 0) dp(205) else dp(180), 1f).apply {
+                marginStart = dp(4); marginEnd = dp(4)
+            }
+            podium.addView(podiumCard(sorted[idx], idx + 1), lp)
+        }
+        val q = searchQuery.trim().lowercase()
+        for (i in 3 until sorted.size) {
+            val f = sorted[i]
+            if (q.isNotEmpty() && !f.optString("name").lowercase().contains(q) &&
+                !f.optString("family_code").lowercase().contains(q)) continue
+            list.addView(familyRow(f, i + 1))
+            list.addView(View(this).apply { setBackgroundColor(Color.rgb(238, 238, 238)) },
+                LinearLayout.LayoutParams(-1, dp(1)))
+        }
+    }
+
+    private fun tab(label: String, selected: Boolean, onClick: () -> Unit) = TextView(this).apply {
+        text = label; textSize = 14f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+        setTextColor(if (selected) Color.WHITE else muted)
+        background = shape(if (selected) gold else Color.rgb(240, 242, 245), 22)
+        setPadding(dp(20), dp(10), dp(20), dp(10))
+        setOnClickListener { onClick() }
+    }
+
     private fun render(rows: JSONArray) {
         body.removeAllViews()
         val mine = myFamily
-        if (mine != null) {
-            renderMine(mine)
-            return
-        }
-        body.addView(text("العوائل", 25f, ink, true))
-        gap(body, 5)
-        body.addView(text("اكتشف العوائل واطلب الانضمام إلى إحداها", 13f, muted))
-        gap(body, 16)
-        if (canCreate) {
-            val createFamilyButton = actionButton("＋ إنشاء عائلة")
-            body.addView(createFamilyButton, LinearLayout.LayoutParams(-1, dp(48)))
-            createFamilyButton.setOnClickListener { createDialog() }
-            gap(body, 14)
-        } else {
-            val hint = text("إنشاء العائلة متاح لمالك وكالة معتمدة أو صاحب SVIP فعال", 12f, muted)
-            hint.background = shape(Color.WHITE, 12)
-            hint.setPadding(dp(12), dp(12), dp(12), dp(12))
-            body.addView(hint)
-            gap(body, 14)
-        }
-        if (rows.length() == 0) {
-            body.addView(text("لا توجد عوائل متاحة حالياً", 14f, muted))
-            return
-        }
-        for (i in 0 until rows.length()) {
-            val f = rows.optJSONObject(i) ?: continue
-            val card = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                background = shape(Color.WHITE, 17)
-                setPadding(dp(15), dp(14), dp(15), dp(14))
-            }
-            card.addView(text("♛  " + f.optString("name", "عائلة"), 17f, ink, true))
-            gap(card, 6)
-            card.addView(text("المستوى " + f.optInt("level", 1) + "  •  " +
-                f.optLong("points", 0) + " نقطة", 12f, muted))
-            val familyCode = f.optString("family_code")
-            if (familyCode.isNotBlank()) card.addView(text("رمز العائلة: " + familyCode, 12f, muted))
-            gap(card, 11)
-            val join = actionButton("طلب انضمام", false)
-            card.addView(join, LinearLayout.LayoutParams(-1, dp(43)))
-            val id = f.optLong("id", f.optLong("family_id", 0))
-            join.setOnClickListener {
-                if (id <= 0) {
-                    Toast.makeText(this, "معرّف العائلة غير صالح", Toast.LENGTH_SHORT).show()
-                } else {
-                    join.isEnabled = false
-                    call("/api/families/" + id + "/requests", "POST") { result ->
-                        Toast.makeText(this, message(result), Toast.LENGTH_LONG).show()
-                        join.isEnabled = true
-                        if (result != null && result.status in 200..299) refresh()
-                    }
+        if (mine != null) { renderMine(mine); return }
+        allRows = rows
+
+        // العنوان + البحث
+        val titleRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        titleRow.addView(View(this).apply { background = shape(gold, 3) }, LinearLayout.LayoutParams(dp(4), dp(24)))
+        titleRow.addView(text("قائمة العائلة", 21f, ink, true).apply { setPadding(dp(8), 0, dp(8), 0) })
+        body.addView(titleRow)
+        gap(body, 12)
+        val search = EditText(this).apply {
+            hint = "🔍  بحث عن عائلة"; textSize = 14f; maxLines = 1; setSingleLine(true)
+            background = shape(Color.WHITE, 14)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun afterTextChanged(s: android.text.Editable?) {
+                    searchQuery = s?.toString() ?: ""; refreshLists()
                 }
-            }
-            body.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            })
         }
+        body.addView(search, LinearLayout.LayoutParams(-1, dp(46)))
+        gap(body, 12)
+
+        // التبويبات
+        val tabs = LinearLayout(this).apply { layoutDirection = View.LAYOUT_DIRECTION_RTL }
+        fun rebuildTabs() {
+            tabs.removeAllViews()
+            tabs.addView(tab("هيبة العائلة", !sortBattle) { sortBattle = false; rebuildTabs(); refreshLists() })
+            tabs.addView(View(this), LinearLayout.LayoutParams(dp(8), 1))
+            tabs.addView(tab("ترتيب النزال", sortBattle) { sortBattle = true; rebuildTabs(); refreshLists() })
+        }
+        rebuildTabs()
+        body.addView(tabs)
+        gap(body, 14)
+
+        // زر الإنشاء (إن كان متاحاً)
+        if (canCreate) {
+            val create = actionButton("＋ إنشاء عائلة").apply { background = shape(gold, 12) }
+            body.addView(create, LinearLayout.LayoutParams(-1, dp(46)))
+            create.setOnClickListener { createDialog() }
+            gap(body, 14)
+        }
+
+        // منصّة أفضل 3 (خلفية كريمية)
+        val podium = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.BOTTOM
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            background = shape(Color.rgb(253, 247, 238), 20)
+            setPadding(dp(6), dp(14), dp(6), dp(14))
+        }
+        podiumBox = podium
+        body.addView(podium, LinearLayout.LayoutParams(-1, -2))
+        gap(body, 8)
+
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        listBox = list
+        body.addView(list, LinearLayout.LayoutParams(-1, -2))
+        refreshLists()
     }
 
     private fun promptPublicId(title: String, hint: String, onSubmit: (String) -> Unit) {
@@ -424,6 +611,7 @@ class FamilyActivity : Activity() {
 
     override fun onDestroy() {
         executor.shutdown()
+        imageExecutor.shutdown()
         super.onDestroy()
     }
 }
