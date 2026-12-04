@@ -3,6 +3,7 @@ const path = require("path");
 
 module.exports = function registerGiftRoutes(app, db, authenticateToken) {
   // Public, read-only animation files are stored on the VPS, never bundled in the APK.
+  // Deploy workflow keeps this directory synchronized with backend/gift-assets.
   // Versioned URLs let clients/CDN cache assets safely for one year.
   app.get("/gift-assets/:filename", (req, res) => {
     const filename = String(req.params.filename || "");
