@@ -63,6 +63,10 @@ class RoomActivity : Activity() {
  private var screenShareActive=false
  private var screenShareHeartbeatJob:Job?=null
  private val screenShareRequestCode=8213
+ // Screen-share stage (BIGO-style): one renderer shared by all viewers, including the sharer.
+ private val screenTracks=HashMap<String,VideoTrack>()
+ private var screenRenderer:TextureViewRenderer?=null
+ private var screenRendererTrack:VideoTrack?=null
  private val cameraTracks=HashMap<String,VideoTrack>()
  private val cameraRenderers=HashMap<String,TextureViewRenderer>()
  private val cameraRendererTracks=HashMap<String,VideoTrack>()
@@ -993,8 +997,7 @@ class RoomActivity : Activity() {
     background=GradientDrawable().apply{cornerRadius=dp(27).toFloat();setColor(Color.argb(85,0,0,0))}
    }
    val avatarFrame=FrameLayout(this).apply{
-    setPadding(dp(2),dp(2),dp(2),dp(2))
-    background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.TRANSPARENT);setStroke(dp(2),Color.argb(235,255,196,64))}
+    setPadding(dp(2),dp(2),dp(2),dp(2))    background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.TRANSPARENT);setStroke(dp(2),Color.argb(235,255,196,64))}
    }
    ownerAvatarView=ImageView(this).apply{
     scaleType=ImageView.ScaleType.CENTER_CROP
@@ -1993,8 +1996,7 @@ class RoomActivity : Activity() {
    return
   }
   scope.launch{
-   try{
-    val bitmap=withContext(Dispatchers.IO){
+   try{    val bitmap=withContext(Dispatchers.IO){
      val connection=java.net.URL(url).openConnection()
      connection.connectTimeout=10000
      connection.readTimeout=15000
@@ -2032,11 +2034,15 @@ class RoomActivity : Activity() {
   speakerWaveViews.clear()
   val cameraMode=roomMode=="camera"
   if(cameraMode){drawCameraSeats();return}
+  val screenTrack=activeScreenShareTrack()
+  if(screenTrack==null)disposeScreenRenderer()
+  // With a screen share: seats go in a 2-column strip on the left, the shared screen fills the right.
+  val seatsHost=if(screenTrack!=null)LinearLayout(this).apply{orientation=LinearLayout.VERTICAL} else grid
   val visibleSeats=if(cameraMode)cameraSeats else seats
   // Render the authoritative audio-seat array returned by the server.
   // This preserves legacy 4/6/8-seat rooms and supports 15-seat rooms.
   val visibleCount=if(cameraMode)cameraSeatCount.coerceIn(4,6) else visibleSeats.length().coerceIn(2,15)
-  val columns=if(cameraMode && visibleCount==4)2 else if(cameraMode)3 else if(visibleCount>8)5 else 4
+  val columns=if(screenTrack!=null)2 else if(cameraMode && visibleCount==4)2 else if(cameraMode)3 else if(visibleCount>8)5 else 4
   val rows=(visibleCount+columns-1)/columns
   for(row in 0 until rows){
    val line=LinearLayout(this).apply{
@@ -2238,7 +2244,14 @@ class RoomActivity : Activity() {
      setMargins(dp(ROOM_SEAT_HORIZONTAL_MARGIN_DP),dp(ROOM_SEAT_VERTICAL_MARGIN_DP),dp(ROOM_SEAT_HORIZONTAL_MARGIN_DP),dp(ROOM_SEAT_VERTICAL_MARGIN_DP))
      })
    }
-   grid.addView(line,LinearLayout.LayoutParams(-1,-2))
+   seatsHost.addView(line,LinearLayout.LayoutParams(-1,-2))
+  }
+  if(screenTrack!=null){
+   val total=rows*(dp(ROOM_SEAT_TILE_HEIGHT_DP)+2*dp(ROOM_SEAT_VERTICAL_MARGIN_DP))
+   val row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;layoutDirection=View.LAYOUT_DIRECTION_LTR}
+   row.addView(seatsHost,LinearLayout.LayoutParams(-2,-1))
+   row.addView(buildScreenStage(screenTrack),LinearLayout.LayoutParams(0,-1,1f))
+   grid.addView(row,LinearLayout.LayoutParams(-1,total))
   }
  }
  // ===================== Camera rooms: BIGO-style layouts =====================
@@ -2772,8 +2785,12 @@ class RoomActivity : Activity() {
      return@launch
     }
     val manager=getSystemService(android.content.Context.MEDIA_PROJECTION_SERVICE) as android.media.projection.MediaProjectionManager
+    val captureIntent=if(Build.VERSION.SDK_INT>=34){
+     // Entire default display only: skips the "one app / entire screen" chooser.
+     manager.createScreenCaptureIntent(android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay())
+    }else manager.createScreenCaptureIntent()
     @Suppress("DEPRECATION")
-    startActivityForResult(manager.createScreenCaptureIntent(),screenShareRequestCode)
+    startActivityForResult(captureIntent,screenShareRequestCode)
    }catch(e:Exception){
     releaseScreenShareLease()
     Toast.makeText(this@RoomActivity,e.message?: "تعذر طلب مشاركة الشاشة",Toast.LENGTH_LONG).show()
@@ -2843,6 +2860,7 @@ class RoomActivity : Activity() {
    }finally{
     screenShareActive=false
     releaseScreenShareLease()
+    drawSeats()
     Toast.makeText(this@RoomActivity,"تم إيقاف مشاركة الشاشة",Toast.LENGTH_SHORT).show()
    }
   }
@@ -2907,10 +2925,20 @@ class RoomActivity : Activity() {
        val identity=event.participant.identity?.value
        val video=event.track as? VideoTrack
        if(identity!=null && video!=null && event.publication.source==Track.Source.CAMERA){cameraTracks[identity]=video;drawSeats()}
+       if(identity!=null && video!=null && event.publication.source==Track.Source.SCREEN_SHARE){screenTracks[identity]=video;drawSeats()}
+      }
+      is RoomEvent.LocalTrackPublished->{
+       if(event.publication.source==Track.Source.SCREEN_SHARE){drawSeats()}
+      }
+      is RoomEvent.LocalTrackUnpublished->{
+       if(event.publication.source==Track.Source.SCREEN_SHARE){drawSeats()}
       }
       is RoomEvent.TrackUnsubscribed->{
        val identity=event.participant.identity?.value
-       if(identity!=null && event.track is VideoTrack){cameraTracks.remove(identity);drawSeats()}
+       if(identity!=null && event.track is VideoTrack){
+        if(event.publication.source==Track.Source.SCREEN_SHARE){screenTracks.remove(identity)}else{cameraTracks.remove(identity)}
+        drawSeats()
+       }
       }
       is RoomEvent.DataReceived->{
        if(event.topic=="bak.room.sync"){
@@ -2967,8 +2995,7 @@ class RoomActivity : Activity() {
   joinToastShowing=true
   val notice=pendingJoinToasts.removeAt(0)
   val isLevel100=notice.level>=100
-  val card=LinearLayout(this).apply{
-   orientation=LinearLayout.HORIZONTAL
+  val card=LinearLayout(this).apply{   orientation=LinearLayout.HORIZONTAL
    gravity=Gravity.CENTER_VERTICAL
    layoutDirection=View.LAYOUT_DIRECTION_RTL
    setPadding(dp(10),dp(8),dp(12),dp(8))
@@ -3967,8 +3994,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
    row.addView(label(title,16.5f,grayText).apply{gravity=Gravity.END or Gravity.CENTER_VERTICAL;textDirection=View.TEXT_DIRECTION_RTL},
     LinearLayout.LayoutParams(-2,-1).apply{marginStart=dp(10)})
    rowsBox.addView(row,LinearLayout.LayoutParams(-1,dp(46)))
-   if(divider)rowsBox.addView(View(this).apply{setBackgroundColor(Color.rgb(234,234,238))},
-    LinearLayout.LayoutParams(-1,dp(1)).apply{topMargin=dp(4);bottomMargin=dp(4)})
+   if(divider)rowsBox.addView(View(this).apply{setBackgroundColor(Color.rgb(234,234,238))},    LinearLayout.LayoutParams(-1,dp(1)).apply{topMargin=dp(4);bottomMargin=dp(4)})
   }
   fun plainValue(box:LinearLayout,text:String){
    if(text.isBlank())return
@@ -4676,6 +4702,59 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   }
  }
 
+ /** Returns the active screen-share track (local or remote) or null. */
+ private fun activeScreenShareTrack():VideoTrack?{
+  if(!::room.isInitialized || !connected)return null
+  (room.localParticipant.getTrackPublication(Track.Source.SCREEN_SHARE)?.track as? VideoTrack)?.let{return it}
+  for(p in room.remoteParticipants.values){
+   val t=p.getTrackPublication(Track.Source.SCREEN_SHARE)?.track as? VideoTrack
+   if(t!=null)return t
+  }
+  return screenTracks.values.firstOrNull()
+ }
+
+ private fun obtainScreenRenderer(track:VideoTrack):TextureViewRenderer{
+  var r=screenRenderer
+  if(r==null){
+   r=TextureViewRenderer(this)
+   room.initVideoRenderer(r)
+   // FIT keeps the whole phone screen visible without cropping.
+   r.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
+   screenRenderer=r
+  }
+  if(screenRendererTrack!==track){
+   try{screenRendererTrack?.removeRenderer(r)}catch(_:Exception){}
+   track.addRenderer(r)
+   screenRendererTrack=track
+  }
+  (r.parent as? android.view.ViewGroup)?.removeView(r)
+  return r
+ }
+
+ private fun disposeScreenRenderer(){
+  val r=screenRenderer?:return
+  try{screenRendererTrack?.removeRenderer(r)}catch(_:Exception){}
+  try{r.release()}catch(_:Exception){}
+  screenRenderer=null;screenRendererTrack=null
+ }
+
+ private fun buildScreenStage(track:VideoTrack):View{
+  val stage=FrameLayout(this).apply{
+   setBackgroundColor(Color.BLACK)
+   clipToOutline=true
+  }
+  stage.addView(obtainScreenRenderer(track),FrameLayout.LayoutParams(-1,-1))
+  if(screenShareActive){
+   stage.addView(TextView(this).apply{
+    text="أنت تشارك شاشتك"
+    setTextColor(Color.WHITE);textSize=11f
+    setPadding(dp(8),dp(3),dp(8),dp(3))
+    background=GradientDrawable().apply{cornerRadius=dp(10).toFloat();setColor(Color.argb(150,0,0,0))}
+   },FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.START).apply{setMargins(dp(6),dp(6),0,0)})
+  }
+  return stage
+ }
+
  private fun videoTrackFor(userId:String):VideoTrack?{
   if(!::room.isInitialized || !connected)return null
   // A locally disabled camera must immediately reveal the profile avatar.
@@ -4914,8 +4993,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
     list.setOnItemClickListener{_,_,position,_->val song=filtered[position];dialog.dismiss();startRoomMusic(song.uri)}
     search.addTextChangedListener(object:android.text.TextWatcher{
      override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}
-     override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){val q=s?.toString()?.trim().orEmpty();filtered.clear();filtered.addAll(if(q.isBlank())songs else songs.filter{it.title.contains(q,true)||it.artist.contains(q,true)});adapter.notifyDataSetChanged();status.text=if(filtered.isEmpty())"لا توجد نتائج مطابقة" else "\${filtered.size} أغنية"}
-     override fun afterTextChanged(s:android.text.Editable?){}
+     override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){val q=s?.toString()?.trim().orEmpty();filtered.clear();filtered.addAll(if(q.isBlank())songs else songs.filter{it.title.contains(q,true)||it.artist.contains(q,true)});adapter.notifyDataSetChanged();status.text=if(filtered.isEmpty())"لا توجد نتائج مطابقة" else "\${filtered.size} أغنية"}     override fun afterTextChanged(s:android.text.Editable?){}
     })
    }
   }
@@ -5076,6 +5154,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
      if(!started)throw Exception("تعذر نشر الشاشة إلى الغرفة")
      screenShareActive=true
      startScreenShareHeartbeat()
+     drawSeats()
      Toast.makeText(this@RoomActivity,"بدأت مشاركة الشاشة",Toast.LENGTH_SHORT).show()
     }catch(e:Exception){
      releaseScreenShareLease()
@@ -5501,6 +5580,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   activeSpeakerLevels.clear()
   speakerWaveViews.clear()
   disposeCameraRenderers()
+  disposeScreenRenderer()
   cameraTracks.clear()
   seatRefreshJob?.cancel()
   giftPoll?.cancel()
@@ -5912,8 +5992,7 @@ private class ChatFrameDrawable(
    spark.color=Color.argb(a,255,255,255)
    val r=radius*0.55f
    drawStar(c,rect.right-radius*0.9f,rect.top+strokeW*0.5f,r)
-   spark.color=Color.argb(a*170/255,255,255,255)
-   drawStar(c,rect.left+radius*0.8f,rect.bottom-strokeW*0.5f,r*0.7f)
+   spark.color=Color.argb(a*170/255,255,255,255)   drawStar(c,rect.left+radius*0.8f,rect.bottom-strokeW*0.5f,r*0.7f)
   }
  }
  override fun setAlpha(alpha:Int){a=alpha;invalidateSelf()}
