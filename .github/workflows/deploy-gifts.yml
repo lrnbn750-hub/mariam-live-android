@@ -1,0 +1,87 @@
+name: Deploy BAK LIVE Dynamic Gift Assets
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/bak-live-dynamic-gifts-2026-12-04
+    paths:
+      - .github/workflows/deploy-gifts.yml
+      - backend/gifts-route.js
+      - backend/gift-assets/**
+      - backend/gift-assets-migration.sql
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-gift-assets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+
+      - name: Configure SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.MARIAM_SERVER_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$SSH_PRIVATE_KEY"
+          install -m 700 -d ~/.ssh
+          printf '%s\\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H 185.174.252.118 >> ~/.ssh/known_hosts 2>/dev/null
+
+      - name: Upload gift assets and backend files
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes mariam-admin@185.174.252.118 'mkdir -p /tmp/bak-live-gifts'
+          scp -i ~/.ssh/id_ed25519 -o BatchMode=yes backend/gifts-route.js mariam-admin@185.174.252.118:/tmp/bak-live-gifts-route.js
+          scp -i ~/.ssh/id_ed25519 -o BatchMode=yes backend/gifts-migration.sql backend/gift-assets-migration.sql mariam-admin@185.174.252.118:/tmp/
+          scp -i ~/.ssh/id_ed25519 -o BatchMode=yes backend/gift-assets/*.svga mariam-admin@185.174.252.118:/tmp/bak-live-gifts/
+
+      - name: Install assets, update catalog and restart API
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes mariam-admin@185.174.252.118 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          cd /opt/mariam-live/backend
+
+          install -d -m 755 public/gifts
+          install -m 644 /tmp/bak-live-gifts/*.svga public/gifts/
+          install -m 640 /tmp/bak-live-gifts-route.js src/routes/gifts.js
+
+          ENV_FILE=""
+          for candidate in /opt/mariam-live/backend/.env /opt/mariam-live/.env /opt/mariam-live/backend/.env.production /opt/mariam-live/.env.production; do
+            if [ -r "$candidate" ] && grep -qE '^[[:space:]]*DB_NAME=' "$candidate"; then
+              ENV_FILE="$candidate"
+              break
+            fi
+          done
+
+          if [ -n "$ENV_FILE" ]; then
+            DB_NAME="$(node -e 'const p=require("dotenv").parse(require("fs").readFileSync(process.argv[1])); process.stdout.write(p.DB_NAME || "")' "$ENV_FILE")"
+            test -n "$DB_NAME"
+          else
+            DB_NAME=""
+            while IFS= read -r candidate; do
+              [ -n "$candidate" ] || continue
+              if sudo -n -u postgres psql -d "$candidate" -Atqc "SELECT to_regclass('public.room_gifts') IS NOT NULL" 2>/dev/null | grep -qx t; then
+                DB_NAME="$candidate"
+                break
+              fi
+            done < <(sudo -n -u postgres psql -Atqc "SELECT datname FROM pg_database WHERE datallowconn AND NOT datistemplate ORDER BY datname")
+            test -n "$DB_NAME" || { echo "Could not locate room_gifts database"; exit 21; }
+          fi
+
+          sudo -n -u postgres psql -v ON_ERROR_STOP=1 -d "$DB_NAME" -f /tmp/gift-assets-migration.sql
+          node --check src/routes/gifts.js
+
+          rm -rf /tmp/bak-live-gifts /tmp/bak-live-gifts-route.js /tmp/gift-assets-migration.sql /tmp/gifts-migration.sql
+          sudo -n /usr/local/sbin/restart-mariam-live
+          curl --retry 5 --retry-delay 2 --retry-connrefused -fsS https://nokiraq.duckdns.org/api/health
+          echo
+          echo "BAK LIVE dynamic gift assets deployed"
+          REMOTE
