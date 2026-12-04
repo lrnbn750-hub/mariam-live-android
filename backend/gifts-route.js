@@ -1,6 +1,24 @@
 const crypto = require("crypto");
+const path = require("path");
 
 module.exports = function registerGiftRoutes(app, db, authenticateToken) {
+  // Public, read-only animation files are stored on the VPS, never bundled in the APK.
+  // Versioned URLs let clients/CDN cache assets safely for one year.
+  app.get("/gift-assets/:filename", (req, res) => {
+    const filename = String(req.params.filename || "");
+    if (!/^[a-z0-9_-]{1,100}\\.svga$/i.test(filename)) {
+      return res.sendStatus(404);
+    }
+    const assetRoot = process.env.GIFT_ASSETS_DIR || "/opt/mariam-live/backend/public/gifts";
+    const assetPath = path.join(assetRoot, filename);
+    res.set("Cache-Control", "public, max-age=31536000, immutable");
+    res.type("application/octet-stream");
+    return res.sendFile(assetPath, { dotfiles: "deny" }, error => {
+      if (error && !res.headersSent) {
+        res.sendStatus(error.statusCode === 404 ? 404 : 500);
+      }
+    });
+  });
   const validId = value => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(value || ""));
 
   app.get("/api/gifts", authenticateToken, async (_req, res) => {
