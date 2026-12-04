@@ -15,7 +15,10 @@ This repository contains the additive migration and route module. The production
 5. Run a JavaScript syntax check and test with two test accounts in a private test room before restarting the production PM2 process.
 
 ## Gift economy
-The route reads `gift_earnings` and `platform_share` from `wallet_settings`. With the currently approved settings, one gift unit costs 500 recharge coins (based on 200 coins/USD), awards 1,000 diamonds, and credits the recipient with 125 USD cents in creator earnings. The platform share is the remaining 125 USD cents.
+
+The approved support conversion is 1,000 spendable coins = $5.00 and awards 1,000 diamonds to the host. The host receives 50% ($2.50). If the host belongs to an approved agency, the agency owner receives 12% ($0.60) and the platform receives 38% ($1.90). If the host has no approved agency, the platform receives the remaining 50% ($2.50). Agency commissions are credited atomically to the approved agency owner's withdrawable USD-cent balance and recorded in wallet transactions.
+
+Apply `gift-agency-revenue-migration.sql` after confirming the agency application and membership migrations are present. Deploy the matching `gifts-route.js`. Back up the production database first, then verify a test gift with both an agency member and a non-agency host before enabling sending.
 
 ## Important
 The starter catalog currently has empty `animation_url` values. Upload licensed, tested animation assets and update those URLs before enabling the gift UI. The room feed is cursor-based polling; a LiveKit data broadcast can replace it later if desired. No Android APK build or production deployment is included in this commit.
