@@ -164,9 +164,21 @@ class RoomActivity : Activity() {
  private var trendAnimator:android.animation.ValueAnimator?=null
  private var lastGiftEventId=0L
  private var giftFeedInitialized=false
- // Decoded entities are kept only while needed; downloaded source files remain in a bounded disk cache.
- private val giftSvgaCache=java.util.concurrent.ConcurrentHashMap<String,SVGAVideoEntity>()
+ // Keep at most two decoded SVGA entities in RAM (access-order LRU).
+ // The original .svga files remain in the bounded disk cache and can be decoded again when needed.
+ private val giftSvgaCache=object:LinkedHashMap<String,SVGAVideoEntity>(4,0.75f,true){
+  override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,SVGAVideoEntity>?):Boolean=size>2
+ }
+ private val giftSvgaCacheLock=Any()
  private val giftSvgaLoading=java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+ private fun getCachedGiftSvga(key:String):SVGAVideoEntity?=synchronized(giftSvgaCacheLock){giftSvgaCache[key]}
+ private fun putCachedGiftSvga(key:String,entity:SVGAVideoEntity){synchronized(giftSvgaCacheLock){giftSvgaCache[key]=entity}}
+ private fun clearGiftSvgaCache(){
+  synchronized(giftSvgaCacheLock){
+   giftSvgaCache.values.forEach{try{it.clear()}catch(_:Exception){}}
+   giftSvgaCache.clear()
+  }
+ }
  // ---- Gift combo (sender): floating "xN" button with a countdown ring ----
  private var comboView:FrameLayout?=null
  private var comboRing:ComboRingView?=null
@@ -3366,7 +3378,7 @@ class RoomActivity : Activity() {
      val url=it.animationUrl.trim()
      url.startsWith("https://",true) && url.substringBefore("?").endsWith(".svga",true)
     }
-    svgaGifts.take(8).forEach{gift->
+    svgaGifts.take(2).forEach{gift->
      if(!isActive || leaving || isFinishing || isDestroyed)return@launch
      preloadSvgaGiftAsset(gift.animationUrl.trim(),gift.id)
     }
@@ -3380,7 +3392,7 @@ class RoomActivity : Activity() {
  /** Download and decode one SVGA asset before it is needed by a received gift. */
  private fun preloadSvgaGiftAsset(remoteUrl:String,giftId:String){
   val cacheKey="$giftId|$remoteUrl"
-  if(giftSvgaCache.containsKey(cacheKey) || !giftSvgaLoading.add(cacheKey))return
+  if(getCachedGiftSvga(cacheKey)!=null || !giftSvgaLoading.add(cacheKey))return
   scope.launch{
    var source:java.io.FileInputStream?=null
    try{
@@ -3392,7 +3404,7 @@ class RoomActivity : Activity() {
      object:SVGAParser.ParseCompletion{
       override fun onComplete(videoItem:SVGAVideoEntity){
        try{input.close()}catch(_:Exception){}
-       giftSvgaCache[cacheKey]=videoItem
+       putCachedGiftSvga(cacheKey,videoItem)
        giftSvgaLoading.remove(cacheKey)
        android.util.Log.d("BAK_GIFT_PERF","SVGA_PRELOADED gift_id=$giftId")
       }
@@ -3571,11 +3583,11 @@ private fun showSvgaGiftOverlay(path:String,giftName:String,giftId:String){
    }
   }
  }
- giftSvgaCache[cacheKey]?.let{playPrepared(it);return}
+ getCachedGiftSvga(cacheKey)?.let{playPrepared(it);return}
  if(!giftSvgaLoading.add(cacheKey)){
   scope.launch{
    while(isActive && player.parent===roomOverlayLayer && !isFinishing && !isDestroyed){
-    giftSvgaCache[cacheKey]?.let{playPrepared(it);return@launch}
+    getCachedGiftSvga(cacheKey)?.let{playPrepared(it);return@launch}
     if(!giftSvgaLoading.contains(cacheKey)){removePending();return@launch}
     delay(50)
    }
@@ -5716,8 +5728,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   cameraTracks.clear()
   seatRefreshJob?.cancel()
   giftPoll?.cancel()
-  giftSvgaCache.values.forEach{try{it.clear()}catch(_:Exception){}}
-  giftSvgaCache.clear()
+  clearGiftSvgaCache()
   giftSvgaLoading.clear()
   // Navigation or Activity recreation must never be treated as an explicit room leave.
   // Keep the LiveKit session and server membership independent from this screen lifecycle.
