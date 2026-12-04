@@ -3489,8 +3489,8 @@ private fun playGiftAudio(giftId:String){
  if(!audioFile.isFile || !audioFile.canRead())return
  var media:MediaPlayer?=null
  try{
-  media=MediaPlayer()
-  val player=media
+  val player=MediaPlayer()
+  media=player
   giftAudioPlayers.add(player)
   player.setDataSource(audioFile.absolutePath)
   player.setOnPreparedListener{mp->try{mp.start()}catch(_:Exception){giftAudioPlayers.remove(mp);mp.release()}}
