@@ -3558,7 +3558,7 @@ private fun showSvgaGiftOverlay(path:String,giftName:String,giftId:String){
     player.callback=object:SVGACallback{
      override fun onFinished(){player.post{
       if(player.parent===roomOverlayLayer)roomOverlayLayer.removeView(player)
-      giftSvgaCache.remove(cacheKey)
+      // Keep the decoded entity in the room-session cache so repeated gifts play immediately.
      }}
      override fun onPause()=Unit
      override fun onRepeat()=Unit
