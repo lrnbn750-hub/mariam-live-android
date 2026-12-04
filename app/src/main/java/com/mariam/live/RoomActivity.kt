@@ -3366,11 +3366,11 @@ class RoomActivity : Activity() {
      val url=it.animationUrl.trim()
      url.startsWith("https://",true) && url.substringBefore("?").endsWith(".svga",true)
     }
-    svgaGifts.forEach{gift->
+    svgaGifts.take(8).forEach{gift->
      if(!isActive || leaving || isFinishing || isDestroyed)return@launch
      preloadSvgaGiftAsset(gift.animationUrl.trim(),gift.id)
     }
-   }catch(_:CancellationException){throw}
+   }catch(error:CancellationException){throw error}
    catch(error:Exception){
     android.util.Log.w("BAK_GIFT_PERF","gift animation preload failed: ${error.message}")
    }
@@ -3386,7 +3386,7 @@ class RoomActivity : Activity() {
    try{
     val file=loadCachedGiftSvga(remoteUrl)
     source=file.inputStream()
-    val input=source
+    val input=source ?: throw java.io.IOException("تعذر فتح ملف الهدية")
     SVGAParser(applicationContext).decodeFromInputStream(
      input,cacheKey,
      object:SVGAParser.ParseCompletion{
