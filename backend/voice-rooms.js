@@ -356,6 +356,7 @@ module.exports = (app, db, authenticateToken) => {
         "UPDATE voice_room_camera_seats SET user_id=NULL,is_muted=FALSE,assigned_at=NULL WHERE room_id=$1 AND user_id=$2",
         [req.params.roomId, req.userId]
       );
+      await db.query("DELETE FROM voice_room_screen_shares WHERE room_id=$1 AND user_id=$2", [req.params.roomId, req.userId]);
       await db.query(
         "DELETE FROM voice_room_presence WHERE room_id=$1 AND user_id=$2",
         [req.params.roomId, req.userId]
@@ -411,6 +412,7 @@ module.exports = (app, db, authenticateToken) => {
         await client.query("UPDATE voice_room_seats SET user_id=NULL,is_muted=FALSE,assigned_at=NULL WHERE room_id=$1",[roomId]);
         await client.query("UPDATE voice_room_camera_seats SET user_id=NULL,is_muted=FALSE,assigned_at=NULL WHERE room_id=$1",[roomId]);
         await client.query("DELETE FROM room_members WHERE room_id=$1",[roomId]);
+        await client.query("DELETE FROM voice_room_screen_shares WHERE room_id=$1",[roomId]);
         await client.query("DELETE FROM voice_room_presence WHERE room_id=$1",[roomId]);
         await client.query("COMMIT");
       } catch (error) {
@@ -428,6 +430,97 @@ module.exports = (app, db, authenticateToken) => {
     }
   });
 
+
+  // BAK LIVE screen sharing: one publisher per room, protected by a short renewable lease.
+  const validScreenShareRoomId = (value) =>
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(value || ""));
+
+  app.post("/api/voice-rooms/:roomId/screen-share/start", authenticateToken, async (req, res) => {
+    const roomId = String(req.params.roomId || "");
+    if (!validScreenShareRoomId(roomId)) return res.status(400).json({ error: "Invalid room ID" });
+    const client = await db.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [roomId]);
+      const member = await client.query(
+        `SELECT r.id FROM voice_rooms r
+         JOIN room_members m ON m.room_id=r.id
+         WHERE r.id=$1 AND r.status='active' AND m.user_id=$2 LIMIT 1`,
+        [roomId, req.userId]
+      );
+      if (!member.rows.length) {
+        await client.query("ROLLBACK");
+        return res.status(403).json({ error: "انضم إلى الغرفة أولاً" });
+      }
+      await client.query(
+        "DELETE FROM voice_room_screen_shares WHERE room_id=$1 AND last_seen_at < NOW()-INTERVAL '30 seconds'",
+        [roomId]
+      );
+      const inserted = await client.query(
+        `INSERT INTO voice_room_screen_shares (room_id,user_id)
+         VALUES ($1,$2) ON CONFLICT (room_id) DO NOTHING RETURNING user_id`,
+        [roomId, req.userId]
+      );
+      if (!inserted.rows.length) {
+        const active = await client.query(
+          "SELECT user_id FROM voice_room_screen_shares WHERE room_id=$1",
+          [roomId]
+        );
+        if (!active.rows.length || String(active.rows[0].user_id) !== String(req.userId)) {
+          await client.query("ROLLBACK");
+          return res.status(409).json({ error: "يوجد عضو آخر يشارك الشاشة حالياً" });
+        }
+        await client.query(
+          "UPDATE voice_room_screen_shares SET last_seen_at=NOW() WHERE room_id=$1 AND user_id=$2",
+          [roomId, req.userId]
+        );
+      }
+      await client.query("COMMIT");
+      return res.json({ active: true, room_id: roomId });
+    } catch (error) {
+      try { await client.query("ROLLBACK"); } catch (_) {}
+      console.error("Start room screen share:", error.message);
+      return res.status(500).json({ error: "تعذر بدء مشاركة الشاشة" });
+    } finally {
+      client.release();
+    }
+  });
+
+  app.post("/api/voice-rooms/:roomId/screen-share/heartbeat", authenticateToken, async (req, res) => {
+    const roomId = String(req.params.roomId || "");
+    if (!validScreenShareRoomId(roomId)) return res.status(400).json({ error: "Invalid room ID" });
+    try {
+      const result = await db.query(
+        `UPDATE voice_room_screen_shares s SET last_seen_at=NOW()
+         FROM room_members m, voice_rooms r
+         WHERE s.room_id=$1 AND s.user_id=$2
+           AND m.room_id=s.room_id AND m.user_id=s.user_id
+           AND r.id=s.room_id AND r.status='active'
+         RETURNING s.room_id`,
+        [roomId, req.userId]
+      );
+      if (!result.rows.length) return res.status(409).json({ error: "انتهت جلسة مشاركة الشاشة، أعد تشغيلها" });
+      return res.json({ active: true });
+    } catch (error) {
+      console.error("Room screen share heartbeat:", error.message);
+      return res.status(500).json({ error: "تعذر تحديث مشاركة الشاشة" });
+    }
+  });
+
+  app.post("/api/voice-rooms/:roomId/screen-share/stop", authenticateToken, async (req, res) => {
+    const roomId = String(req.params.roomId || "");
+    if (!validScreenShareRoomId(roomId)) return res.status(400).json({ error: "Invalid room ID" });
+    try {
+      await db.query(
+        "DELETE FROM voice_room_screen_shares WHERE room_id=$1 AND user_id=$2",
+        [roomId, req.userId]
+      );
+      return res.json({ active: false });
+    } catch (error) {
+      console.error("Stop room screen share:", error.message);
+      return res.status(500).json({ error: "تعذر إيقاف مشاركة الشاشة" });
+    }
+  });
 
   // BAK LIVE watch-together: official YouTube Data API search and room playback state.
   // Keep YOUTUBE_API_KEY on the backend environment; never ship it in the Android app.
