@@ -33,6 +33,7 @@ import io.livekit.android.room.track.VideoTrack
 import io.livekit.android.renderer.TextureViewRenderer
 import livekit.org.webrtc.RendererCommon
 import io.livekit.android.room.track.Track
+import io.livekit.android.room.track.screencapture.ScreenCaptureParams
 import android.view.inputmethod.EditorInfo
 import android.view.View
 import android.widget.*
@@ -59,6 +60,9 @@ class RoomActivity : Activity() {
  private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main)
  private var connected=false; private var leaving=false; private var microphoneEnabled=true; private var isSeated=false
  private var canPublishVideo=false; private var cameraEnabled=false
+ private var screenShareActive=false
+ private var screenShareHeartbeatJob:Job?=null
+ private val screenShareRequestCode=8213
  private val cameraTracks=HashMap<String,VideoTrack>()
  private val cameraRenderers=HashMap<String,TextureViewRenderer>()
  private val cameraRendererTracks=HashMap<String,VideoTrack>()
@@ -2754,6 +2758,83 @@ class RoomActivity : Activity() {
    }catch(_:Exception){Toast.makeText(this@RoomActivity,"تعذر الاتصال بالخادم",Toast.LENGTH_SHORT).show()}
   }
  }
+ private fun requestScreenShare(){
+  if(!connected || leaving){
+   Toast.makeText(this,"انتظر اتصال الغرفة أولاً",Toast.LENGTH_SHORT).show()
+   return
+  }
+  if(screenShareActive){stopScreenShare();return}
+  scope.launch{
+   try{
+    val lease=withContext(Dispatchers.IO){AuthApi.post("/api/voice-rooms/$roomId/screen-share/start",JSONObject(),authToken)}
+    if(lease.status !in 200..299){
+     Toast.makeText(this@RoomActivity,lease.body.optString("error","تعذر بدء مشاركة الشاشة"),Toast.LENGTH_LONG).show()
+     return@launch
+    }
+    val manager=getSystemService(android.content.Context.MEDIA_PROJECTION_SERVICE) as android.media.projection.MediaProjectionManager
+    @Suppress("DEPRECATION")
+    startActivityForResult(manager.createScreenCaptureIntent(),screenShareRequestCode)
+   }catch(e:Exception){
+    releaseScreenShareLease()
+    Toast.makeText(this@RoomActivity,e.message?: "تعذر طلب مشاركة الشاشة",Toast.LENGTH_LONG).show()
+   }
+  }
+ }
+
+ @Deprecated("Deprecated by Android; retained for this Activity-based screen")
+ override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
+  super.onActivityResult(requestCode,resultCode,data)
+  if(requestCode!=screenShareRequestCode)return
+  if(resultCode!=Activity.RESULT_OK || data==null){
+   releaseScreenShareLease()
+   Toast.makeText(this,"تم إلغاء مشاركة الشاشة",Toast.LENGTH_SHORT).show()
+   return
+  }
+  scope.launch{
+   try{
+    val started=room.localParticipant.setScreenShareEnabled(true,ScreenCaptureParams(data))
+    if(!started)throw Exception("تعذر نشر الشاشة إلى الغرفة")
+    screenShareActive=true
+    startScreenShareHeartbeat()
+    Toast.makeText(this@RoomActivity,"بدأت مشاركة الشاشة",Toast.LENGTH_SHORT).show()
+   }catch(e:Exception){
+    releaseScreenShareLease()
+    Toast.makeText(this@RoomActivity,e.message?: "فشل تشغيل مشاركة الشاشة",Toast.LENGTH_LONG).show()
+   }
+  }
+ }
+
+ private fun startScreenShareHeartbeat(){
+  screenShareHeartbeatJob?.cancel()
+  screenShareHeartbeatJob=scope.launch{
+   while(isActive && screenShareActive && !leaving){
+    delay(10000)
+    try{withContext(Dispatchers.IO){AuthApi.post("/api/voice-rooms/$roomId/screen-share/heartbeat",JSONObject(),authToken)}}
+    catch(e:Exception){android.util.Log.w("BAK_SCREEN_SHARE","heartbeat failed: ${e.message}")}
+   }
+  }
+ }
+
+ private fun releaseScreenShareLease(){
+  screenShareHeartbeatJob?.cancel()
+  screenShareHeartbeatJob=null
+  scope.launch{
+   try{withContext(Dispatchers.IO){AuthApi.post("/api/voice-rooms/$roomId/screen-share/stop",JSONObject(),authToken)}}catch(_:Exception){}
+  }
+ }
+
+ private fun stopScreenShare(){
+  scope.launch{
+   try{room.localParticipant.setScreenShareEnabled(false)}catch(e:Exception){
+    android.util.Log.w("BAK_SCREEN_SHARE","stop failed: ${e.message}")
+   }finally{
+    screenShareActive=false
+    releaseScreenShareLease()
+    Toast.makeText(this@RoomActivity,"تم إيقاف مشاركة الشاشة",Toast.LENGTH_SHORT).show()
+   }
+  }
+ }
+
  private fun connect(){
   status.text="جارٍ الاتصال بخادم الصوت..."
   val connectStartedAt=android.os.SystemClock.elapsedRealtime()
@@ -4401,6 +4482,9 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   addTool("مشاهدة جماعية","ابحث عن فيديو YouTube وشاهده مع أعضاء الغرفة","play",Color.rgb(255,75,90)){
    watchPlayer?.open()
   }
+  addTool(if(screenShareActive)"إيقاف مشاركة الشاشة" else "مشاركة الشاشة",
+   if(screenShareActive)"إنهاء عرض شاشة هاتفك للأعضاء" else "اعرض شاشة هاتفك على أعضاء الغرفة",
+   "screen-share",Color.rgb(72,170,220)){requestScreenShare()}
   if(isOwner)addTool("خلفية الغرفة","تغيير الصورة والخلفية الظاهرة للجميع","image",Color.rgb(111,198,232)){openRoomBackgroundEditor()}
   addTool("الأعضاء","عرض المستمعين والمتحدثين وملفاتهم الشخصية","users",Color.rgb(255,120,180)){loadRoomMembers();showRoomMembers()}
   if(isOwner)addTool("المحظورون","إدارة قيود التعليقات والطرد وإلغائها","ban",Color.rgb(255,92,110)){showRoomModerationList()}
