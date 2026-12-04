@@ -131,22 +131,22 @@ INSERT INTO room_gifts
   (gift_id,name,animation_url,price_coins,gift_units,active,sort_order)
 VALUES
   ('boss_lighter_entry','ولاعة الزعيم',
-   'https://raw.githubusercontent.com/lrnbn750-hub/mariam-live-android/feature/bak-live-family-android-2026-12-02/app/src/main/assets/gifts/boss_lighter_entry.svga',
+   'https://nokiraq.duckdns.org/gift-assets/boss_lighter_entry.svga?v=20261204',
    1000,1,TRUE,10),
   ('gift_106','هدية 106',
-   'https://raw.githubusercontent.com/lrnbn750-hub/mariam-live-android/feature/bak-live-family-android-2026-12-02/app/src/main/assets/gifts/gift_106.svga',
+   'https://nokiraq.duckdns.org/gift-assets/gift_106.svga?v=20261204',
    1000,1,TRUE,20),
   ('golden_mandala_goddess_entry','الإلهة الذهبية',
-   'https://raw.githubusercontent.com/lrnbn750-hub/mariam-live-android/feature/bak-live-family-android-2026-12-02/app/src/main/assets/gifts/golden_mandala_goddess_entry.svga',
+   'https://nokiraq.duckdns.org/gift-assets/golden_mandala_goddess_entry.svga?v=20261204',
    1000,1,TRUE,30),
   ('ice_wolf_entry','ذئب الجليد',
-   'https://raw.githubusercontent.com/lrnbn750-hub/mariam-live-android/feature/bak-live-family-android-2026-12-02/app/src/main/assets/gifts/ice_wolf_entry.svga',
+   'https://nokiraq.duckdns.org/gift-assets/ice_wolf_entry.svga?v=20261204',
    1000,1,TRUE,40),
   ('proud_lion_cliff_entry','الأسد الفخم',
-   'https://raw.githubusercontent.com/lrnbn750-hub/mariam-live-android/feature/bak-live-family-android-2026-12-02/app/src/main/assets/gifts/proud_lion_cliff_entry.svga',
+   'https://nokiraq.duckdns.org/gift-assets/proud_lion_cliff_entry.svga?v=20261204',
    1000,1,TRUE,50),
   ('red_romance_entry','الرومانسية الحمراء',
-   'https://raw.githubusercontent.com/lrnbn750-hub/mariam-live-android/feature/bak-live-family-android-2026-12-02/app/src/main/assets/gifts/red_romance_entry.svga',
+   'https://nokiraq.duckdns.org/gift-assets/red_romance_entry.svga?v=20261204',
    1000,1,TRUE,60)
 ON CONFLICT (gift_id) DO UPDATE SET
   name=EXCLUDED.name,
