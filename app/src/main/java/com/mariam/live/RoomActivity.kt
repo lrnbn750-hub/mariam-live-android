@@ -3517,7 +3517,18 @@ private fun showSvgaGiftOverlay(path:String,giftName:String,giftId:String){
   }
  }
  giftSvgaCache[cacheKey]?.let{playPrepared(it);return}
- if(!giftSvgaLoading.add(cacheKey))return
+ if(!giftSvgaLoading.add(cacheKey)){
+  // Another event is already downloading/parsing this same animation.
+  // Wait for that shared result instead of leaving a blank overlay.
+  scope.launch{
+   while(isActive && player.parent===roomOverlayLayer && !isFinishing && !isDestroyed){
+    giftSvgaCache[cacheKey]?.let{playPrepared(it);return@launch}
+    if(!giftSvgaLoading.contains(cacheKey)){removePending();return@launch}
+    delay(50)
+   }
+  }
+  return
+ }
  if(remoteUrl!=null){
   try{
    SVGAParser(applicationContext).decodeFromURL(java.net.URL(remoteUrl),object:SVGAParser.ParseCompletion{
