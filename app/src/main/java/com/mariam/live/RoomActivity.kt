@@ -164,17 +164,9 @@ class RoomActivity : Activity() {
  private var trendAnimator:android.animation.ValueAnimator?=null
  private var lastGiftEventId=0L
  private var giftFeedInitialized=false
- // Parsed gift entities are prepared once from bundled assets before the first gift arrives.
+ // Decoded entities are kept only while needed; downloaded source files remain in a bounded disk cache.
  private val giftSvgaCache=java.util.concurrent.ConcurrentHashMap<String,SVGAVideoEntity>()
  private val giftSvgaLoading=java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
- private val giftSvgaAssets=mapOf(
-  "boss_lighter_entry" to "gifts/boss_lighter_entry.svga",
-  "gift_106" to "gifts/gift_106.svga",
-  "golden_mandala_goddess_entry" to "gifts/golden_mandala_goddess_entry.svga",
-  "ice_wolf_entry" to "gifts/ice_wolf_entry.svga",
-  "proud_lion_cliff_entry" to "gifts/proud_lion_cliff_entry.svga",
-  "red_romance_entry" to "gifts/red_romance_entry.svga"
- )
  // ---- Gift combo (sender): floating "xN" button with a countdown ring ----
  private var comboView:FrameLayout?=null
  private var comboRing:ComboRingView?=null
@@ -3409,6 +3401,7 @@ class RoomActivity : Activity() {
   if(animationView!=null){
    roomOverlayLayer.addView(animationView,FrameLayout.LayoutParams(dp(280),dp(280),Gravity.CENTER))
   }
+  if(isSvga) showSvgaGiftOverlay(animationUrl,event.name,event.giftId)
   val comboKey="${event.senderName}|${event.giftId}|${event.recipientName}"
   val existing=comboBanners[comboKey]
   if(existing!=null&&existing.card.parent!=null){
@@ -3477,14 +3470,13 @@ class RoomActivity : Activity() {
    .withEndAction{card.postDelayed(dismissBanner,2600)}.start()
  }
  
- /** SVGA assets are decoded only when a matching gift is actually received. */
+ /** Download each remote SVGA once, reuse its local file, and keep decoded memory bounded. */
 private fun showSvgaGiftOverlay(path:String,giftName:String,giftId:String){
  if(!::roomOverlayLayer.isInitialized || isFinishing || isDestroyed)return
- val remoteUrl=path.trim().takeIf{it.startsWith("https://",true) && it.substringBefore("?").endsWith(".svga",true)}
- val assetPath=giftSvgaAssets[giftId]
- if(remoteUrl==null && assetPath==null)return
- // Include the URL in the key so a changed catalog asset cannot replay an old cached file.
- val cacheKey=remoteUrl?.let{"$giftId|$it"}?:giftId
+ val remoteUrl=path.trim().takeIf{
+  it.startsWith("https://",true) && it.substringBefore("?").endsWith(".svga",true)
+ }?:return
+ val cacheKey="$giftId|$remoteUrl"
  val player=SVGAImageView(this).apply{
   loops=1
   clearsAfterDetached=true
@@ -3495,16 +3487,13 @@ private fun showSvgaGiftOverlay(path:String,giftName:String,giftId:String){
  val size=(resources.displayMetrics.widthPixels*0.88f).toInt().coerceAtMost(dp(440))
  val height=(resources.displayMetrics.heightPixels*0.58f).toInt().coerceAtMost(dp(520))
  roomOverlayLayer.addView(player,FrameLayout.LayoutParams(size,height,Gravity.CENTER))
- fun removePending(){
-  if(player.parent===roomOverlayLayer)roomOverlayLayer.removeView(player)
- }
+ fun removePending(){if(player.parent===roomOverlayLayer)roomOverlayLayer.removeView(player)}
  fun playPrepared(entity:SVGAVideoEntity){
   player.post{
    if(player.parent===roomOverlayLayer && !isFinishing && !isDestroyed){
     player.callback=object:SVGACallback{
      override fun onFinished(){player.post{
       if(player.parent===roomOverlayLayer)roomOverlayLayer.removeView(player)
-      // Do not retain large decoded animation entities after playback.
       giftSvgaCache.remove(cacheKey)
      }}
      override fun onPause()=Unit
@@ -3520,8 +3509,6 @@ private fun showSvgaGiftOverlay(path:String,giftName:String,giftId:String){
  }
  giftSvgaCache[cacheKey]?.let{playPrepared(it);return}
  if(!giftSvgaLoading.add(cacheKey)){
-  // Another event is already downloading/parsing this same animation.
-  // Wait for that shared result instead of leaving a blank overlay.
   scope.launch{
    while(isActive && player.parent===roomOverlayLayer && !isFinishing && !isDestroyed){
     giftSvgaCache[cacheKey]?.let{playPrepared(it);return@launch}
@@ -3531,42 +3518,81 @@ private fun showSvgaGiftOverlay(path:String,giftName:String,giftId:String){
   }
   return
  }
- if(remoteUrl!=null){
+ scope.launch{
+  var stream:java.io.FileInputStream?=null
   try{
-   SVGAParser(applicationContext).decodeFromURL(java.net.URL(remoteUrl),object:SVGAParser.ParseCompletion{
-    override fun onComplete(videoItem:SVGAVideoEntity){
-     giftSvgaCache[cacheKey]=videoItem
-     giftSvgaLoading.remove(cacheKey)
-     playPrepared(videoItem)
-    }
-    override fun onError(){
-     giftSvgaLoading.remove(cacheKey)
-     player.post{removePending()}
-    }
-   })
-  }catch(_:Exception){
+   val file=loadCachedGiftSvga(remoteUrl)
+   stream=file.inputStream()
+   val source=stream
+   SVGAParser(applicationContext).decodeFromInputStream(
+    source,
+    cacheKey,
+    object:SVGAParser.ParseCompletion{
+     override fun onComplete(videoItem:SVGAVideoEntity){
+      try{source.close()}catch(_:Exception){}
+      giftSvgaCache[cacheKey]=videoItem
+      giftSvgaLoading.remove(cacheKey)
+      playPrepared(videoItem)
+     }
+     override fun onError(){
+      try{source.close()}catch(_:Exception){}
+      giftSvgaLoading.remove(cacheKey)
+      player.post{removePending()}
+     }
+    },
+    true
+   )
+  }catch(_:kotlinx.coroutines.CancellationException){
+   try{stream?.close()}catch(_:Exception){}
    giftSvgaLoading.remove(cacheKey)
    removePending()
-  }
- }else{
-  val localPath=assetPath?:run{removePending();giftSvgaLoading.remove(cacheKey);return}
-  try{
-   SVGAParser(applicationContext).decodeFromAssets(localPath,object:SVGAParser.ParseCompletion{
-    override fun onComplete(videoItem:SVGAVideoEntity){
-     giftSvgaCache[cacheKey]=videoItem
-     giftSvgaLoading.remove(cacheKey)
-     playPrepared(videoItem)
-    }
-    override fun onError(){
-     giftSvgaLoading.remove(cacheKey)
-     player.post{removePending()}
-    }
-   })
   }catch(_:Exception){
+   try{stream?.close()}catch(_:Exception){}
    giftSvgaLoading.remove(cacheKey)
    removePending()
   }
  }
+}
+
+/** Persistent per-device cache; old entries are evicted above 160 MB. */
+private suspend fun loadCachedGiftSvga(url:String):java.io.File=withContext(Dispatchers.IO){
+ val directory=java.io.File(cacheDir,"gift-svga").apply{mkdirs()}
+ val digest=java.security.MessageDigest.getInstance("SHA-256")
+  .digest(url.toByteArray(Charsets.UTF_8))
+  .joinToString(""){byte->"%02x".format(byte)}
+ val target=java.io.File(directory,"$digest.svga")
+ if(target.isFile && target.length()>0L){
+  target.setLastModified(System.currentTimeMillis())
+  return@withContext target
+ }
+ val temporary=java.io.File(directory,"$digest.part")
+ try{
+  val connection=java.net.URL(url).openConnection().apply{
+   connectTimeout=15000
+   readTimeout=30000
+   setRequestProperty("Accept","application/octet-stream")
+  }
+  connection.getInputStream().use{input->temporary.outputStream().use{output->input.copyTo(output)}}
+  if(!temporary.isFile || temporary.length()<=0L)throw java.io.IOException("ملف الهدية فارغ")
+  if(!temporary.renameTo(target)){
+   temporary.copyTo(target,true)
+   temporary.delete()
+  }
+ }catch(error:Exception){
+  temporary.delete()
+  throw error
+ }
+ val files=directory.listFiles()?.filter{it.isFile && it.extension=="svga"}?.sortedBy{it.lastModified()}.orEmpty()
+ var total=files.sumOf{it.length()}
+ val maxBytes=160L*1024L*1024L
+ for(file in files){
+  if(total<=maxBytes)break
+  if(file.name!=target.name){
+   val size=file.length()
+   if(file.delete())total-=size
+  }
+ }
+ target
 }
 
 private suspend fun loadSvipPublicProfile(userId:String){
