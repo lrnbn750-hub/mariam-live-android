@@ -997,7 +997,8 @@ class RoomActivity : Activity() {
     background=GradientDrawable().apply{cornerRadius=dp(27).toFloat();setColor(Color.argb(85,0,0,0))}
    }
    val avatarFrame=FrameLayout(this).apply{
-    setPadding(dp(2),dp(2),dp(2),dp(2))    background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.TRANSPARENT);setStroke(dp(2),Color.argb(235,255,196,64))}
+    setPadding(dp(2),dp(2),dp(2),dp(2))
+     background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.TRANSPARENT);setStroke(dp(2),Color.argb(235,255,196,64))}
    }
    ownerAvatarView=ImageView(this).apply{
     scaleType=ImageView.ScaleType.CENTER_CROP
@@ -2926,12 +2927,6 @@ class RoomActivity : Activity() {
        val video=event.track as? VideoTrack
        if(identity!=null && video!=null && event.publication.source==Track.Source.CAMERA){cameraTracks[identity]=video;drawSeats()}
        if(identity!=null && video!=null && event.publication.source==Track.Source.SCREEN_SHARE){screenTracks[identity]=video;drawSeats()}
-      }
-      is RoomEvent.LocalTrackPublished->{
-       if(event.publication.source==Track.Source.SCREEN_SHARE){drawSeats()}
-      }
-      is RoomEvent.LocalTrackUnpublished->{
-       if(event.publication.source==Track.Source.SCREEN_SHARE){drawSeats()}
       }
       is RoomEvent.TrackUnsubscribed->{
        val identity=event.participant.identity?.value
@@ -5992,7 +5987,8 @@ private class ChatFrameDrawable(
    spark.color=Color.argb(a,255,255,255)
    val r=radius*0.55f
    drawStar(c,rect.right-radius*0.9f,rect.top+strokeW*0.5f,r)
-   spark.color=Color.argb(a*170/255,255,255,255)   drawStar(c,rect.left+radius*0.8f,rect.bottom-strokeW*0.5f,r*0.7f)
+   spark.color=Color.argb(a*170/255,255,255,255)
+   drawStar(c,rect.left+radius*0.8f,rect.bottom-strokeW*0.5f,r*0.7f)
   }
  }
  override fun setAlpha(alpha:Int){a=alpha;invalidateSelf()}
