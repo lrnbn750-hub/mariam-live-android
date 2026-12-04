@@ -30,8 +30,14 @@ jobs:
           set -euo pipefail
           test -n "$SSH_PRIVATE_KEY"
           install -m 700 -d ~/.ssh
-          printf '%s\\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
+          python3 - <<'PY'
+          import os
+          key = os.environ["SSH_PRIVATE_KEY"].replace("\\n", "\n").replace("\r", "").strip() + "\n"
+          with open(os.path.expanduser("~/.ssh/id_ed25519"), "w", encoding="utf-8") as f:
+              f.write(key)
+          PY
           chmod 600 ~/.ssh/id_ed25519
+          ssh-keygen -y -f ~/.ssh/id_ed25519 >/dev/null
           ssh-keyscan -H 185.174.252.118 >> ~/.ssh/known_hosts 2>/dev/null
 
       - name: Upload gift assets and backend files
