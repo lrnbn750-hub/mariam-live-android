@@ -32,6 +32,7 @@ on:
       - fix/bak-live-audit-2026-11
       - feature/bak-live-wealth-level-redesign
       - feature/bak-live-youtube-watch-together-original
+      - feature/bak-live-dynamic-gifts-2026-12-04
       - fix/vip-display-youtube-base
 
 permissions:
