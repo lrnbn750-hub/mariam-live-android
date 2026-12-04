@@ -3522,8 +3522,8 @@ private fun showSvgaGiftOverlay(path:String,giftName:String,giftId:String){
   var stream:java.io.FileInputStream?=null
   try{
    val file=loadCachedGiftSvga(remoteUrl)
-   stream=file.inputStream()
-   val source=stream
+   val source=file.inputStream()
+   stream=source
    SVGAParser(applicationContext).decodeFromInputStream(
     source,
     cacheKey,
