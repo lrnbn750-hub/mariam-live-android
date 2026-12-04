@@ -156,7 +156,8 @@ module.exports = function registerLiveKitRoutes(app, db, authenticateToken) {
     try {
       const roomId = req.params.roomId;
       if (!validRoomId(roomId)) return res.status(400).json({ error: "Invalid room ID" });
-      if (!(await isMember(roomId, req.userId))) return res.status(403).json({ error: "Join the room first" });
+      const member = await db.query("SELECT 1 FROM room_members WHERE room_id=$1 AND user_id=$2 LIMIT 1", [roomId, req.userId]);
+      if (!member.rows.length) return res.status(403).json({ error: "Join the room first" });
       const result = await db.query(`
         SELECT * FROM (
           SELECT m.id, m.room_id, m.user_id, m.message, m.created_at,
@@ -710,9 +711,15 @@ module.exports = function registerLiveKitRoutes(app, db, authenticateToken) {
       const canPublish = isOwner || (seat.rows.length > 0 && !seat.rows[0].is_muted);
       tokenStage = "sign";
       const token = new AccessToken(apiKey, apiSecret, { identity: String(req.userId), ttl: "10m" });
+      // Listeners may publish screen_share only. This preserves the existing
+      // microphone/camera restrictions while enabling a controlled screen share.
       token.addGrant({
-        roomJoin: true, room: roomId, canPublish,
-        canSubscribe: true, canPublishData: true
+        roomJoin: true,
+        room: roomId,
+        canPublish: true,
+        ...(canPublish ? {} : { canPublishSources: ["screen_share"] }),
+        canSubscribe: true,
+        canPublishData: canPublish
       });
       const participantToken = await token.toJwt();
       return res.json({ serverUrl: liveKitUrl, participantToken, canPublish });
