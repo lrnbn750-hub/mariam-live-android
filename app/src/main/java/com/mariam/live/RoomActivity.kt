@@ -3359,6 +3359,16 @@ class RoomActivity : Activity() {
   }
  }
 
+ /** Release a completed Lottie gift view and its animation listeners. */
+ private fun releaseGiftLottieView(view:LottieAnimationView){
+  view.post{
+   view.cancelAnimation()
+   view.removeAllAnimatorListeners()
+   view.removeAllLottieOnCompositionLoadedListener()
+   (view.parent as? android.view.ViewGroup)?.removeView(view)
+  }
+ }
+
  /** Native animated overlay using artwork already included in this app. */
  private fun showReceivedGiftAnimation(event:GiftRepository.GiftEvent){
   if(!::roomOverlayLayer.isInitialized || isFinishing || isDestroyed)return
@@ -3380,16 +3390,25 @@ class RoomActivity : Activity() {
     scaleType=ImageView.ScaleType.FIT_CENTER
     contentDescription="هدية ${event.name}"
     repeatCount=0
-    setAnimationFromUrl(AuthApi.absoluteUrl(animationUrl))
-    playAnimation()
     alpha=0f
+    addLottieOnCompositionLoadedListener{
+     if(parent===roomOverlayLayer && !isFinishing && !isDestroyed){
+      animate().alpha(1f).setDuration(160).start()
+      playAnimation()
+     }
+    }
+    addAnimatorListener(object:android.animation.Animator.AnimatorListener{
+     override fun onAnimationStart(animation:android.animation.Animator){}
+     override fun onAnimationEnd(animation:android.animation.Animator){releaseGiftLottieView(this@apply)}
+     override fun onAnimationCancel(animation:android.animation.Animator){releaseGiftLottieView(this@apply)}
+     override fun onAnimationRepeat(animation:android.animation.Animator){}
+    })
+    setAnimationFromUrl(AuthApi.absoluteUrl(animationUrl))
    }
   }else null
   if(animationView!=null){
    roomOverlayLayer.addView(animationView,FrameLayout.LayoutParams(dp(280),dp(280),Gravity.CENTER))
-   animationView.animate().alpha(1f).setDuration(220).start()
   }
-  if(isSvga) showSvgaGiftOverlay(animationUrl,event.name,event.giftId)
   val comboKey="${event.senderName}|${event.giftId}|${event.recipientName}"
   val existing=comboBanners[comboKey]
   if(existing!=null&&existing.card.parent!=null){
