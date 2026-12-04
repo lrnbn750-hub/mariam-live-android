@@ -112,3 +112,46 @@ UPDATE room_gifts SET name='نجمة سحرية',price_coins=20,active=TRUE,sort
 UPDATE room_gifts SET name='قبلة حب',price_coins=30,active=TRUE,sort_order=50 WHERE gift_id='pink_kiss';
 UPDATE room_gifts SET name='خاتم ياقوت',price_coins=60,active=TRUE,sort_order=70 WHERE gift_id='ruby_ring';
 UPDATE room_gifts SET name='تاج ملكي',price_coins=100,active=TRUE,sort_order=80 WHERE gift_id='royal_crown';
+
+
+-- BAK LIVE: replace the previous catalog with the six supplied SVGA gifts.
+-- Keep historical gift events and wallet balances unchanged.
+UPDATE room_gifts
+SET active=FALSE
+WHERE gift_id NOT IN (
+  'boss_lighter_entry',
+  'gift_106',
+  'golden_mandala_goddess_entry',
+  'ice_wolf_entry',
+  'proud_lion_cliff_entry',
+  'red_romance_entry'
+);
+
+INSERT INTO room_gifts
+  (gift_id,name,animation_url,price_coins,gift_units,active,sort_order)
+VALUES
+  ('boss_lighter_entry','ولاعة الزعيم',
+   'https://raw.githubusercontent.com/lrnbn750-hub/mariam-live-android/feature/bak-live-family-android-2026-12-02/app/src/main/assets/gifts/boss_lighter_entry.svga',
+   1000,1,TRUE,10),
+  ('gift_106','هدية 106',
+   'https://raw.githubusercontent.com/lrnbn750-hub/mariam-live-android/feature/bak-live-family-android-2026-12-02/app/src/main/assets/gifts/gift_106.svga',
+   1000,1,TRUE,20),
+  ('golden_mandala_goddess_entry','الإلهة الذهبية',
+   'https://raw.githubusercontent.com/lrnbn750-hub/mariam-live-android/feature/bak-live-family-android-2026-12-02/app/src/main/assets/gifts/golden_mandala_goddess_entry.svga',
+   1000,1,TRUE,30),
+  ('ice_wolf_entry','ذئب الجليد',
+   'https://raw.githubusercontent.com/lrnbn750-hub/mariam-live-android/feature/bak-live-family-android-2026-12-02/app/src/main/assets/gifts/ice_wolf_entry.svga',
+   1000,1,TRUE,40),
+  ('proud_lion_cliff_entry','الأسد الفخم',
+   'https://raw.githubusercontent.com/lrnbn750-hub/mariam-live-android/feature/bak-live-family-android-2026-12-02/app/src/main/assets/gifts/proud_lion_cliff_entry.svga',
+   1000,1,TRUE,50),
+  ('red_romance_entry','الرومانسية الحمراء',
+   'https://raw.githubusercontent.com/lrnbn750-hub/mariam-live-android/feature/bak-live-family-android-2026-12-02/app/src/main/assets/gifts/red_romance_entry.svga',
+   1000,1,TRUE,60)
+ON CONFLICT (gift_id) DO UPDATE SET
+  name=EXCLUDED.name,
+  animation_url=EXCLUDED.animation_url,
+  price_coins=EXCLUDED.price_coins,
+  gift_units=EXCLUDED.gift_units,
+  active=TRUE,
+  sort_order=EXCLUDED.sort_order;
