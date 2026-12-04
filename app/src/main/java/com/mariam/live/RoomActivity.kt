@@ -5563,7 +5563,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   }
  }
 
- override fun onDestroy(){comboTimer?.removeAllListeners();comboTimer?.cancel();comboBanners.clear();removeFloatingRoomOverlay();trendRefreshJob?.cancel();trendRefreshJob=null;trendHeartbeatJob?.cancel();trendHeartbeatJob=null;trendAnimator?.cancel();trendAnimator=null;giftAudioPlayers.toList().forEach{media->try{media.stop()}catch(_:Exception){};try{media.release()}catch(_:Exception){}};giftAudioPlayers.clear();giftAudioFiles.clear()
+ override fun onDestroy(){comboTimer?.removeAllListeners();comboTimer?.cancel();comboBanners.clear();removeFloatingRoomOverlay();trendRefreshJob?.cancel();trendRefreshJob=null;trendHeartbeatJob?.cancel();trendHeartbeatJob=null;trendAnimator?.cancel();trendAnimator=null;
   stopRoomMusic(restoreMic=false)
   watchPlayer?.release();watchPlayer=null
   speakerEventsJob?.cancel()
