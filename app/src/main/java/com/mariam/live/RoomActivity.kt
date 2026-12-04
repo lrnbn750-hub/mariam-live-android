@@ -2781,28 +2781,6 @@ class RoomActivity : Activity() {
   }
  }
 
- @Deprecated("Deprecated by Android; retained for this Activity-based screen")
- override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
-  super.onActivityResult(requestCode,resultCode,data)
-  if(requestCode!=screenShareRequestCode)return
-  if(resultCode!=Activity.RESULT_OK || data==null){
-   releaseScreenShareLease()
-   Toast.makeText(this,"تم إلغاء مشاركة الشاشة",Toast.LENGTH_SHORT).show()
-   return
-  }
-  scope.launch{
-   try{
-    val started=room.localParticipant.setScreenShareEnabled(true,ScreenCaptureParams(data))
-    if(!started)throw Exception("تعذر نشر الشاشة إلى الغرفة")
-    screenShareActive=true
-    startScreenShareHeartbeat()
-    Toast.makeText(this@RoomActivity,"بدأت مشاركة الشاشة",Toast.LENGTH_SHORT).show()
-   }catch(e:Exception){
-    releaseScreenShareLease()
-    Toast.makeText(this@RoomActivity,e.message?: "فشل تشغيل مشاركة الشاشة",Toast.LENGTH_LONG).show()
-   }
-  }
- }
 
  private fun startScreenShareHeartbeat(){
   screenShareHeartbeatJob?.cancel()
@@ -5051,6 +5029,26 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
  @Deprecated("Deprecated in Android")
  override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
   super.onActivityResult(requestCode,resultCode,data)
+  if(requestCode==screenShareRequestCode){
+   if(resultCode!=Activity.RESULT_OK || data==null){
+    releaseScreenShareLease()
+    Toast.makeText(this,"تم إلغاء مشاركة الشاشة",Toast.LENGTH_SHORT).show()
+    return
+   }
+   scope.launch{
+    try{
+     val started=room.localParticipant.setScreenShareEnabled(true,ScreenCaptureParams(data))
+     if(!started)throw Exception("تعذر نشر الشاشة إلى الغرفة")
+     screenShareActive=true
+     startScreenShareHeartbeat()
+     Toast.makeText(this@RoomActivity,"بدأت مشاركة الشاشة",Toast.LENGTH_SHORT).show()
+    }catch(e:Exception){
+     releaseScreenShareLease()
+     Toast.makeText(this@RoomActivity,e.message?: "فشل تشغيل مشاركة الشاشة",Toast.LENGTH_LONG).show()
+    }
+   }
+   return
+  }
   if(resultCode!=Activity.RESULT_OK)return
   if(requestCode==4302){
    loadSeats();broadcastRoomSync("seats")
