@@ -129,16 +129,15 @@ module.exports = function registerGiftRoutes(app, db, authenticateToken) {
       const config = Object.fromEntries(settings.rows.map(row => [row.setting_key, row.setting_value]));
       const unitsPerGift = Number(config.gift_earnings && config.gift_earnings.diamonds_per_gift_unit);
       const usdCentsPerUnit = Number(config.gift_earnings && config.gift_earnings.usd_cents_per_gift_unit);
-      const creatorPercent = Number(config.platform_share && config.platform_share.creator_percent);
-      const platformPercent = Number(config.platform_share && config.platform_share.platform_percent);
-      if (![unitsPerGift, usdCentsPerUnit, creatorPercent, platformPercent].every(Number.isFinite) ||
+      // Fixed approved split: host 50%, agency 12% when applicable, platform remainder.
+      const creatorPercent = 50;
+      const agencyPercent = 12;
+      if (![unitsPerGift, usdCentsPerUnit].every(Number.isFinite) ||
           !Number.isInteger(unitsPerGift) || !Number.isInteger(usdCentsPerUnit) ||
-          !Number.isInteger(creatorPercent) || !Number.isInteger(platformPercent) ||
-          unitsPerGift <= 0 || usdCentsPerUnit <= 0 || creatorPercent < 0 || platformPercent < 0 ||
-          creatorPercent + platformPercent !== 100) {
+          unitsPerGift <= 0 || usdCentsPerUnit <= 0) {
         await client.query("ROLLBACK");
         return res.status(503).json({
-          error: "نظام أرباح الهدايا غير مهيأ. يجب ضبط إعدادات تحويل الماسات ونسبة المنصة قبل تفعيل الإرسال."
+          error: "إعدادات أرباح الهدايا غير مكتملة. يرجى مراجعة إعدادات الماسات وقيمة الهدية."
         });
       }
       const totalCoins = BigInt(gift.price_coins) * BigInt(quantity);
@@ -146,7 +145,23 @@ module.exports = function registerGiftRoutes(app, db, authenticateToken) {
       const diamonds = units * BigInt(unitsPerGift);
       const totalEarningsCents = units * BigInt(usdCentsPerUnit);
       const creatorCents = totalEarningsCents * BigInt(creatorPercent) / 100n;
-      const platformCents = totalEarningsCents - creatorCents;
+
+      const agencyResult = await client.query(
+        `SELECT a.id AS agency_application_id, a.user_id AS agency_owner_user_id
+         FROM agency_members m
+         JOIN agency_applications a
+           ON a.id = m.agency_application_id AND a.status = 'approved'
+         WHERE m.creator_user_id = $1
+         ORDER BY m.joined_at DESC
+         LIMIT 1
+         FOR SHARE OF a`,
+        [recipientId]
+      );
+      const agency = agencyResult.rows[0] || null;
+      const agencyCents = agency
+        ? totalEarningsCents * BigInt(agencyPercent) / 100n
+        : 0n;
+      const platformCents = totalEarningsCents - creatorCents - agencyCents;
       if (totalCoins > BigInt(Number.MAX_SAFE_INTEGER) || diamonds > BigInt(Number.MAX_SAFE_INTEGER) ||
           creatorCents > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error("Gift amount overflow");
 
@@ -177,11 +192,37 @@ module.exports = function registerGiftRoutes(app, db, authenticateToken) {
       const eventKey = "gift:" + String(req.userId) + ":" + requestKey;
       const event = await client.query(
         `INSERT INTO voice_room_gift_events
-          (room_id,sender_id,recipient_id,gift_id,quantity,total_coins,diamonds_awarded,creator_earnings_usd_cents,platform_share_usd_cents,event_key)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+          (room_id,sender_id,recipient_id,gift_id,quantity,total_coins,diamonds_awarded,
+           creator_earnings_usd_cents,platform_share_usd_cents,agency_application_id,
+           agency_share_usd_cents,event_key)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
          RETURNING id,room_id,sender_id,recipient_id,gift_id,quantity,total_coins,created_at`,
-        [roomId, req.userId, recipientId, giftId, quantity, totalCoins.toString(), diamonds.toString(), creatorCents.toString(), platformCents.toString(), eventKey]
+        [roomId, req.userId, recipientId, giftId, quantity, totalCoins.toString(),
+         diamonds.toString(), creatorCents.toString(), platformCents.toString(),
+         agency ? agency.agency_application_id : null, agencyCents.toString(), eventKey]
       );
+      if (agency && agencyCents > 0n) {
+        await client.query(
+          "INSERT INTO wallet_accounts(user_id) VALUES($1) ON CONFLICT(user_id) DO NOTHING",
+          [agency.agency_owner_user_id]
+        );
+        await client.query(
+          `UPDATE wallet_accounts
+           SET withdrawable_usd_cents=withdrawable_usd_cents+$2,
+               lifetime_earned_usd_cents=lifetime_earned_usd_cents+$2,
+               updated_at=NOW()
+           WHERE user_id=$1`,
+          [agency.agency_owner_user_id, agencyCents.toString()]
+        );
+        await client.query(
+          `INSERT INTO wallet_transactions
+            (user_id,transaction_type,amount,currency,status,event_key,related_user_id,metadata)
+           VALUES($1,'agency_gift_commission',$2,'usd_cents','completed',$3,$4,$5)`,
+          [agency.agency_owner_user_id, agencyCents.toString(), eventKey+":agency",
+           recipientId, JSON.stringify({room_id:roomId,gift_id:giftId,quantity,
+             agency_application_id:agency.agency_application_id})]
+        );
+      }
       await client.query(
         `INSERT INTO wallet_transactions(user_id,transaction_type,amount,currency,status,event_key,related_user_id,metadata)
          VALUES($1,'gift_sent',$2,'diamonds','completed',$3,$4,$5)`,
@@ -190,7 +231,7 @@ module.exports = function registerGiftRoutes(app, db, authenticateToken) {
       await client.query(
         `INSERT INTO wallet_transactions(user_id,transaction_type,amount,currency,status,event_key,related_user_id,metadata)
          VALUES($1,'gift_received',$2,'diamonds','completed',$3,$4,$5)`,
-        [recipientId,diamonds.toString(),eventKey+":recipient",req.userId,JSON.stringify({room_id:roomId,gift_id:giftId,quantity,creator_earnings_usd_cents:creatorCents.toString(),platform_share_usd_cents:platformCents.toString()})]
+        [recipientId,diamonds.toString(),eventKey+":recipient",req.userId,JSON.stringify({room_id:roomId,gift_id:giftId,quantity,creator_earnings_usd_cents:creatorCents.toString(),agency_share_usd_cents:agencyCents.toString(),platform_share_usd_cents:platformCents.toString(),agency_application_id:agency ? agency.agency_application_id : null})]
       );
       // Room progression: 1 XP per 10 coins spent on gifts in this room.
       // This is room XP, not the recipient's or sender's account XP.
