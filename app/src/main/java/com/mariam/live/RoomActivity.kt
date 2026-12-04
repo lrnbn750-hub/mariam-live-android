@@ -3482,7 +3482,11 @@ private fun loadGiftSvgaAsset(giftId:String,assetPath:String){
 
 private fun showSvgaGiftOverlay(path:String,giftName:String,giftId:String){
  if(!::roomOverlayLayer.isInitialized || isFinishing || isDestroyed)return
- val assetPath=giftSvgaAssets[giftId]?:return
+ val remoteUrl=path.trim().takeIf{it.startsWith("https://",true) && it.substringBefore("?").endsWith(".svga",true)}
+ val assetPath=giftSvgaAssets[giftId]
+ if(remoteUrl==null && assetPath==null)return
+ // Include the URL in the key so a changed catalog asset cannot replay an old cached file.
+ val cacheKey=remoteUrl?.let{"$giftId|$it"}?:giftId
  val player=SVGAImageView(this).apply{
   loops=1
   clearsAfterDetached=true
@@ -3493,6 +3497,9 @@ private fun showSvgaGiftOverlay(path:String,giftName:String,giftId:String){
  val size=(resources.displayMetrics.widthPixels*0.88f).toInt().coerceAtMost(dp(440))
  val height=(resources.displayMetrics.heightPixels*0.58f).toInt().coerceAtMost(dp(520))
  roomOverlayLayer.addView(player,FrameLayout.LayoutParams(size,height,Gravity.CENTER))
+ fun removePending(){
+  if(player.parent===roomOverlayLayer)roomOverlayLayer.removeView(player)
+ }
  fun playPrepared(entity:SVGAVideoEntity){
   player.post{
    if(player.parent===roomOverlayLayer && !isFinishing && !isDestroyed){
@@ -3509,19 +3516,42 @@ private fun showSvgaGiftOverlay(path:String,giftName:String,giftId:String){
    }
   }
  }
- giftSvgaCache[giftId]?.let{playPrepared(it);return}
- loadGiftSvgaAsset(giftId,assetPath)
- scope.launch{
-  // Large bundled SVGA files can take longer than four seconds to decode.
-  // Keep this gift view pending until parsing completes instead of silently dropping it.
-  while(isActive && player.parent===roomOverlayLayer && !isFinishing && !isDestroyed){
-   giftSvgaCache[giftId]?.let{playPrepared(it);return@launch}
-   if(!giftSvgaLoading.contains(giftId)){
-    // Parsing failed (or the asset was unavailable); do not leave an empty overlay.
-    if(player.parent===roomOverlayLayer)roomOverlayLayer.removeView(player)
-    return@launch
-   }
-   delay(50)
+ giftSvgaCache[cacheKey]?.let{playPrepared(it);return}
+ if(!giftSvgaLoading.add(cacheKey))return
+ if(remoteUrl!=null){
+  try{
+   SVGAParser(applicationContext).decodeFromURL(java.net.URL(remoteUrl),object:SVGAParser.ParseCompletion{
+    override fun onComplete(videoItem:SVGAVideoEntity){
+     giftSvgaCache[cacheKey]=videoItem
+     giftSvgaLoading.remove(cacheKey)
+     playPrepared(videoItem)
+    }
+    override fun onError(){
+     giftSvgaLoading.remove(cacheKey)
+     player.post{removePending()}
+    }
+   })
+  }catch(_:Exception){
+   giftSvgaLoading.remove(cacheKey)
+   removePending()
+  }
+ }else{
+  val localPath=assetPath?:run{removePending();giftSvgaLoading.remove(cacheKey);return}
+  try{
+   SVGAParser(applicationContext).decodeFromAssets(localPath,object:SVGAParser.ParseCompletion{
+    override fun onComplete(videoItem:SVGAVideoEntity){
+     giftSvgaCache[cacheKey]=videoItem
+     giftSvgaLoading.remove(cacheKey)
+     playPrepared(videoItem)
+    }
+    override fun onError(){
+     giftSvgaLoading.remove(cacheKey)
+     player.post{removePending()}
+    }
+   })
+  }catch(_:Exception){
+   giftSvgaLoading.remove(cacheKey)
+   removePending()
   }
  }
 }
