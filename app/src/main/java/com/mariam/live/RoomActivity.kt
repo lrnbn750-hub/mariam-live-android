@@ -166,7 +166,17 @@ class RoomActivity : Activity() {
  private var trendAnimator:android.animation.ValueAnimator?=null
  private var lastGiftEventId=0L
  private var giftFeedInitialized=false
- private var giftSound:Ringtone?=null
+ // Parsed gift entities are prepared once from bundled assets before the first gift arrives.
+ private val giftSvgaCache=java.util.concurrent.ConcurrentHashMap<String,SVGAVideoEntity>()
+ private val giftSvgaLoading=java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+ private val giftSvgaAssets=mapOf(
+  "boss_lighter_entry" to "gifts/boss_lighter_entry.svga",
+  "gift_106" to "gifts/gift_106.svga",
+  "golden_mandala_goddess_entry" to "gifts/golden_mandala_goddess_entry.svga",
+  "ice_wolf_entry" to "gifts/ice_wolf_entry.svga",
+  "proud_lion_cliff_entry" to "gifts/proud_lion_cliff_entry.svga",
+  "red_romance_entry" to "gifts/red_romance_entry.svga"
+ )
  // ---- Gift combo (sender): floating "xN" button with a countdown ring ----
  private var comboView:FrameLayout?=null
  private var comboRing:ComboRingView?=null
@@ -3312,6 +3322,7 @@ class RoomActivity : Activity() {
  }
  /** Poll the authenticated room gift feed and animate only newly committed events. */
  private fun startRoomGiftWatch(){
+  prefetchGiftSvgaAssets()
   giftPoll?.cancel()
   giftFeedInitialized=false
   lastGiftEventId=0L
@@ -3352,7 +3363,6 @@ class RoomActivity : Activity() {
  /** Native animated overlay using artwork already included in this app. */
  private fun showReceivedGiftAnimation(event:GiftRepository.GiftEvent){
   if(!::roomOverlayLayer.isInitialized || isFinishing || isDestroyed)return
-  playGiftSound()
   val imageRes=when(event.giftId.lowercase()){
    "butterfly","crystal_butterfly"->R.drawable.gift_crystal_butterfly
    "rose","rose_bouquet"->R.drawable.gift_rose_bouquet
@@ -3380,7 +3390,7 @@ class RoomActivity : Activity() {
    roomOverlayLayer.addView(animationView,FrameLayout.LayoutParams(dp(280),dp(280),Gravity.CENTER))
    animationView.animate().alpha(1f).setDuration(220).start()
   }
-  if(isSvga) showSvgaGiftOverlay(animationUrl,event.name)
+  if(isSvga) showSvgaGiftOverlay(animationUrl,event.name,event.giftId)
   val comboKey="${event.senderName}|${event.giftId}|${event.recipientName}"
   val existing=comboBanners[comboKey]
   if(existing!=null&&existing.card.parent!=null){
@@ -3449,82 +3459,70 @@ class RoomActivity : Activity() {
    .withEndAction{card.postDelayed(dismissBanner,2600)}.start()
  }
  
- /** Plays a server-hosted SVGA gift above the room without blocking room audio. */
- private fun playGiftSound(){
-  try{
-   giftSound?.stop()
-   val uri=RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-   giftSound=RingtoneManager.getRingtone(applicationContext,uri)?.also{tone->if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.P)tone.volume=0.72f;tone.play()}
-  }catch(_:Exception){}
+ /**
+ * Parse the six bundled gift files while the room is opening.
+ * The SVGA parser extracts and prepares any audio embedded in each asset.
+ */
+private fun prefetchGiftSvgaAssets(){
+ giftSvgaAssets.forEach{(giftId,assetPath)->loadGiftSvgaAsset(giftId,assetPath)}
+}
+
+private fun loadGiftSvgaAsset(giftId:String,assetPath:String){
+ if(giftSvgaCache.containsKey(giftId) || !giftSvgaLoading.add(giftId))return
+ try{
+  SVGAParser(applicationContext).decodeFromAssets(assetPath,object:SVGAParser.ParseCompletion{
+   override fun onComplete(videoItem:SVGAVideoEntity){
+    giftSvgaCache[giftId]=videoItem
+    giftSvgaLoading.remove(giftId)
+   }
+   override fun onError(){giftSvgaLoading.remove(giftId)}
+  })
+ }catch(_:Exception){giftSvgaLoading.remove(giftId)}
+}
+
+/** Play the already-parsed local asset immediately when its gift event arrives. */
+private fun showSvgaGiftOverlay(path:String,giftName:String,giftId:String){
+ if(!::roomOverlayLayer.isInitialized || isFinishing || isDestroyed)return
+ val assetPath=giftSvgaAssets[giftId]?:return
+ val player=SVGAImageView(this).apply{
+  loops=1
+  clearsAfterDetached=true
+  setBackgroundColor(Color.TRANSPARENT)
+  scaleType=ImageView.ScaleType.FIT_CENTER
+  contentDescription="هدية متحركة $giftName"
  }
- private fun loadGiftSvgaPreview(view:SVGAImageView,path:String){
-  val absolute=AuthApi.absoluteUrl(path)
-  scope.launch{try{
-   val bytes=withContext(Dispatchers.IO){URL(absolute).openConnection().apply{connectTimeout=10000;readTimeout=15000}.getInputStream().use{it.readBytes()}}
-   if(bytes.isEmpty())return@launch
-   SVGAParser(this@RoomActivity).decodeFromInputStream(ByteArrayInputStream(bytes),"gift-preview-${absolute.hashCode()}",object:SVGAParser.ParseCompletion{
-    override fun onComplete(videoItem:SVGAVideoEntity){view.post{if(view.parent!=null){view.setVideoItem(videoItem);view.startAnimation()}}}
-    override fun onError(){}
-   },true)
-  }catch(_:Exception){}}
- }
-  private fun showSvgaGiftOverlay(path:String,giftName:String){
-  if(!::roomOverlayLayer.isInitialized || isFinishing || isDestroyed)return
-  val player=SVGAImageView(this).apply{
-   loops=1
-   clearsAfterDetached=true
-   setBackgroundColor(Color.TRANSPARENT)
-   contentDescription="هدية متحركة $giftName"
-  }
-  val size=(resources.displayMetrics.widthPixels*0.88f).toInt().coerceAtMost(dp(440))
-  val height=(resources.displayMetrics.heightPixels*0.58f).toInt().coerceAtMost(dp(520))
-  player.scaleType=ImageView.ScaleType.FIT_CENTER
-  roomOverlayLayer.addView(player,FrameLayout.LayoutParams(size,height,Gravity.CENTER))
-  val absolute=AuthApi.absoluteUrl(path)
-  scope.launch{
-   try{
-    val bytes=withContext(Dispatchers.IO){
-     val connection=URL(absolute).openConnection().apply{
-      connectTimeout=12000
-      readTimeout=20000
-      setRequestProperty("Accept","application/octet-stream")
-     }
-     connection.getInputStream().use{it.readBytes()}
-    }
-    if(bytes.isEmpty())throw IllegalStateException("ملف SVGA فارغ")
-    val parser=SVGAParser(this@RoomActivity)
+ val size=(resources.displayMetrics.widthPixels*0.88f).toInt().coerceAtMost(dp(440))
+ val height=(resources.displayMetrics.heightPixels*0.58f).toInt().coerceAtMost(dp(520))
+ roomOverlayLayer.addView(player,FrameLayout.LayoutParams(size,height,Gravity.CENTER))
+ fun playPrepared(entity:SVGAVideoEntity){
+  player.post{
+   if(player.parent===roomOverlayLayer && !isFinishing && !isDestroyed){
     player.callback=object:SVGACallback{
      override fun onFinished(){player.post{if(player.parent===roomOverlayLayer)roomOverlayLayer.removeView(player)}}
      override fun onPause()=Unit
      override fun onRepeat()=Unit
      override fun onStep(frame:Int,percentage:Double)=Unit
     }
-    parser.decodeFromInputStream(
-     ByteArrayInputStream(bytes),
-     "bak-live-gift-${absolute.hashCode()}",
-     object:SVGAParser.ParseCompletion{
-      override fun onComplete(videoItem:SVGAVideoEntity){
-       player.post{
-        if(player.parent===roomOverlayLayer){
-         player.setVideoItem(videoItem)
-         player.startAnimation()
-         player.alpha=0f
-         player.animate().alpha(1f).setDuration(180).start()
-        }
-       }
-      }
-      override fun onError(){player.post{if(player.parent===roomOverlayLayer)roomOverlayLayer.removeView(player)}}
-     },
-     true
-    )
-   }catch(_:CancellationException){
-    if(player.parent===roomOverlayLayer)roomOverlayLayer.removeView(player)
-   }catch(_:Exception){    if(player.parent===roomOverlayLayer)roomOverlayLayer.removeView(player)
+    player.setVideoItem(entity)
+    player.alpha=0f
+    player.animate().alpha(1f).setDuration(120).start()
+    player.startAnimation()
    }
   }
  }
+ giftSvgaCache[giftId]?.let{playPrepared(it);return}
+ loadGiftSvgaAsset(giftId,assetPath)
+ scope.launch{
+  repeat(80){
+   giftSvgaCache[giftId]?.let{playPrepared(it);return@launch}
+   if(!giftSvgaLoading.contains(giftId))return@launch
+   delay(50)
+  }
+  if(player.parent===roomOverlayLayer)roomOverlayLayer.removeView(player)
+ }
+}
 
- private suspend fun loadSvipPublicProfile(userId:String){
+private suspend fun loadSvipPublicProfile(userId:String){
   try{
    val response=withContext(Dispatchers.IO){AuthApi.get("/api/users/$userId",authToken)}
    if(response.status in 200..299){
@@ -5581,6 +5579,9 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   cameraTracks.clear()
   seatRefreshJob?.cancel()
   giftPoll?.cancel()
+  giftSvgaCache.values.forEach{try{it.clear()}catch(_:Exception){}}
+  giftSvgaCache.clear()
+  giftSvgaLoading.clear()
   // Navigation or Activity recreation must never be treated as an explicit room leave.
   // Keep the LiveKit session and server membership independent from this screen lifecycle.
   scope.cancel()
