@@ -2931,7 +2931,9 @@ class RoomActivity : Activity() {
       is RoomEvent.TrackUnsubscribed->{
        val identity=event.participant.identity?.value
        if(identity!=null && event.track is VideoTrack){
-        if(event.publication.source==Track.Source.SCREEN_SHARE){screenTracks.remove(identity)}else{cameraTracks.remove(identity)}
+        val unsubscribedTrack=event.track as VideoTrack
+        if(cameraTracks[identity] === unsubscribedTrack){cameraTracks.remove(identity)}
+        if(screenTracks[identity] === unsubscribedTrack){screenTracks.remove(identity)}
         drawSeats()
        }
       }
