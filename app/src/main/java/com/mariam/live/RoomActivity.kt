@@ -3406,7 +3406,7 @@ class RoomActivity : Activity() {
    }catch(_:CancellationException){
     try{source?.close()}catch(_:Exception){}
     giftSvgaLoading.remove(cacheKey)
-    throw
+    throw CancellationException()
    }catch(error:Exception){
     try{source?.close()}catch(_:Exception){}
     giftSvgaLoading.remove(cacheKey)
