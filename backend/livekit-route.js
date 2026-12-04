@@ -593,6 +593,95 @@ module.exports = function registerLiveKitRoutes(app, db, authenticateToken) {
     }
   });
 
+  // Screen sharing is available to every room member, including listeners.
+  // A database primary key on room_id enforces one active publisher per room.
+  app.get("/api/voice-rooms/:roomId/screen-share", authenticateToken, async (req, res) => {
+    const roomId = req.params.roomId;
+    if (!validRoomId(roomId)) return res.status(400).json({ error: "Invalid room ID" });
+    try {
+      if (!(await isMember(roomId, req.userId))) return res.status(403).json({ error: "Join the room first" });
+      await db.query("DELETE FROM voice_room_screen_shares WHERE room_id=$1 AND last_seen_at < NOW()-INTERVAL '30 seconds'", [roomId]);
+      const result = await db.query(
+        `SELECT s.user_id, s.started_at, COALESCE(p.display_name,u.username) AS display_name, p.avatar_url
+         FROM voice_room_screen_shares s
+         JOIN users u ON u.id=s.user_id
+         LEFT JOIN user_profiles p ON p.user_id=s.user_id
+         WHERE s.room_id=$1 LIMIT 1`,
+        [roomId]
+      );
+      return res.json({ active: result.rows.length > 0, share: result.rows[0] || null });
+    } catch (error) {
+      console.error("Get room screen share:", error.message);
+      return res.status(500).json({ error: "Could not load screen share state" });
+    }
+  });
+
+  app.post("/api/voice-rooms/:roomId/screen-share/start", authenticateToken, async (req, res) => {
+    const roomId = req.params.roomId;
+    if (!validRoomId(roomId)) return res.status(400).json({ error: "Invalid room ID" });
+    const client = await db.connect();
+    try {
+      await client.query("BEGIN");
+      const member = await client.query(
+        "SELECT 1 FROM room_members m JOIN voice_rooms r ON r.id=m.room_id WHERE m.room_id=$1 AND m.user_id=$2 AND r.status='active' FOR UPDATE OF r",
+        [roomId, req.userId]
+      );
+      if (!member.rows.length) {
+        await client.query("ROLLBACK");
+        return res.status(403).json({ error: "Join the room first" });
+      }
+      await client.query("DELETE FROM voice_room_screen_shares WHERE room_id=$1 AND last_seen_at < NOW()-INTERVAL '30 seconds'", [roomId]);
+      const result = await client.query(
+        "INSERT INTO voice_room_screen_shares(room_id,user_id,started_at,last_seen_at) VALUES($1,$2,NOW(),NOW()) ON CONFLICT(room_id) DO NOTHING RETURNING room_id,user_id,started_at",
+        [roomId, req.userId]
+      );
+      if (!result.rows.length) {
+        const active = await client.query("SELECT user_id FROM voice_room_screen_shares WHERE room_id=$1", [roomId]);
+        await client.query("ROLLBACK");
+        return res.status(409).json({ error: "يوجد شخص يشارك الشاشة حالياً", active_user_id: active.rows[0]?.user_id || null });
+      }
+      await client.query("COMMIT");
+      return res.status(201).json({ active: true, share: result.rows[0] });
+    } catch (error) {
+      try { await client.query("ROLLBACK"); } catch (_) {}
+      console.error("Start room screen share:", error.message);
+      return res.status(500).json({ error: "Could not start screen share" });
+    } finally {
+      client.release();
+    }
+  });
+
+  app.post("/api/voice-rooms/:roomId/screen-share/heartbeat", authenticateToken, async (req, res) => {
+    const roomId = req.params.roomId;
+    if (!validRoomId(roomId)) return res.status(400).json({ error: "Invalid room ID" });
+    try {
+      const result = await db.query(
+        "UPDATE voice_room_screen_shares SET last_seen_at=NOW() WHERE room_id=$1 AND user_id=$2 RETURNING room_id",
+        [roomId, req.userId]
+      );
+      if (!result.rows.length) return res.status(404).json({ error: "Screen share lease expired" });
+      return res.json({ active: true });
+    } catch (error) {
+      console.error("Screen share heartbeat:", error.message);
+      return res.status(500).json({ error: "Could not update screen share" });
+    }
+  });
+
+  app.post("/api/voice-rooms/:roomId/screen-share/stop", authenticateToken, async (req, res) => {
+    const roomId = req.params.roomId;
+    if (!validRoomId(roomId)) return res.status(400).json({ error: "Invalid room ID" });
+    try {
+      const result = await db.query(
+        "DELETE FROM voice_room_screen_shares WHERE room_id=$1 AND user_id=$2 RETURNING room_id",
+        [roomId, req.userId]
+      );
+      return res.json({ stopped: result.rows.length > 0 });
+    } catch (error) {
+      console.error("Stop room screen share:", error.message);
+      return res.status(500).json({ error: "Could not stop screen share" });
+    }
+  });
+
   app.post("/api/voice-rooms/:roomId/token", authenticateToken, async (req, res) => {
     const roomId = String(req.params.roomId || "");
     if (!validRoomId(roomId)) return res.status(400).json({ error: "Invalid room ID" });
