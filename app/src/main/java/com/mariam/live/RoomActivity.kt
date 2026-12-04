@@ -3353,7 +3353,9 @@ class RoomActivity : Activity() {
      }
     }catch(_:CancellationException){break}
      catch(_:Exception){/* Retry next interval; room audio remains independent. */}
-    delay(roomPollDelay())
+    // Gift events need a shorter visible-room interval than seats/chat polling.
+      // Keep background polling slower to avoid unnecessary network traffic.
+      delay(if(roomResumed||pipModeActive||floatingRoomOverlay!=null)1_000L else ROOM_POLL_BG_MS)
    }
   }
  }
@@ -3510,12 +3512,17 @@ private fun showSvgaGiftOverlay(path:String,giftName:String,giftId:String){
  giftSvgaCache[giftId]?.let{playPrepared(it);return}
  loadGiftSvgaAsset(giftId,assetPath)
  scope.launch{
-  repeat(80){
+  // Large bundled SVGA files can take longer than four seconds to decode.
+  // Keep this gift view pending until parsing completes instead of silently dropping it.
+  while(isActive && player.parent===roomOverlayLayer && !isFinishing && !isDestroyed){
    giftSvgaCache[giftId]?.let{playPrepared(it);return@launch}
-   if(!giftSvgaLoading.contains(giftId))return@launch
+   if(!giftSvgaLoading.contains(giftId)){
+    // Parsing failed (or the asset was unavailable); do not leave an empty overlay.
+    if(player.parent===roomOverlayLayer)roomOverlayLayer.removeView(player)
+    return@launch
+   }
    delay(50)
   }
-  if(player.parent===roomOverlayLayer)roomOverlayLayer.removeView(player)
  }
 }
 
