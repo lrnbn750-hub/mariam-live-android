@@ -2909,6 +2909,7 @@ class RoomActivity : Activity() {
     startRoomMembershipWatch()
     startAccountBanWatch()
     startRoomGiftWatch()
+    preloadRoomGiftAnimations()
     startTrendRefresh()
     startTrendHeartbeat()
    } catch(e:Exception) {
@@ -3347,6 +3348,69 @@ class RoomActivity : Activity() {
     // Gift events need a shorter visible-room interval than seats/chat polling.
       // Keep background polling slower to avoid unnecessary network traffic.
       delay(if(roomResumed||pipModeActive||floatingRoomOverlay!=null)1_000L else ROOM_POLL_BG_MS)
+   }
+  }
+ }
+
+ /**
+  * Warm the room's SVGA gift assets as soon as the room connects.
+  * Downloads and decoding run off the UI thread; prepared entities are reused
+  * by showSvgaGiftOverlay when the first gift arrives.
+  */
+ private fun preloadRoomGiftAnimations(){
+  scope.launch{
+   try{
+    val response=withContext(Dispatchers.IO){giftRepository.loadCatalog(authToken)}
+    if(response.status !in 200..299)return@launch
+    val svgaGifts=giftRepository.getGifts().filter{
+     val url=it.animationUrl.trim()
+     url.startsWith("https://",true) && url.substringBefore("?").endsWith(".svga",true)
+    }
+    svgaGifts.forEach{gift->
+     if(!isActive || leaving || isFinishing || isDestroyed)return@launch
+     preloadSvgaGiftAsset(gift.animationUrl.trim(),gift.id)
+    }
+   }catch(_:CancellationException){throw}
+   catch(error:Exception){
+    android.util.Log.w("BAK_GIFT_PERF","gift animation preload failed: ${error.message}")
+   }
+  }
+ }
+
+ /** Download and decode one SVGA asset before it is needed by a received gift. */
+ private fun preloadSvgaGiftAsset(remoteUrl:String,giftId:String){
+  val cacheKey="$giftId|$remoteUrl"
+  if(giftSvgaCache.containsKey(cacheKey) || !giftSvgaLoading.add(cacheKey))return
+  scope.launch{
+   var source:java.io.FileInputStream?=null
+   try{
+    val file=loadCachedGiftSvga(remoteUrl)
+    source=file.inputStream()
+    val input=source
+    SVGAParser(applicationContext).decodeFromInputStream(
+     input,cacheKey,
+     object:SVGAParser.ParseCompletion{
+      override fun onComplete(videoItem:SVGAVideoEntity){
+       try{input.close()}catch(_:Exception){}
+       giftSvgaCache[cacheKey]=videoItem
+       giftSvgaLoading.remove(cacheKey)
+       android.util.Log.d("BAK_GIFT_PERF","SVGA_PRELOADED gift_id=$giftId")
+      }
+      override fun onError(){
+       try{input.close()}catch(_:Exception){}
+       giftSvgaLoading.remove(cacheKey)
+       android.util.Log.w("BAK_GIFT_PERF","SVGA_PRELOAD_FAILED gift_id=$giftId")
+      }
+     },true
+    )
+   }catch(_:CancellationException){
+    try{source?.close()}catch(_:Exception){}
+    giftSvgaLoading.remove(cacheKey)
+    throw
+   }catch(error:Exception){
+    try{source?.close()}catch(_:Exception){}
+    giftSvgaLoading.remove(cacheKey)
+    android.util.Log.w("BAK_GIFT_PERF","SVGA_PRELOAD_FAILED gift_id=$giftId: ${error.message}")
    }
   }
  }
