@@ -3320,7 +3320,6 @@ class RoomActivity : Activity() {
  }
  /** Poll the authenticated room gift feed and animate only newly committed events. */
  private fun startRoomGiftWatch(){
-  prefetchGiftSvgaAssets()
   giftPoll?.cancel()
   giftFeedInitialized=false
   lastGiftEventId=0L
@@ -3459,27 +3458,7 @@ class RoomActivity : Activity() {
    .withEndAction{card.postDelayed(dismissBanner,2600)}.start()
  }
  
- /**
- * Parse the six bundled gift files while the room is opening.
- * The SVGA parser handles embedded audio using its native synchronized playback path.
- */
-private fun prefetchGiftSvgaAssets(){
- giftSvgaAssets.forEach{(giftId,assetPath)->loadGiftSvgaAsset(giftId,assetPath)}
-}
-
-private fun loadGiftSvgaAsset(giftId:String,assetPath:String){
- if(giftSvgaCache.containsKey(giftId) || !giftSvgaLoading.add(giftId))return
- try{
-  SVGAParser(applicationContext).decodeFromAssets(assetPath,object:SVGAParser.ParseCompletion{
-   override fun onComplete(videoItem:SVGAVideoEntity){
-    giftSvgaCache[giftId]=videoItem
-    giftSvgaLoading.remove(giftId)
-   }
-   override fun onError(){giftSvgaLoading.remove(giftId)}
-  })
- }catch(_:Exception){giftSvgaLoading.remove(giftId)}
-}
-
+ /** SVGA assets are decoded only when a matching gift is actually received. */
 private fun showSvgaGiftOverlay(path:String,giftName:String,giftId:String){
  if(!::roomOverlayLayer.isInitialized || isFinishing || isDestroyed)return
  val remoteUrl=path.trim().takeIf{it.startsWith("https://",true) && it.substringBefore("?").endsWith(".svga",true)}
@@ -3504,7 +3483,11 @@ private fun showSvgaGiftOverlay(path:String,giftName:String,giftId:String){
   player.post{
    if(player.parent===roomOverlayLayer && !isFinishing && !isDestroyed){
     player.callback=object:SVGACallback{
-     override fun onFinished(){player.post{if(player.parent===roomOverlayLayer)roomOverlayLayer.removeView(player)}}
+     override fun onFinished(){player.post{
+      if(player.parent===roomOverlayLayer)roomOverlayLayer.removeView(player)
+      // Do not retain large decoded animation entities after playback.
+      giftSvgaCache.remove(cacheKey)
+     }}
      override fun onPause()=Unit
      override fun onRepeat()=Unit
      override fun onStep(frame:Int,percentage:Double)=Unit
