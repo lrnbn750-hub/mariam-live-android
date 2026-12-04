@@ -15,7 +15,6 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.PorterDuff
-import android.media.MediaPlayer
 import android.widget.ImageView
 import com.airbnb.lottie.LottieAnimationView
 import com.airbnb.lottie.LottieDrawable
@@ -168,8 +167,6 @@ class RoomActivity : Activity() {
  // Parsed gift entities are prepared once from bundled assets before the first gift arrives.
  private val giftSvgaCache=java.util.concurrent.ConcurrentHashMap<String,SVGAVideoEntity>()
  private val giftSvgaLoading=java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
- private val giftAudioFiles=java.util.concurrent.ConcurrentHashMap<String,List<java.io.File>>()
- private val giftAudioPlayers=java.util.concurrent.ConcurrentHashMap.newKeySet<MediaPlayer>()
  private val giftSvgaAssets=mapOf(
   "boss_lighter_entry" to "gifts/boss_lighter_entry.svga",
   "gift_106" to "gifts/gift_106.svga",
@@ -3462,7 +3459,7 @@ class RoomActivity : Activity() {
  
  /**
  * Parse the six bundled gift files while the room is opening.
- * The SVGA parser extracts and prepares any audio embedded in each asset.
+ * The SVGA parser handles embedded audio using its native synchronized playback path.
  */
 private fun prefetchGiftSvgaAssets(){
  giftSvgaAssets.forEach{(giftId,assetPath)->loadGiftSvgaAsset(giftId,assetPath)}
@@ -3477,27 +3474,8 @@ private fun loadGiftSvgaAsset(giftId:String,assetPath:String){
     giftSvgaLoading.remove(giftId)
    }
    override fun onError(){giftSvgaLoading.remove(giftId)}
-  },object:SVGAParser.PlayCallback{
-   override fun onPlay(file:List<java.io.File>){if(file.isNotEmpty())giftAudioFiles[giftId]=file.toList()}
   })
  }catch(_:Exception){giftSvgaLoading.remove(giftId)}
-}
-
-/** Play the already-parsed local asset immediately when its gift event arrives. */
-private fun playGiftAudio(giftId:String){
- val audioFile=giftAudioFiles[giftId]?.firstOrNull()?:return
- if(!audioFile.isFile || !audioFile.canRead())return
- var media:MediaPlayer?=null
- try{
-  val player=MediaPlayer()
-  media=player
-  giftAudioPlayers.add(player)
-  player.setDataSource(audioFile.absolutePath)
-  player.setOnPreparedListener{mp->try{mp.start()}catch(_:Exception){giftAudioPlayers.remove(mp);mp.release()}}
-  player.setOnCompletionListener{mp->giftAudioPlayers.remove(mp);try{mp.release()}catch(_:Exception){}}
-  player.setOnErrorListener{mp,_,_->giftAudioPlayers.remove(mp);try{mp.release()}catch(_:Exception){};true}
-  player.prepareAsync()
- }catch(_:Exception){media?.let{giftAudioPlayers.remove(it);try{it.release()}catch(_:Exception){}}}
 }
 
 private fun showSvgaGiftOverlay(path:String,giftName:String,giftId:String){
@@ -3525,7 +3503,6 @@ private fun showSvgaGiftOverlay(path:String,giftName:String,giftId:String){
     player.setVideoItem(entity)
     player.alpha=0f
     player.animate().alpha(1f).setDuration(120).start()
-    playGiftAudio(giftId)
     player.startAnimation()
    }
   }
