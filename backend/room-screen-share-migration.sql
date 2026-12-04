@@ -2,7 +2,7 @@
 -- The room_id primary key guarantees one active share even under concurrent starts.
 CREATE TABLE IF NOT EXISTS public.voice_room_screen_shares (
   room_id UUID PRIMARY KEY REFERENCES public.voice_rooms(id) ON DELETE CASCADE,
-  user_id UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  user_id BIGINT NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
   started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
