@@ -2787,7 +2787,24 @@ class RoomActivity : Activity() {
   screenShareHeartbeatJob=scope.launch{
    while(isActive && screenShareActive && !leaving){
     delay(10000)
-    try{withContext(Dispatchers.IO){AuthApi.post("/api/voice-rooms/$roomId/screen-share/heartbeat",JSONObject(),authToken)}}
+    try{
+     val response=withContext(Dispatchers.IO){
+      AuthApi.post("/api/voice-rooms/$roomId/screen-share/heartbeat",JSONObject(),authToken)
+     }
+     if(response.status !in 200..299){
+      android.util.Log.w("BAK_SCREEN_SHARE","heartbeat rejected: HTTP ${response.status}")
+      try{room.localParticipant.setScreenShareEnabled(false)}catch(e:Exception){
+       android.util.Log.w("BAK_SCREEN_SHARE","could not disable revoked screen share",e)
+      }
+      screenShareActive=false
+      screenShareHeartbeatJob=null
+      withContext(Dispatchers.IO){
+       try{AuthApi.post("/api/voice-rooms/$roomId/screen-share/stop",JSONObject(),authToken)}catch(_:Exception){}
+      }
+      Toast.makeText(this@RoomActivity,"انتهت صلاحية مشاركة الشاشة أو لم تعد مسموحة",Toast.LENGTH_LONG).show()
+      break
+     }
+    }catch(e:CancellationException){throw e}
     catch(e:Exception){android.util.Log.w("BAK_SCREEN_SHARE","heartbeat failed: ${e.message}")}
    }
   }
@@ -2798,6 +2815,24 @@ class RoomActivity : Activity() {
   screenShareHeartbeatJob=null
   scope.launch{
    try{withContext(Dispatchers.IO){AuthApi.post("/api/voice-rooms/$roomId/screen-share/stop",JSONObject(),authToken)}}catch(_:Exception){}
+  }
+ }
+
+ private suspend fun stopScreenShareForExit(){
+  screenShareHeartbeatJob?.cancel()
+  screenShareHeartbeatJob=null
+  if(screenShareActive){
+   try{room.localParticipant.setScreenShareEnabled(false)}catch(e:Exception){
+    android.util.Log.w("BAK_SCREEN_SHARE","screen share stop during room exit failed",e)
+   }
+  }
+  screenShareActive=false
+  try{
+   withContext(Dispatchers.IO){
+    AuthApi.post("/api/voice-rooms/$roomId/screen-share/stop",JSONObject(),authToken)
+   }
+  }catch(e:Exception){
+   android.util.Log.w("BAK_SCREEN_SHARE","server lease release during room exit failed: ${e.message}")
   }
  }
 
@@ -5093,6 +5128,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   scope.launch{
    try{
     stopRoomMusic(restoreMic=false)
+    stopScreenShareForExit()
     if(connected)room.disconnect()
     withContext(Dispatchers.IO){
      AuthApi.post("/api/voice-rooms/$roomId/leave",JSONObject().put("keep_open",!closeRoom),authToken)
@@ -5116,6 +5152,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
     scope.launch{
      try{
       stopRoomMusic(restoreMic=false)
+      stopScreenShareForExit()
       if(connected)room.disconnect()
       val result=withContext(Dispatchers.IO){
        AuthApi.delete("/api/voice-rooms/$roomId",authToken)
