@@ -997,7 +997,8 @@ class RoomActivity : Activity() {
   when(event.actionMasked){
    MotionEvent.ACTION_DOWN->{
     dismissComposerFromOutsideTap(event.rawX,event.rawY)
-    swipeDownX=event.rawX    swipeDownY=event.rawY
+    swipeDownX=event.rawX
+    swipeDownY=event.rawY
     // Room switching is allowed only when the gesture starts above the chat panel.
     // A touch that starts on a comment is always owned by the chat ScrollView.
     val chatTop=if(::chatPanel.isInitialized){
@@ -1996,7 +1997,8 @@ class RoomActivity : Activity() {
      val stillMember=currentUserId.isNotBlank() && (0 until members.length()).any{index->
       members.optJSONObject(index)?.optString("user_id")==currentUserId
      }
-     if(stillMember){      // The user is still in the room; ignore this stale/temporary 403 or 404.
+     if(stillMember){
+      // The user is still in the room; ignore this stale/temporary 403 or 404.
       status.text="تعذر تحديث المقاعد مؤقتاً؛ اتصالك بالغرفة مستمر"
       return@launch
      }
@@ -2995,7 +2997,8 @@ class RoomActivity : Activity() {
    }finally{
     screenShareActive=false
     releaseScreenShareLease()
-    drawSeats()    Toast.makeText(this@RoomActivity,"تم إيقاف مشاركة الشاشة",Toast.LENGTH_SHORT).show()
+    drawSeats()
+    Toast.makeText(this@RoomActivity,"تم إيقاف مشاركة الشاشة",Toast.LENGTH_SHORT).show()
    }
   }
  }
@@ -3518,6 +3521,14 @@ class RoomActivity : Activity() {
   comboView=null;comboRing=null;comboCountText=null;comboGift=null;comboCount=0
   v?.animate()?.alpha(0f)?.scaleX(0.6f)?.scaleY(0.6f)?.setDuration(200)?.withEndAction{(v.parent as? android.view.ViewGroup)?.removeView(v)}?.start()
  }
+ private fun releaseGiftLottieView(view:LottieAnimationView){
+  try{
+   view.cancelAnimation()
+   (view.parent as? ViewGroup)?.removeView(view)
+   view.setImageDrawable(null)
+  }catch(_:Exception){}
+ }
+
  /** Poll the authenticated room gift feed and animate only newly committed events. */
  private fun startRoomGiftWatch(){
   giftPoll?.cancel()
@@ -3994,7 +4005,8 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   in 91..99 -> intArrayOf(Color.rgb(67,13,24),Color.rgb(151,28,44),Color.rgb(42,12,28),Color.rgb(255,180,83),Color.rgb(255,235,187),Color.rgb(255,197,112),Color.rgb(154,48,51))
   else -> intArrayOf(Color.rgb(24,24,24),Color.rgb(126,25,91),Color.rgb(27,27,27),Color.rgb(255,210,92),Color.rgb(255,245,190),Color.rgb(255,221,128),Color.rgb(190,53,112))
  }
- private fun profileValue(item:JSONObject,keys:List<String>):String{  for(key in keys){
+ private fun profileValue(item:JSONObject,keys:List<String>):String{
+  for(key in keys){
    val value=item.opt(key)
    if(value!=null && value!=JSONObject.NULL){
     val text=value.toString()
@@ -4993,7 +5005,8 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
     room.localParticipant.setCameraEnabled(enabled)
     cameraEnabled=enabled
     if(enabled){val track=room.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track as? VideoTrack;if(track!=null)cameraTracks[currentUserId]=track}
-    else cameraTracks.remove(currentUserId)    refreshCameraControl()
+    else cameraTracks.remove(currentUserId)
+    refreshCameraControl()
     drawSeats()
    }catch(e:Exception){Toast.makeText(this@RoomActivity,e.message?:"تعذر تشغيل الكاميرا",Toast.LENGTH_LONG).show()}
   }
@@ -5992,7 +6005,8 @@ private class ChatBubbleGifDrawable(
   val duration=gif.duration().takeIf{it>0}?:1000
   gif.setTime(((android.os.SystemClock.uptimeMillis()-startedAt)%duration).toInt())
   val sx=b.width().toFloat()/gif.width().coerceAtLeast(1)
-  val sy=b.height().toFloat()/gif.height().coerceAtLeast(1)  val scale=maxOf(sx,sy)
+  val sy=b.height().toFloat()/gif.height().coerceAtLeast(1)
+  val scale=maxOf(sx,sy)
   val save=canvas.save()
   canvas.clipRect(b)
   canvas.translate(b.left+(b.width()-gif.width()*scale)/2f,b.top+(b.height()-gif.height()*scale)/2f)
@@ -6991,7 +7005,8 @@ object SvgaShrinker {
                 for (im in images) {
                     val key = String(data, im[0], im[1] - im[0], Charsets.UTF_8)
                     val isAudio = key in audioKeys
-                    if (!isAudio && key !in used) continue                    var buf = data
+                    if (!isAudio && key !in used) continue
+                    var buf = data
                     var off = im[2]
                     var len = im[3] - im[2]
                     val isPng = len > 8 && (data[im[2]].toInt() and 0xff) == 0x89 && data[im[2] + 1].toInt() == 0x50
