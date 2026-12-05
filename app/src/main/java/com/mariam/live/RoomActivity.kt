@@ -997,7 +997,8 @@ class RoomActivity : Activity() {
      val dx=event.rawX-swipeDownX
      val dy=event.rawY-swipeDownY
      if(kotlin.math.abs(dy)>dp(12) && kotlin.math.abs(dy)>kotlin.math.abs(dx)*1.35f){
-      roomPage.translationY=dy*0.72f      return true
+      roomPage.translationY=dy*0.72f
+      return true
      }
     }
    }
@@ -1996,7 +1997,8 @@ class RoomActivity : Activity() {
     // Owner identity comes from the room record, never from seat 1.
     // This keeps the creator's profile visible even after they leave the room or seat.
     val roomOwner=r.body.optJSONObject("owner")
-    updatePremiumOwnerHeader(roomOwner)    val ownerSeat=seats.optJSONObject(0)
+    updatePremiumOwnerHeader(roomOwner)
+    val ownerSeat=seats.optJSONObject(0)
     val ownerSeatUser=ownerSeat?.optString("user_id").orEmpty()
     if(roomMode=="audio" && isOwner && !ownerSeatSetupDone){
      ownerSeatSetupDone=true
@@ -2995,7 +2997,8 @@ class RoomActivity : Activity() {
          "chat"->loadRoomMessages()
          "seats"->loadSeats()
          "members"->{loadRoomMembers();loadSeats()}
-         else->{loadRoomMessages();loadSeats()}        }
+         else->{loadRoomMessages();loadSeats()}
+        }
        }
        if(event.topic=="bak.room.music"){
         try{
@@ -3994,7 +3997,8 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
    val row=LinearLayout(this).apply{
     orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL
     layoutDirection=View.LAYOUT_DIRECTION_LTR
-    if(onClick!=null)setOnClickListener{onClick()}   }
+    if(onClick!=null)setOnClickListener{onClick()}
+   }
    val valueBox=LinearLayout(this).apply{
     orientation=LinearLayout.HORIZONTAL;gravity=Gravity.START or Gravity.CENTER_VERTICAL
     layoutDirection=View.LAYOUT_DIRECTION_LTR
@@ -4993,7 +4997,8 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
     val adapter=object:android.widget.BaseAdapter(){
      override fun getCount()=filtered.size
      override fun getItem(position:Int)=filtered[position]
-     override fun getItemId(position:Int)=position.toLong()     override fun getView(position:Int,convertView:View?,parent:android.view.ViewGroup?):View{
+     override fun getItemId(position:Int)=position.toLong()
+     override fun getView(position:Int,convertView:View?,parent:android.view.ViewGroup?):View{
       val item=getItem(position);val row=LinearLayout(this@RoomActivity).apply{orientation=0;gravity=Gravity.CENTER_VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_RTL;setPadding(dp(10),dp(7),dp(10),dp(7))}
       row.addView(label("♫",22f,Color.rgb(191,145,42),true),LinearLayout.LayoutParams(dp(42),dp(42)))
       val texts=LinearLayout(this@RoomActivity).apply{orientation=1;gravity=Gravity.CENTER_VERTICAL}
@@ -5992,7 +5997,8 @@ private class ChatFrameDrawable(
   val k=r*0.22f
   star.reset()
   star.moveTo(cx,cy-r);star.lineTo(cx+k,cy-k);star.lineTo(cx+r,cy);star.lineTo(cx+k,cy+k)
-  star.lineTo(cx,cy+r);star.lineTo(cx-k,cy+k);star.lineTo(cx-r,cy);star.lineTo(cx-k,cy-k);star.close()  c.drawPath(star,spark)
+  star.lineTo(cx,cy+r);star.lineTo(cx-k,cy+k);star.lineTo(cx-r,cy);star.lineTo(cx-k,cy-k);star.close()
+  c.drawPath(star,spark)
  }
  override fun draw(c:Canvas){
   if(rect.isEmpty)return
