@@ -236,6 +236,26 @@ class RoomActivity : Activity() {
  private var roomMembersLoadInFlight=false
  private data class RoomJoinNotice(val name:String,val level:Int,val userId:String,val avatarUrl:String="",val createdAt:Long=System.currentTimeMillis(),val vipLevel:Int=0,val svipLevel:Int=0,val svipEntryEffectUrl:String="",val anchorKey:String="")
  private val joinNotices=ArrayList<RoomJoinNotice>()
+ // A gift is shown in the chat like a comment: it stays in place and moves up as new comments arrive.
+ private data class RoomGiftNotice(val senderId:String,val senderName:String,val recipientName:String,val giftId:String,val giftName:String,val quantity:Int,val createdAt:Long=System.currentTimeMillis(),val updatedAt:Long=createdAt,val anchorKey:String="")
+ private val giftNotices=ArrayList<RoomGiftNotice>()
+ private fun memberJson(userId:String):JSONObject?{
+  for(i in 0 until roomMembers.length()){val m=roomMembers.optJSONObject(i)?:continue;if(m.optString("user_id")==userId)return m}
+  return null
+ }
+ private fun memberLevelOf(userId:String):Int=if(userId==currentUserId)currentUserLevel.coerceIn(1,100) else (memberJson(userId)?.optInt("level",1)?:1).coerceIn(1,100)
+ private fun memberSvipOf(userId:String):Int=((svipLevelsByUser[userId]?:0).takeIf{it>0}?:(memberJson(userId)?.optInt("svip_level",0)?:0)).coerceIn(0,7)
+ private fun addRoomGiftNotice(event:GiftRepository.GiftEvent){
+  val now=System.currentTimeMillis()
+  val last=giftNotices.lastOrNull()
+  if(last!=null && last.anchorKey==lastChatMessageKey && last.senderId==event.senderId && last.giftId==event.giftId && last.recipientName==event.recipientName && now-last.updatedAt<8000L){
+   giftNotices[giftNotices.lastIndex]=last.copy(quantity=last.quantity+event.quantity,updatedAt=now)
+  }else{
+   giftNotices.add(RoomGiftNotice(event.senderId,event.senderName,event.recipientName,event.giftId,event.name,event.quantity,anchorKey=lastChatMessageKey))
+   while(giftNotices.size>12)giftNotices.removeAt(0)
+  }
+  loadRoomMessages()
+ }
  private var lastChatMessageKey=""
  private fun chatMessageKey(m:JSONObject):String=m.optString("id").takeIf{it.isNotBlank()&&it!="null"}
   ?:(m.optString("user_id")+"|"+m.optString("created_at")+"|"+m.optString("message"))
@@ -977,8 +997,7 @@ class RoomActivity : Activity() {
   when(event.actionMasked){
    MotionEvent.ACTION_DOWN->{
     dismissComposerFromOutsideTap(event.rawX,event.rawY)
-    swipeDownX=event.rawX
-    swipeDownY=event.rawY
+    swipeDownX=event.rawX    swipeDownY=event.rawY
     // Room switching is allowed only when the gesture starts above the chat panel.
     // A touch that starts on a comment is always owned by the chat ScrollView.
     val chatTop=if(::chatPanel.isInitialized){
@@ -1364,7 +1383,7 @@ class RoomActivity : Activity() {
       canvas.save();canvas.scale(d,d)
       val w=width/d;val h=height/d;val cx=w/2f;val cy=h/2f
       val bob=kotlin.math.sin(phase*6.2831853f).toFloat()*1.1f
-      canvas.save();canvas.translate(cx,cy+bob)
+      canvas.save();canvas.translate(cx,cy+bob);canvas.scale(0.8f,0.8f)
       val glow=paint(android.graphics.Color.argb((35+20*kotlin.math.sin(phase*6.2831853f)).toInt(),255,93,174))
       glow.setShadowLayer(8f,0f,2f,android.graphics.Color.argb(100,255,80,170))
       canvas.drawCircle(0f,0f,19f,glow)
@@ -1409,7 +1428,7 @@ class RoomActivity : Activity() {
     }
     startAnimation(pulse)
    }
-   composer.addView(roomGiftButton,LinearLayout.LayoutParams(dp(44),dp(44)).apply{marginEnd=dp(5)})
+   composer.addView(roomGiftButton,LinearLayout.LayoutParams(dp(36),dp(36)).apply{marginEnd=dp(5)})
    // Flexible gap keeps mic + gift anchored on the left and menu + chat anchored on the right.
    // The flexible middle area is now a "say something" pill that opens the composer.
    controlsSpacer=TextView(this@RoomActivity).apply{
@@ -1576,6 +1595,8 @@ class RoomActivity : Activity() {
      append("|svip:").append(svipLevelsByUser.toSortedMap().entries.joinToString(";"){it.key+":"+it.value})
      append('|')
      activeJoinNotices.forEach{append(it.userId).append(':').append(it.createdAt/1000L).append(':').append(it.anchorKey).append(';')}
+     append("|gifts:")
+     giftNotices.takeLast(12).forEach{append(it.senderId).append(':').append(it.createdAt).append(':').append(it.quantity).append(':').append(it.anchorKey).append(';')}
     }
     // Polling should not tear down and recreate identical chat bubbles every 3 seconds.
     if(chatRenderSignature==lastRenderedChatSignature)return@launch
@@ -1640,7 +1661,69 @@ class RoomActivity : Activity() {
      }
      chatMessages.addView(joinLine,LinearLayout.LayoutParams(-1,-2))
     }
-    if(visibleMessageStart==0)joinNotices.filter{it.anchorKey.isBlank()}.takeLast(12).forEach{addJoinNoticeView(it)}
+    fun addGiftNoticeView(n:RoomGiftNotice){
+     val svip=memberSvipOf(n.senderId)
+     val theme=chatBubbleTheme(svip)
+     val bubble=FrameLayout(this@RoomActivity).apply{
+      layoutDirection=View.LAYOUT_DIRECTION_LTR
+      background=ChatFrameDrawable(theme,dp(12).toFloat(),dp(1).toFloat())
+      elevation=dp(2).toFloat()
+     }
+     val row=LinearLayout(this@RoomActivity).apply{
+      orientation=LinearLayout.HORIZONTAL
+      gravity=Gravity.CENTER_VERTICAL or Gravity.RIGHT
+      layoutDirection=View.LAYOUT_DIRECTION_LTR
+     }
+     // children are inserted at index 0, so the first one added is the right-most: level, SVIP, name, text, gift art, gift name, recipient, count
+     row.addView(chatLevelBadge(memberLevelOf(n.senderId),16,10f),0,LinearLayout.LayoutParams(-2,dp(16)).apply{marginStart=dp(4)})
+     if(svip>0)row.addView(svipBadge(svip,8.5f,16,false),0,LinearLayout.LayoutParams(-2,dp(16)).apply{marginStart=dp(4)})
+     row.addView(TextView(this@RoomActivity).apply{
+      text="${n.senderName} :";textSize=12.5f;setTextColor(CHAT_NAME_COLOR)
+      typeface=android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.BOLD)
+      maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END
+      maxWidth=(resources.displayMetrics.widthPixels*0.30f).toInt()
+      includeFontPadding=false;setShadowLayer(2.5f,0f,1f,Color.argb(200,0,0,0))
+     },0,LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(4)})
+     row.addView(TextView(this@RoomActivity).apply{
+      text="أرسل";textSize=13.5f;setTextColor(Color.WHITE);includeFontPadding=false;setShadowLayer(2f,0f,1f,Color.argb(190,0,0,0))
+     },0,LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(1)})
+     row.addView(ImageView(this@RoomActivity).apply{
+      scaleType=ImageView.ScaleType.FIT_CENTER
+      GiftThumbs.bind(this,giftRepository.findGift(n.giftId)?:Gift(id=n.giftId,name=n.giftName),scope,cacheDir){setImageDrawable(VectorIcon("gift",Color.rgb(255,196,120),dp(18)))}
+     },0,LinearLayout.LayoutParams(dp(24),dp(24)).apply{marginStart=dp(4)})
+     row.addView(TextView(this@RoomActivity).apply{
+      text=n.giftName;textSize=13.5f;setTextColor(Color.rgb(255,213,145));typeface=android.graphics.Typeface.DEFAULT_BOLD
+      maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END;maxWidth=(resources.displayMetrics.widthPixels*0.26f).toInt()
+      includeFontPadding=false;setShadowLayer(2f,0f,1f,Color.argb(190,0,0,0))
+     },0,LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(3)})
+     row.addView(TextView(this@RoomActivity).apply{
+      text="إلى ${n.recipientName}";textSize=12.5f;setTextColor(Color.WHITE)
+      maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END;maxWidth=(resources.displayMetrics.widthPixels*0.26f).toInt()
+      includeFontPadding=false;setShadowLayer(2f,0f,1f,Color.argb(190,0,0,0))
+     },0,LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(4)})
+     if(n.quantity>1)row.addView(TextView(this@RoomActivity).apply{
+      text="×${n.quantity}";textSize=14f;setTextColor(Color.rgb(255,196,49));typeface=android.graphics.Typeface.DEFAULT_BOLD
+      includeFontPadding=false;setShadowLayer(2f,0f,1f,Color.argb(190,0,0,0))
+     },0,LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(4)})
+     bubble.addView(row,FrameLayout.LayoutParams(-2,-2,Gravity.CENTER).apply{leftMargin=dp(11);rightMargin=dp(11);topMargin=dp(4);bottomMargin=dp(5)})
+     val line=LinearLayout(this@RoomActivity).apply{
+      orientation=LinearLayout.HORIZONTAL
+      gravity=if(n.senderId==currentUserId)Gravity.END else Gravity.START
+      setPadding(dp(8),dp(2),dp(12),dp(2))
+      addView(bubble,LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(2);marginEnd=dp(2)})
+     }
+     chatMessages.addView(line,LinearLayout.LayoutParams(-1,-2))
+    }
+    // join notices and gift notices that share an anchor are shown in the order they happened
+    fun addNoticesAt(key:String,blankOnly:Boolean){
+     val joins=if(blankOnly)joinNotices.filter{it.anchorKey.isBlank()}.takeLast(12) else joinNotices.filter{it.anchorKey==key}
+     val gifts=if(blankOnly)giftNotices.filter{it.anchorKey.isBlank()}.takeLast(12) else giftNotices.filter{it.anchorKey==key}
+     val all=ArrayList<Pair<Long,()->Unit>>()
+     joins.forEach{n->all.add(Pair(n.createdAt,{addJoinNoticeView(n)}))}
+     gifts.forEach{n->all.add(Pair(n.createdAt,{addGiftNoticeView(n)}))}
+     all.sortedBy{it.first}.forEach{it.second()}
+    }
+    if(visibleMessageStart==0)addNoticesAt("",true)
     for(i in visibleMessageStart until messages.length()){
      val item=messages.optJSONObject(i)?:continue
      val sender=item.optString("display_name").ifBlank{item.optString("username","مستخدم")}
@@ -1757,7 +1840,7 @@ class RoomActivity : Activity() {
      }
      chatMessages.addView(line,LinearLayout.LayoutParams(-1,-2))
      val thisKey=chatMessageKey(item)
-     joinNotices.filter{it.anchorKey==thisKey}.forEach{addJoinNoticeView(it)}
+     addNoticesAt(thisKey,false)
      if(i==messages.length()-1){
       val newestKey="$senderId|${item.optString("id")}|${item.optString("created_at")}|$body"
       if(newestKey!=lastAnimatedChatKey){
@@ -1913,8 +1996,7 @@ class RoomActivity : Activity() {
      val stillMember=currentUserId.isNotBlank() && (0 until members.length()).any{index->
       members.optJSONObject(index)?.optString("user_id")==currentUserId
      }
-     if(stillMember){
-      // The user is still in the room; ignore this stale/temporary 403 or 404.
+     if(stillMember){      // The user is still in the room; ignore this stale/temporary 403 or 404.
       status.text="تعذر تحديث المقاعد مؤقتاً؛ اتصالك بالغرفة مستمر"
       return@launch
      }
@@ -2256,7 +2338,7 @@ class RoomActivity : Activity() {
       gravity=Gravity.CENTER
       layoutDirection=View.LAYOUT_DIRECTION_LTR
      }
-     nameLine.addView(label(name,11.5f,if(seatLevel>=100||isHost)Color.rgb(255,226,150) else Color.WHITE,true).apply{
+     nameLine.addView(label(name,10.5f,if(seatLevel>=100||isHost)Color.rgb(255,226,150) else Color.WHITE,true).apply{
       maxLines=1
       ellipsize=android.text.TextUtils.TruncateAt.END
       includeFontPadding=false
@@ -2278,7 +2360,7 @@ class RoomActivity : Activity() {
       tile.addView(svipBadge(seatSvipLevel,5.5f,11,false),LinearLayout.LayoutParams(-2,dp(11)).apply{gravity=Gravity.CENTER_HORIZONTAL;topMargin=dp(1)})
      }
     }else{
-     tile.addView(label(if(!seatsLoaded)"···" else if(seatLocked)"مقفل" else "اجلس",10f,if(seatLocked)Color.rgb(255,205,105) else Color.argb(170,225,235,245),false).apply{
+     tile.addView(label(if(!seatsLoaded)"···" else if(seatLocked)"مقفل" else "اجلس",9f,if(seatLocked)Color.rgb(255,205,105) else Color.argb(170,225,235,245),false).apply{
       includeFontPadding=false
      },LinearLayout.LayoutParams(-1,dp(16)))
     }
@@ -2913,8 +2995,7 @@ class RoomActivity : Activity() {
    }finally{
     screenShareActive=false
     releaseScreenShareLease()
-    drawSeats()
-    Toast.makeText(this@RoomActivity,"تم إيقاف مشاركة الشاشة",Toast.LENGTH_SHORT).show()
+    drawSeats()    Toast.makeText(this@RoomActivity,"تم إيقاف مشاركة الشاشة",Toast.LENGTH_SHORT).show()
    }
   }
  }
@@ -3169,119 +3250,159 @@ class RoomActivity : Activity() {
   "royal_crown"->R.drawable.gift_royal_crown
   else->0 }
  private fun showGiftCatalogDialog(gifts:List<Gift>,recipientId:String,recipientName:String,coins:Long?){
-  val ink=Color.argb(30,255,255,255)
-  val purple=Color.rgb(255,64,129)
-  val muted=Color.rgb(160,151,170)
+  val sheetColor=Color.rgb(37,28,26)
+  val muted=Color.rgb(176,163,154)
   val gold=Color.rgb(255,196,49)
-  val root=LinearLayout(this).apply{
-   orientation=LinearLayout.VERTICAL
-   setPadding(dp(14),dp(10),dp(14),dp(14))
-   background=sheetBg()
-   addView(View(this@RoomActivity).apply{
-    background=GradientDrawable().apply{cornerRadius=dp(3).toFloat();setColor(Color.argb(90,255,255,255))}
-   },LinearLayout.LayoutParams(dp(40),dp(4)).apply{gravity=Gravity.CENTER_HORIZONTAL;bottomMargin=dp(8)})
-  }
-  val heading=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_RTL}
-  heading.addView(label("هدايا الغرفة",16f,Color.WHITE,true),LinearLayout.LayoutParams(0,dp(34),1f))
-  heading.addView(label("إلى "+recipientName,11f,muted),LinearLayout.LayoutParams(-2,dp(34)))
-  root.addView(heading)
-  val tabs=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_LTR;setPadding(0,dp(4),0,dp(8))}
-  val all=TextView(this).apply{text="ALL";textSize=11f;gravity=Gravity.CENTER;setTextColor(Color.WHITE);background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.rgb(25,25,25));setStroke(dp(2),purple)}}
-  tabs.addView(all,LinearLayout.LayoutParams(dp(42),dp(42)).apply{marginEnd=dp(10)})
-  tabs.addView(label("الكل",12f,Color.WHITE,true),LinearLayout.LayoutParams(0,dp(42),1f))
-  tabs.addView(label("🪙  "+(coins?.let{String.format(java.util.Locale.US,"%,d",it)}?:"—"),12f,gold,true),LinearLayout.LayoutParams(-2,dp(42)))
-  root.addView(tabs)
-  val grid=android.widget.GridLayout(this).apply{columnCount=4;useDefaultMargins=false;alignmentMode=android.widget.GridLayout.ALIGN_BOUNDS}
+  val warnRed=Color.rgb(255,95,95)
+  val teal=Color.rgb(0,214,201)
   var selected=gifts.first()
   var quantity=1
-  val total=label(String.format(java.util.Locale.US,"%,d",selected.price)+ " 🪙",12f,gold,true).apply{gravity=Gravity.END or Gravity.CENTER_VERTICAL}
-  val cards=ArrayList<LinearLayout>()
-  val giftImages=ArrayList<ImageView>()
-  var onSelectionChanged:()->Unit={}
-  val updateSelection:(Gift)->Unit={chosen->
-   selected=chosen
-   cards.forEachIndexed{index,card->
-    val active=gifts[index].id==chosen.id
-    card.background=GradientDrawable().apply{setColor(if(active)Color.argb(80,255,64,129) else ink);cornerRadius=dp(14).toFloat();if(active)setStroke(dp(2),purple) else setStroke(dp(1),Color.argb(30,255,255,255))}
-    val art=giftImages.getOrNull(index)
-    art?.animate()?.cancel()
-    if(active && art!=null){
-     art.animate().scaleX(1.12f).scaleY(1.12f).rotation(-4f).setDuration(150)
-      .withEndAction{art.animate().scaleX(1f).scaleY(1f).rotation(0f).setDuration(180).start()}.start()
-     card.animate().scaleX(1.025f).scaleY(1.025f).setDuration(150)
-      .withEndAction{card.animate().scaleX(1f).scaleY(1f).setDuration(180).start()}.start()
-    }else{
-     art?.animate()?.scaleX(1f)?.scaleY(1f)?.rotation(0f)?.setDuration(120)?.start()
-     card.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
-    }
-   }
-   onSelectionChanged()
+  var tab=0
+  fun animatedOf(g:Gift)=g.animationUrl.isNotBlank()
+  val root=LinearLayout(this).apply{
+   orientation=LinearLayout.VERTICAL
+   setPadding(dp(12),dp(8),dp(12),dp(12))
+   background=GradientDrawable().apply{setColor(sheetColor);val r=dp(26).toFloat();cornerRadii=floatArrayOf(r,r,r,r,0f,0f,0f,0f)}
+   addView(View(this@RoomActivity).apply{
+    background=GradientDrawable().apply{cornerRadius=dp(3).toFloat();setColor(Color.argb(90,255,255,255))}
+   },LinearLayout.LayoutParams(dp(40),dp(4)).apply{gravity=Gravity.CENTER_HORIZONTAL;bottomMargin=dp(10)})
   }
-  gifts.forEachIndexed{index,gift->
-   val card=LinearLayout(this).apply{
-    orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER;setPadding(dp(3),dp(5),dp(3),dp(4))
-    background=GradientDrawable().apply{setColor(if(index==0)Color.argb(80,255,64,129) else ink);cornerRadius=dp(14).toFloat();setStroke(dp(if(index==0)2 else 1),if(index==0)purple else Color.argb(30,255,255,255))}
-    isClickable=true;isFocusable=true
-   }
-   val image=ImageView(this).apply{
-    val art=giftArtwork(gift)
-    scaleType=ImageView.ScaleType.FIT_CENTER;contentDescription=gift.name
-    if(art!=0)setImageResource(art)
-    else GiftThumbs.bind(this,gift,scope,cacheDir){setImageDrawable(VectorIcon("gift",Color.rgb(255,170,90),dp(42)))}
-   }
-   giftImages.add(image)
-   val imageFrame=FrameLayout(this).apply{
-    addView(image,FrameLayout.LayoutParams(-1,-1).apply{setMargins(dp(4),dp(2),dp(4),dp(2))})
-    if(gift.animationUrl.isNotBlank())addView(TextView(this@RoomActivity).apply{text="✨";textSize=9f;gravity=Gravity.CENTER;setPadding(dp(4),0,dp(4),0);background=GradientDrawable().apply{cornerRadius=dp(8).toFloat();setColor(Color.argb(200,255,64,129))}},FrameLayout.LayoutParams(-2,dp(15),Gravity.TOP or Gravity.END))
-   }
-   card.addView(imageFrame,LinearLayout.LayoutParams(-1,dp(76)))
-   card.addView(label(gift.name,11f,Color.WHITE,true),LinearLayout.LayoutParams(-1,dp(24)))
-   val price=LinearLayout(this).apply{gravity=Gravity.CENTER;layoutDirection=View.LAYOUT_DIRECTION_LTR}
-   price.addView(label(String.format(java.util.Locale.US,"%,d",gift.price),10f,muted),LinearLayout.LayoutParams(-2,dp(18)))
-   price.addView(label(" 🪙",10f,gold,true),LinearLayout.LayoutParams(-2,dp(18)))
-   card.addView(price)
-   card.setOnClickListener{updateSelection(gift)}
-   cards.add(card)
-   val params=android.widget.GridLayout.LayoutParams().apply{width=0;height=dp(132);columnSpec=android.widget.GridLayout.spec(index%4,1f);rowSpec=android.widget.GridLayout.spec(index/4);setMargins(dp(2),dp(3),dp(2),dp(3))}
-   grid.addView(card,params)
+  // ---- header: wallet on the left, recipient on the right
+  val header=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_LTR}
+  val balance=TextView(this).apply{
+   text="🪙 "+(coins?.let{String.format(java.util.Locale.US,"%,d",it)}?:"—")+"  ＋"
+   textSize=14f;setTextColor(gold);typeface=android.graphics.Typeface.DEFAULT_BOLD;gravity=Gravity.CENTER
+   setPadding(dp(12),0,dp(12),0)
+   background=GradientDrawable().apply{cornerRadius=dp(18).toFloat();setColor(Color.argb(40,255,255,255))}
+   isClickable=true
+   setOnClickListener{runCatching{startActivity(Intent(this@RoomActivity,WalletActivity::class.java))}}
   }
-  val scroll=ScrollView(this).apply{isFillViewport=false;overScrollMode=View.OVER_SCROLL_NEVER;addView(grid,android.view.ViewGroup.LayoutParams(-1,-2))}
-  root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
-  val chipsRow=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER;layoutDirection=View.LAYOUT_DIRECTION_LTR}
-  root.addView(chipsRow,LinearLayout.LayoutParams(-1,dp(34)).apply{topMargin=dp(6)})
-  root.addView(View(this).apply{setBackgroundColor(Color.argb(30,255,255,255))},LinearLayout.LayoutParams(-1,dp(1)).apply{topMargin=dp(8);bottomMargin=dp(8)})
-  val footer=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_LTR}
-  val send=TextView(this).apply{text="إرسال";textSize=15f;gravity=Gravity.CENTER;setTextColor(Color.WHITE);typeface=android.graphics.Typeface.DEFAULT_BOLD;background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,intArrayOf(Color.rgb(255,64,129),Color.rgb(255,140,60))).apply{cornerRadius=dp(22).toFloat()}}
-  footer.addView(send,LinearLayout.LayoutParams(dp(92),dp(44)).apply{marginEnd=dp(8)})
-  val qtyBox=LinearLayout(this).apply{gravity=Gravity.CENTER;background=GradientDrawable().apply{setColor(Color.argb(40,255,255,255));cornerRadius=dp(22).toFloat();setStroke(dp(1),Color.argb(90,255,255,255))}}
-  val minus=TextView(this).apply{text="−";textSize=21f;gravity=Gravity.CENTER;setTextColor(Color.WHITE)}
-  val qtyText=TextView(this).apply{text="1";textSize=15f;gravity=Gravity.CENTER;setTextColor(Color.WHITE);typeface=android.graphics.Typeface.DEFAULT_BOLD}
-  val plus=TextView(this).apply{text="+";textSize=20f;gravity=Gravity.CENTER;setTextColor(Color.WHITE)}
-  qtyBox.addView(minus,LinearLayout.LayoutParams(dp(34),dp(42)));qtyBox.addView(qtyText,LinearLayout.LayoutParams(dp(28),dp(42)));qtyBox.addView(plus,LinearLayout.LayoutParams(dp(34),dp(42)))
-  footer.addView(qtyBox,LinearLayout.LayoutParams(-2,dp(44)))
-  footer.addView(total,LinearLayout.LayoutParams(0,dp(44),1f).apply{marginStart=dp(8)})
+  header.addView(balance,LinearLayout.LayoutParams(-2,dp(36)))
+  header.addView(View(this),LinearLayout.LayoutParams(0,1,1f))
+  val recipientPill=TextView(this).apply{
+   text="إلى  $recipientName";textSize=12.5f;setTextColor(Color.WHITE);typeface=android.graphics.Typeface.DEFAULT_BOLD
+   gravity=Gravity.CENTER;maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END
+   maxWidth=(resources.displayMetrics.widthPixels*0.5f).toInt()
+   setPadding(dp(14),0,dp(14),0)
+   background=GradientDrawable().apply{cornerRadius=dp(18).toFloat();setColor(Color.argb(30,0,214,201));setStroke(dp(1),teal)}
+  }
+  header.addView(recipientPill,LinearLayout.LayoutParams(-2,dp(36)))
+  root.addView(header,LinearLayout.LayoutParams(-1,-2))
+  // ---- shared state used by the tabs, the grid and the bottom bar
+  val total=TextView(this).apply{textSize=15f;typeface=android.graphics.Typeface.DEFAULT_BOLD;gravity=Gravity.CENTER}
   val chipViews=ArrayList<Pair<Int,TextView>>()
-  fun refreshTotal(){
+  val cells=ArrayList<Pair<Gift,LinearLayout>>()
+  fun paint(){
+   cells.forEach{(g,cell)->
+    cell.background=if(g.id==selected.id)GradientDrawable().apply{cornerRadius=dp(16).toFloat();setColor(Color.argb(46,255,255,255));setStroke(dp(1),Color.argb(90,255,255,255))} else null
+   }
    val cost=selected.price*quantity
    total.text=String.format(java.util.Locale.US,"%,d",cost)+" 🪙"
-   total.setTextColor(if(coins!=null && cost>coins)Color.rgb(255,95,95) else gold)
-   qtyText.text=quantity.toString()
+   total.setTextColor(if(coins!=null && cost>coins)warnRed else gold)
    chipViews.forEach{(value,chip)->
     val on=value==quantity
-    chip.setTextColor(if(on)Color.WHITE else muted)
-    chip.background=GradientDrawable().apply{cornerRadius=dp(15).toFloat();setColor(if(on)Color.argb(120,255,64,129) else Color.argb(40,255,255,255));setStroke(dp(1),if(on)purple else Color.argb(50,255,255,255))}
+    chip.setTextColor(if(on)Color.rgb(37,28,26) else Color.WHITE)
+    chip.background=if(on)GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.WHITE)} else null
    }
   }
-  listOf(1,5,10,33,99).forEach{value->
-   val chip=TextView(this).apply{text="×$value";textSize=12f;gravity=Gravity.CENTER;typeface=android.graphics.Typeface.DEFAULT_BOLD;isClickable=true}
-   chip.setOnClickListener{quantity=value;refreshTotal()}
-   chipViews.add(Pair(value,chip))
-   chipsRow.addView(chip,LinearLayout.LayoutParams(dp(52),dp(30)).apply{marginStart=dp(4);marginEnd=dp(4)})
+  var buildGrid:()->Unit={}
+  // ---- category tabs (underline style)
+  val tabsRow=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_RTL}
+  val tabViews=ArrayList<Pair<TextView,View>>()
+  fun paintTabs(){
+   tabViews.forEachIndexed{i,(t,u)->
+    val on=i==tab
+    t.setTextColor(if(on)Color.WHITE else muted)
+    t.typeface=if(on)android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
+    t.textSize=if(on)17f else 15f
+    u.visibility=if(on)View.VISIBLE else View.INVISIBLE
+   }
   }
-  onSelectionChanged={refreshTotal()}
-  refreshTotal()
-  minus.setOnClickListener{if(quantity>1){quantity--;refreshTotal()}}
-  plus.setOnClickListener{if(quantity<99){quantity++;refreshTotal()}}
+  listOf("الكل","حركة ✨","كلاسيك").forEachIndexed{i,name->
+   val t=TextView(this).apply{text=name;gravity=Gravity.CENTER}
+   val u=View(this).apply{background=GradientDrawable().apply{cornerRadius=dp(2).toFloat();setColor(Color.WHITE)}}
+   val col=LinearLayout(this).apply{
+    orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER_HORIZONTAL
+    setPadding(dp(14),dp(6),dp(14),0);isClickable=true
+    setOnClickListener{tab=i;paintTabs();buildGrid()}
+   }
+   col.addView(t,LinearLayout.LayoutParams(-2,-2))
+   col.addView(u,LinearLayout.LayoutParams(dp(22),dp(3)).apply{topMargin=dp(4)})
+   tabViews.add(Pair(t,u));tabsRow.addView(col)
+  }
+  root.addView(tabsRow,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(6)})
+  // ---- gifts grid: 4 columns, artwork + name + price, no heavy cards
+  val grid=GridLayout(this).apply{columnCount=4;layoutDirection=View.LAYOUT_DIRECTION_RTL}
+  val scroll=ScrollView(this).apply{isVerticalScrollBarEnabled=false;overScrollMode=View.OVER_SCROLL_NEVER;addView(grid)}
+  root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f).apply{topMargin=dp(8)})
+  buildGrid={
+   grid.removeAllViews();cells.clear()
+   val shown=when(tab){1->gifts.filter{animatedOf(it)};2->gifts.filter{!animatedOf(it)};else->gifts}
+   if(shown.isNotEmpty() && shown.none{it.id==selected.id})selected=shown.first()
+   if(shown.isEmpty()){
+    grid.addView(label("لا توجد هدايا في هذا القسم",13f,muted),GridLayout.LayoutParams().apply{columnSpec=GridLayout.spec(0,4);width=resources.displayMetrics.widthPixels-dp(24);topMargin=dp(40)})
+   }
+   val cellWidth=(resources.displayMetrics.widthPixels-dp(24))/4
+   shown.forEach{gift->
+    val cell=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER_HORIZONTAL;setPadding(dp(4),dp(8),dp(4),dp(8));isClickable=true;contentDescription=gift.name}
+    val image=ImageView(this).apply{
+     val art=giftArtwork(gift)
+     scaleType=ImageView.ScaleType.FIT_CENTER
+     if(art!=0)setImageResource(art)
+     else GiftThumbs.bind(this,gift,scope,cacheDir){setImageDrawable(VectorIcon("gift",Color.rgb(255,170,90),dp(42)))}
+    }
+    val frame=FrameLayout(this).apply{
+     addView(image,FrameLayout.LayoutParams(-1,-1))
+     if(animatedOf(gift))addView(TextView(this@RoomActivity).apply{text="✨";textSize=9f;gravity=Gravity.CENTER;setPadding(dp(4),0,dp(4),0);background=GradientDrawable().apply{cornerRadius=dp(8).toFloat();setColor(Color.argb(210,255,64,129))}},FrameLayout.LayoutParams(-2,dp(15),Gravity.TOP or Gravity.END))
+    }
+    cell.addView(frame,LinearLayout.LayoutParams(dp(68),dp(68)))
+    cell.addView(TextView(this).apply{
+     text=gift.name;textSize=11.5f;setTextColor(Color.rgb(235,228,222));gravity=Gravity.CENTER;maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END
+    },LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(6)})
+    cell.addView(TextView(this).apply{
+     text="🪙 "+String.format(java.util.Locale.US,"%,d",gift.price);textSize=11.5f;setTextColor(gold);gravity=Gravity.CENTER;maxLines=1
+    },LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(2)})
+    cell.setOnClickListener{
+     selected=gift;paint()
+     cell.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+     image.animate().cancel();image.scaleX=0.82f;image.scaleY=0.82f
+     image.animate().scaleX(1f).scaleY(1f).setDuration(240).setInterpolator(android.view.animation.OvershootInterpolator(2.2f)).start()
+    }
+    cells.add(Pair(gift,cell))
+    grid.addView(cell,GridLayout.LayoutParams().apply{width=cellWidth;height=-2;setMargins(0,0,0,dp(4))})
+   }
+   paint()
+  }
+  // ---- bottom bar: send + quantity presets + total
+  val footer=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_LTR;setPadding(0,dp(8),0,0)}
+  val send=TextView(this).apply{
+   text="إرسال";textSize=16f;setTextColor(Color.WHITE);typeface=android.graphics.Typeface.DEFAULT_BOLD;gravity=Gravity.CENTER;isClickable=true
+   background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,intArrayOf(Color.rgb(255,64,129),Color.rgb(255,140,60))).apply{cornerRadius=dp(22).toFloat()}
+  }
+  footer.addView(send,LinearLayout.LayoutParams(dp(96),dp(44)))
+  val qtyPill=LinearLayout(this).apply{
+   orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_LTR
+   setPadding(dp(8),0,dp(8),0)
+   background=GradientDrawable().apply{cornerRadius=dp(22).toFloat();setColor(Color.argb(40,255,255,255))}
+  }
+  val pencil=TextView(this).apply{text="✎";textSize=18f;setTextColor(muted);gravity=Gravity.CENTER;isClickable=true}
+  pencil.setOnClickListener{
+   val input=EditText(this).apply{inputType=android.text.InputType.TYPE_CLASS_NUMBER;setText(quantity.toString());setSelection(text.length);gravity=Gravity.CENTER}
+   AlertDialog.Builder(this,android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("الكمية (1-99)").setView(input)
+    .setPositiveButton("تأكيد"){_,_->quantity=(input.text.toString().toIntOrNull()?:quantity).coerceIn(1,99);paint()}
+    .setNegativeButton("إلغاء",null).show()
+  }
+  qtyPill.addView(pencil,LinearLayout.LayoutParams(dp(30),dp(34)))
+  listOf(99,33,10,5,1).forEach{value->
+   val chip=TextView(this).apply{text="$value";textSize=13f;typeface=android.graphics.Typeface.DEFAULT_BOLD;gravity=Gravity.CENTER;isClickable=true}
+   chip.setOnClickListener{quantity=value;paint()}
+   chipViews.add(Pair(value,chip))
+   qtyPill.addView(chip,LinearLayout.LayoutParams(dp(34),dp(34)).apply{marginStart=dp(2);marginEnd=dp(2)})
+  }
+  footer.addView(qtyPill,LinearLayout.LayoutParams(-2,dp(44)).apply{marginStart=dp(10)})
+  footer.addView(View(this),LinearLayout.LayoutParams(0,1,1f))
+  footer.addView(total,LinearLayout.LayoutParams(-2,-2))
+  root.addView(footer,LinearLayout.LayoutParams(-1,-2))
   var giftDialog:android.app.Dialog?=null
   send.setOnClickListener{
    val cost=selected.price*quantity
@@ -3295,16 +3416,16 @@ class RoomActivity : Activity() {
    else sendRoomGift(selected,recipientId,quantity)
    giftDialog?.dismiss()
   }
-  root.addView(footer)
+  paintTabs();buildGrid()
   val dialog=AlertDialog.Builder(this,android.R.style.Theme_DeviceDefault_Dialog_Alert).setView(root).create()
   giftDialog=dialog
   dialog.show()
   dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-  dialog.window?.setLayout(-1,(resources.displayMetrics.heightPixels*0.60f).toInt())
+  dialog.window?.setLayout(-1,(resources.displayMetrics.heightPixels*0.62f).toInt())
   dialog.window?.setGravity(Gravity.BOTTOM)
   dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
   val lp=dialog.window?.attributes
-  if(lp!=null){lp.dimAmount=0.62f;dialog.window?.attributes=lp}
+  if(lp!=null){lp.dimAmount=0.55f;dialog.window?.attributes=lp}
  }
  private fun showGiftQuantityDialog(gift:Gift,recipientId:String,recipientName:String){
   val quantityInput=EditText(this).apply{inputType=android.text.InputType.TYPE_CLASS_NUMBER;setText("1");gravity=Gravity.CENTER;textSize=20f;setTextColor(Color.WHITE);setSelectAllOnFocus(true);filters=arrayOf(android.text.InputFilter.LengthFilter(2));background=GradientDrawable().apply{cornerRadius=dp(12).toFloat();setColor(Color.rgb(49,49,49));setStroke(dp(1),Color.rgb(114,114,114))}}
@@ -3398,14 +3519,6 @@ class RoomActivity : Activity() {
   v?.animate()?.alpha(0f)?.scaleX(0.6f)?.scaleY(0.6f)?.setDuration(200)?.withEndAction{(v.parent as? android.view.ViewGroup)?.removeView(v)}?.start()
  }
  /** Poll the authenticated room gift feed and animate only newly committed events. */
- private fun releaseGiftLottieView(view:LottieAnimationView){
-  try{
-   view.cancelAnimation()
-   (view.parent as? ViewGroup)?.removeView(view)
-   view.setImageDrawable(null)
-  }catch(_:Exception){}
- }
-
  private fun startRoomGiftWatch(){
   giftPoll?.cancel()
   giftFeedInitialized=false
@@ -3430,6 +3543,7 @@ class RoomActivity : Activity() {
         if(event.id>lastGiftEventId){
          lastGiftEventId=event.id
          receivedNewGift=true
+         addRoomGiftNotice(event)
          showReceivedGiftAnimation(event)
         }
        }
@@ -3519,16 +3633,16 @@ class RoomActivity : Activity() {
    orientation=LinearLayout.HORIZONTAL
    gravity=Gravity.CENTER_VERTICAL
    layoutDirection=View.LAYOUT_DIRECTION_LTR
-   setPadding(dp(16),dp(12),dp(16),dp(12))
+   setPadding(dp(8),dp(5),dp(14),dp(5))
    background=GradientDrawable().apply{
-    cornerRadius=dp(22).toFloat()
+    cornerRadius=dp(18).toFloat()
     setColors(intArrayOf(Color.argb(244,74,34,104),Color.argb(244,28,24,39)));orientation=GradientDrawable.Orientation.LEFT_RIGHT
     setStroke(dp(1),Color.rgb(226,190,105))
    }
    alpha=0f
    scaleX=0.72f
    scaleY=0.72f
-   translationX=-dp(140).toFloat()
+   translationX=-dp(120).toFloat()
    elevation=dp(12).toFloat()
   }
   val icon=ImageView(this).apply{
@@ -3536,14 +3650,14 @@ class RoomActivity : Activity() {
    else GiftThumbs.bind(this,giftRepository.findGift(event.giftId)?:Gift(id=event.giftId,name=event.name),scope,cacheDir){setImageDrawable(VectorIcon("gift",Color.rgb(255,196,120),dp(34)))}
    scaleType=ImageView.ScaleType.FIT_CENTER
   }
-  card.addView(icon,LinearLayout.LayoutParams(dp(72),dp(72)).apply{marginEnd=dp(12)})
+  card.addView(icon,LinearLayout.LayoutParams(dp(40),dp(40)).apply{marginEnd=dp(8)})
   val details=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER_VERTICAL}
-  details.addView(label("🎁 ${event.senderName} أرسل ${event.name}",15f,Color.WHITE,true))
-  val subLabel=label("إلى ${event.recipientName}  •  ×${event.quantity}",12f,Color.rgb(255,218,151),true)
+  details.addView(label("${event.senderName} أرسل ${event.name}",12.5f,Color.WHITE,true).apply{maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END;maxWidth=(resources.displayMetrics.widthPixels*0.5f).toInt()})
+  val subLabel=label("إلى ${event.recipientName}  •  ×${event.quantity}",11f,Color.rgb(255,218,151),true).apply{maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END;maxWidth=(resources.displayMetrics.widthPixels*0.5f).toInt()}
   details.addView(subLabel)
-  card.addView(details,LinearLayout.LayoutParams(0,-2,1f))
-  val params=FrameLayout.LayoutParams((resources.displayMetrics.widthPixels-dp(36)).coerceAtLeast(dp(240)),-2,Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply{
-   bottomMargin=dp(105)
+  card.addView(details,LinearLayout.LayoutParams(-2,-2))
+  val params=FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM or Gravity.START).apply{
+   bottomMargin=dp(112);marginStart=dp(10)
   }
   roomOverlayLayer.addView(card,params)
   val dismissBanner=Runnable{
@@ -3880,8 +3994,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   in 91..99 -> intArrayOf(Color.rgb(67,13,24),Color.rgb(151,28,44),Color.rgb(42,12,28),Color.rgb(255,180,83),Color.rgb(255,235,187),Color.rgb(255,197,112),Color.rgb(154,48,51))
   else -> intArrayOf(Color.rgb(24,24,24),Color.rgb(126,25,91),Color.rgb(27,27,27),Color.rgb(255,210,92),Color.rgb(255,245,190),Color.rgb(255,221,128),Color.rgb(190,53,112))
  }
- private fun profileValue(item:JSONObject,keys:List<String>):String{
-  for(key in keys){
+ private fun profileValue(item:JSONObject,keys:List<String>):String{  for(key in keys){
    val value=item.opt(key)
    if(value!=null && value!=JSONObject.NULL){
     val text=value.toString()
@@ -4880,8 +4993,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
     room.localParticipant.setCameraEnabled(enabled)
     cameraEnabled=enabled
     if(enabled){val track=room.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track as? VideoTrack;if(track!=null)cameraTracks[currentUserId]=track}
-    else cameraTracks.remove(currentUserId)
-    refreshCameraControl()
+    else cameraTracks.remove(currentUserId)    refreshCameraControl()
     drawSeats()
    }catch(e:Exception){Toast.makeText(this@RoomActivity,e.message?:"تعذر تشغيل الكاميرا",Toast.LENGTH_LONG).show()}
   }
@@ -5880,8 +5992,7 @@ private class ChatBubbleGifDrawable(
   val duration=gif.duration().takeIf{it>0}?:1000
   gif.setTime(((android.os.SystemClock.uptimeMillis()-startedAt)%duration).toInt())
   val sx=b.width().toFloat()/gif.width().coerceAtLeast(1)
-  val sy=b.height().toFloat()/gif.height().coerceAtLeast(1)
-  val scale=maxOf(sx,sy)
+  val sy=b.height().toFloat()/gif.height().coerceAtLeast(1)  val scale=maxOf(sx,sy)
   val save=canvas.save()
   canvas.clipRect(b)
   canvas.translate(b.left+(b.width()-gif.width()*scale)/2f,b.top+(b.height()-gif.height()*scale)/2f)
@@ -5971,8 +6082,8 @@ private class ComboRingView(context:android.content.Context):View(context){
 }
 
 // ======================= Room layout dimensions (BIGO-style; approved 2026-12-02) =======================
-private const val ROOM_SEAT_SCALE=1.0f
-private const val ROOM_SEAT_TILE_HEIGHT_DP=100
+private const val ROOM_SEAT_SCALE=0.82f
+private const val ROOM_SEAT_TILE_HEIGHT_DP=84
 private const val ROOM_SEAT_HORIZONTAL_MARGIN_DP=3
 private const val ROOM_SEAT_VERTICAL_MARGIN_DP=2
 private const val ROOM_SEAT_PHOTO_FRAME_DP=54
@@ -6880,8 +6991,7 @@ object SvgaShrinker {
                 for (im in images) {
                     val key = String(data, im[0], im[1] - im[0], Charsets.UTF_8)
                     val isAudio = key in audioKeys
-                    if (!isAudio && key !in used) continue
-                    var buf = data
+                    if (!isAudio && key !in used) continue                    var buf = data
                     var off = im[2]
                     var len = im[3] - im[2]
                     val isPng = len > 8 && (data[im[2]].toInt() and 0xff) == 0x89 && data[im[2] + 1].toInt() == 0x50
