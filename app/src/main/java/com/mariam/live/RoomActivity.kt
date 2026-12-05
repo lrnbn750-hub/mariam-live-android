@@ -3421,6 +3421,13 @@ class RoomActivity : Activity() {
  }
 
  /** Native animated overlay using artwork already included in this app. */
+ private fun releaseGiftLottieView(view:LottieAnimationView){
+  try{
+   view.cancelAnimation()
+   (view.parent as? ViewGroup)?.removeView(view)
+   view.setImageDrawable(null)
+  }catch(_:Exception){}
+ }
  private fun showReceivedGiftAnimation(event:GiftRepository.GiftEvent){
   if(!::roomOverlayLayer.isInitialized || isFinishing || isDestroyed)return
   val imageRes=when(event.giftId.lowercase()){
@@ -4998,7 +5005,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
      override fun getCount()=filtered.size
      override fun getItem(position:Int)=filtered[position]
      override fun getItemId(position:Int)=position.toLong()
-     override fun getView(position:Int,convertView:View?,parent:android.view.ViewGroup?):View{
+     override fun getView(position:Int,convertView:View?,parent:android.view.ViewGroup):View{
       val item=getItem(position);val row=LinearLayout(this@RoomActivity).apply{orientation=0;gravity=Gravity.CENTER_VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_RTL;setPadding(dp(10),dp(7),dp(10),dp(7))}
       row.addView(label("♫",22f,Color.rgb(191,145,42),true),LinearLayout.LayoutParams(dp(42),dp(42)))
       val texts=LinearLayout(this@RoomActivity).apply{orientation=1;gravity=Gravity.CENTER_VERTICAL}
