@@ -52,6 +52,49 @@ import java.io.ByteArrayInputStream
 import java.net.URL
 import java.util.Locale
 import io.livekit.android.events.collect
+import android.app.ActivityManager
+import android.content.Context
+import android.graphics.Color
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import java.io.BufferedInputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.HttpURLConnection
+import java.net.URI
+import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.ConnectivityManager
+import java.io.BufferedOutputStream
+import java.io.FileOutputStream
+import java.util.zip.Deflater
+import java.util.zip.DeflaterOutputStream
+import java.util.zip.InflaterInputStream
 
 class RoomActivity : Activity() {
  private lateinit var room: Room
@@ -164,21 +207,18 @@ class RoomActivity : Activity() {
  private var trendAnimator:android.animation.ValueAnimator?=null
  private var lastGiftEventId=0L
  private var giftFeedInitialized=false
- // Keep at most two decoded SVGA entities in RAM (access-order LRU).
- // The original .svga files remain in the bounded disk cache and can be decoded again when needed.
- private val giftSvgaCache=object:LinkedHashMap<String,SVGAVideoEntity>(4,0.75f,true){
-  override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,SVGAVideoEntity>?):Boolean=size>2
- }
- private val giftSvgaCacheLock=Any()
- private val giftSvgaLoading=java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
- private fun getCachedGiftSvga(key:String):SVGAVideoEntity?=synchronized(giftSvgaCacheLock){giftSvgaCache[key]}
- private fun putCachedGiftSvga(key:String,entity:SVGAVideoEntity){synchronized(giftSvgaCacheLock){giftSvgaCache[key]=entity}}
- private fun clearGiftSvgaCache(){
-  synchronized(giftSvgaCacheLock){
-   giftSvgaCache.values.forEach{try{it.clear()}catch(_:Exception){}}
-   giftSvgaCache.clear()
-  }
- }
+ // SVGA gifts are played by GiftAnimationPlayer: single queue, disk cache, one decode at a time,
+ // decoded entities are never retained. It is isolated from LiveKit/seats/chat.
+ private var giftPlayerInstance:GiftAnimationPlayer?=null
+ // Re-compressed gift files bundled in the APK (instant, offline). Remote URLs are used for gifts not listed here.
+ private val giftSvgaAssets=mapOf(
+  "boss_lighter_entry" to "gifts/boss_lighter_entry.svga",
+  "gift_106" to "gifts/gift_106.svga",
+  "golden_mandala_goddess_entry" to "gifts/golden_mandala_goddess_entry.svga",
+  "ice_wolf_entry" to "gifts/ice_wolf_entry.svga",
+  "proud_lion_cliff_entry" to "gifts/proud_lion_cliff_entry.svga",
+  "red_romance_entry" to "gifts/red_romance_entry.svga"
+ )
  // ---- Gift combo (sender): floating "xN" button with a countdown ring ----
  private var comboView:FrameLayout?=null
  private var comboRing:ComboRingView?=null
@@ -957,8 +997,7 @@ class RoomActivity : Activity() {
      val dx=event.rawX-swipeDownX
      val dy=event.rawY-swipeDownY
      if(kotlin.math.abs(dy)>dp(12) && kotlin.math.abs(dy)>kotlin.math.abs(dx)*1.35f){
-      roomPage.translationY=dy*0.72f
-      return true
+      roomPage.translationY=dy*0.72f      return true
      }
     }
    }
@@ -1957,8 +1996,7 @@ class RoomActivity : Activity() {
     // Owner identity comes from the room record, never from seat 1.
     // This keeps the creator's profile visible even after they leave the room or seat.
     val roomOwner=r.body.optJSONObject("owner")
-    updatePremiumOwnerHeader(roomOwner)
-    val ownerSeat=seats.optJSONObject(0)
+    updatePremiumOwnerHeader(roomOwner)    val ownerSeat=seats.optJSONObject(0)
     val ownerSeatUser=ownerSeat?.optString("user_id").orEmpty()
     if(roomMode=="audio" && isOwner && !ownerSeatSetupDone){
      ownerSeatSetupDone=true
@@ -2957,8 +2995,7 @@ class RoomActivity : Activity() {
          "chat"->loadRoomMessages()
          "seats"->loadSeats()
          "members"->{loadRoomMembers();loadSeats()}
-         else->{loadRoomMessages();loadSeats()}
-        }
+         else->{loadRoomMessages();loadSeats()}        }
        }
        if(event.topic=="bak.room.music"){
         try{
@@ -3364,76 +3401,19 @@ class RoomActivity : Activity() {
   }
  }
 
- /**
-  * Warm the room's SVGA gift assets as soon as the room connects.
-  * Downloads and decoding run off the UI thread; prepared entities are reused
-  * by showSvgaGiftOverlay when the first gift arrives.
-  */
+ /** Warms the disk cache only (no decoding, no RAM): bundled files first, then a few remote ones. */
  private fun preloadRoomGiftAnimations(){
+  giftPlayer().warmBundled()
   scope.launch{
    try{
     val response=withContext(Dispatchers.IO){giftRepository.loadCatalog(authToken)}
     if(response.status !in 200..299)return@launch
-    val svgaGifts=giftRepository.getGifts().filter{
-     val url=it.animationUrl.trim()
-     url.startsWith("https://",true) && url.substringBefore("?").endsWith(".svga",true)
-    }
-    svgaGifts.take(2).forEach{gift->
-     if(!isActive || leaving || isFinishing || isDestroyed)return@launch
-     preloadSvgaGiftAsset(gift.animationUrl.trim(),gift.id)
-    }
+    if(!isActive || leaving || isFinishing || isDestroyed)return@launch
+    giftPlayer().prefetchCatalog(giftRepository.getGifts())
    }catch(error:CancellationException){throw error}
    catch(error:Exception){
     android.util.Log.w("BAK_GIFT_PERF","gift animation preload failed: ${error.message}")
    }
-  }
- }
-
- /** Download and decode one SVGA asset before it is needed by a received gift. */
- private fun preloadSvgaGiftAsset(remoteUrl:String,giftId:String){
-  val cacheKey="$giftId|$remoteUrl"
-  if(getCachedGiftSvga(cacheKey)!=null || !giftSvgaLoading.add(cacheKey))return
-  scope.launch{
-   var source:java.io.FileInputStream?=null
-   try{
-    val file=loadCachedGiftSvga(remoteUrl)
-    source=file.inputStream()
-    val input=source ?: throw java.io.IOException("تعذر فتح ملف الهدية")
-    SVGAParser(applicationContext).decodeFromInputStream(
-     input,cacheKey,
-     object:SVGAParser.ParseCompletion{
-      override fun onComplete(videoItem:SVGAVideoEntity){
-       try{input.close()}catch(_:Exception){}
-       putCachedGiftSvga(cacheKey,videoItem)
-       giftSvgaLoading.remove(cacheKey)
-       android.util.Log.d("BAK_GIFT_PERF","SVGA_PRELOADED gift_id=$giftId")
-      }
-      override fun onError(){
-       try{input.close()}catch(_:Exception){}
-       giftSvgaLoading.remove(cacheKey)
-       android.util.Log.w("BAK_GIFT_PERF","SVGA_PRELOAD_FAILED gift_id=$giftId")
-      }
-     },true
-    )
-   }catch(_:CancellationException){
-    try{source?.close()}catch(_:Exception){}
-    giftSvgaLoading.remove(cacheKey)
-    throw CancellationException()
-   }catch(error:Exception){
-    try{source?.close()}catch(_:Exception){}
-    giftSvgaLoading.remove(cacheKey)
-    android.util.Log.w("BAK_GIFT_PERF","SVGA_PRELOAD_FAILED gift_id=$giftId: ${error.message}")
-   }
-  }
- }
-
- /** Release a completed Lottie gift view and its animation listeners. */
- private fun releaseGiftLottieView(view:LottieAnimationView){
-  view.post{
-   view.cancelAnimation()
-   view.removeAllAnimatorListeners()
-   view.removeAllLottieOnCompositionLoadedListener()
-   (view.parent as? android.view.ViewGroup)?.removeView(view)
   }
  }
 
@@ -3477,7 +3457,7 @@ class RoomActivity : Activity() {
   if(animationView!=null){
    roomOverlayLayer.addView(animationView,FrameLayout.LayoutParams(dp(280),dp(280),Gravity.CENTER))
   }
-  if(isSvga) showSvgaGiftOverlay(animationUrl,event.name,event.giftId)
+  if(isSvga) showSvgaGiftOverlay(event.id,animationUrl,event.name,event.giftId)
   val comboKey="${event.senderName}|${event.giftId}|${event.recipientName}"
   val existing=comboBanners[comboKey]
   if(existing!=null&&existing.card.parent!=null){
@@ -3546,130 +3526,21 @@ class RoomActivity : Activity() {
    .withEndAction{card.postDelayed(dismissBanner,2600)}.start()
  }
  
- /** Download each remote SVGA once, reuse its local file, and keep decoded memory bounded. */
-private fun showSvgaGiftOverlay(path:String,giftName:String,giftId:String){
- if(!::roomOverlayLayer.isInitialized || isFinishing || isDestroyed)return
- val remoteUrl=path.trim().takeIf{
-  it.startsWith("https://",true) && it.substringBefore("?").endsWith(".svga",true)
- }?:return
- val cacheKey="$giftId|$remoteUrl"
- val player=SVGAImageView(this).apply{
-  loops=1
-  clearsAfterDetached=true
-  setBackgroundColor(Color.TRANSPARENT)
-  scaleType=ImageView.ScaleType.FIT_CENTER
-  contentDescription="هدية متحركة $giftName"
+ /** Queues an SVGA gift. Never decodes on the UI thread and never plays two heavy files at once. */
+ private fun showSvgaGiftOverlay(eventId:Long,path:String,giftName:String,giftId:String){
+  if(!::roomOverlayLayer.isInitialized || isFinishing || isDestroyed)return
+  giftPlayer().enqueue(GiftAnimationPlayer.Request(eventId,giftId,giftName,path))
  }
- val size=(resources.displayMetrics.widthPixels*0.88f).toInt().coerceAtMost(dp(440))
- val height=(resources.displayMetrics.heightPixels*0.58f).toInt().coerceAtMost(dp(520))
- roomOverlayLayer.addView(player,FrameLayout.LayoutParams(size,height,Gravity.CENTER))
- fun removePending(){if(player.parent===roomOverlayLayer)roomOverlayLayer.removeView(player)}
- fun playPrepared(entity:SVGAVideoEntity){
-  player.post{
-   if(player.parent===roomOverlayLayer && !isFinishing && !isDestroyed){
-    player.callback=object:SVGACallback{
-     override fun onFinished(){player.post{
-      if(player.parent===roomOverlayLayer)roomOverlayLayer.removeView(player)
-      // Keep the decoded entity in the room-session cache so repeated gifts play immediately.
-     }}
-     override fun onPause()=Unit
-     override fun onRepeat()=Unit
-     override fun onStep(frame:Int,percentage:Double)=Unit
-    }
-    player.setVideoItem(entity)
-    player.alpha=0f
-    player.animate().alpha(1f).setDuration(120).start()
-    player.startAnimation()
-   }
-  }
+ private fun giftPlayer():GiftAnimationPlayer{
+  giftPlayerInstance?.let{return it}
+  return GiftAnimationPlayer(this,giftSvgaAssets){
+   if(::roomOverlayLayer.isInitialized && !isFinishing && !isDestroyed)roomOverlayLayer else null
+  }.also{giftPlayerInstance=it}
  }
- getCachedGiftSvga(cacheKey)?.let{playPrepared(it);return}
- if(!giftSvgaLoading.add(cacheKey)){
-  scope.launch{
-   while(isActive && player.parent===roomOverlayLayer && !isFinishing && !isDestroyed){
-    getCachedGiftSvga(cacheKey)?.let{playPrepared(it);return@launch}
-    if(!giftSvgaLoading.contains(cacheKey)){removePending();return@launch}
-    delay(50)
-   }
-  }
-  return
+ override fun onTrimMemory(level:Int){
+  super.onTrimMemory(level)
+  if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)giftPlayerInstance?.onLowMemory()
  }
- scope.launch{
-  var stream:java.io.FileInputStream?=null
-  try{
-   val file=loadCachedGiftSvga(remoteUrl)
-   val source=file.inputStream()
-   stream=source
-   SVGAParser(applicationContext).decodeFromInputStream(
-    source,
-    cacheKey,
-    object:SVGAParser.ParseCompletion{
-     override fun onComplete(videoItem:SVGAVideoEntity){
-      try{source.close()}catch(_:Exception){}
-      giftSvgaCache[cacheKey]=videoItem
-      giftSvgaLoading.remove(cacheKey)
-      playPrepared(videoItem)
-     }
-     override fun onError(){
-      try{source.close()}catch(_:Exception){}
-      giftSvgaLoading.remove(cacheKey)
-      player.post{removePending()}
-     }
-    },
-    true
-   )
-  }catch(_:kotlinx.coroutines.CancellationException){
-   try{stream?.close()}catch(_:Exception){}
-   giftSvgaLoading.remove(cacheKey)
-   removePending()
-  }catch(_:Exception){
-   try{stream?.close()}catch(_:Exception){}
-   giftSvgaLoading.remove(cacheKey)
-   removePending()
-  }
- }
-}
-
-/** Persistent per-device cache; old entries are evicted above 160 MB. */
-private suspend fun loadCachedGiftSvga(url:String):java.io.File=withContext(Dispatchers.IO){
- val directory=java.io.File(cacheDir,"gift-svga").apply{mkdirs()}
- val digest=java.security.MessageDigest.getInstance("SHA-256")
-  .digest(url.toByteArray(Charsets.UTF_8))
-  .joinToString(""){byte->"%02x".format(byte)}
- val target=java.io.File(directory,"$digest.svga")
- if(target.isFile && target.length()>0L){
-  target.setLastModified(System.currentTimeMillis())
-  return@withContext target
- }
- val temporary=java.io.File(directory,"$digest.part")
- try{
-  val connection=java.net.URL(url).openConnection().apply{
-   connectTimeout=15000
-   readTimeout=30000
-   setRequestProperty("Accept","application/octet-stream")
-  }
-  connection.getInputStream().use{input->temporary.outputStream().use{output->input.copyTo(output)}}
-  if(!temporary.isFile || temporary.length()<=0L)throw java.io.IOException("ملف الهدية فارغ")
-  if(!temporary.renameTo(target)){
-   temporary.copyTo(target,true)
-   temporary.delete()
-  }
- }catch(error:Exception){
-  temporary.delete()
-  throw error
- }
- val files=directory.listFiles()?.filter{it.isFile && it.extension=="svga"}?.sortedBy{it.lastModified()}.orEmpty()
- var total=files.sumOf{it.length()}
- val maxBytes=160L*1024L*1024L
- for(file in files){
-  if(total<=maxBytes)break
-  if(file.name!=target.name){
-   val size=file.length()
-   if(file.delete())total-=size
-  }
- }
- target
-}
 
 private suspend fun loadSvipPublicProfile(userId:String){
   try{
@@ -4123,8 +3994,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
    val row=LinearLayout(this).apply{
     orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL
     layoutDirection=View.LAYOUT_DIRECTION_LTR
-    if(onClick!=null)setOnClickListener{onClick()}
-   }
+    if(onClick!=null)setOnClickListener{onClick()}   }
    val valueBox=LinearLayout(this).apply{
     orientation=LinearLayout.HORIZONTAL;gravity=Gravity.START or Gravity.CENTER_VERTICAL
     layoutDirection=View.LAYOUT_DIRECTION_LTR
@@ -5123,8 +4993,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
     val adapter=object:android.widget.BaseAdapter(){
      override fun getCount()=filtered.size
      override fun getItem(position:Int)=filtered[position]
-     override fun getItemId(position:Int)=position.toLong()
-     override fun getView(position:Int,convertView:View?,parent:android.view.ViewGroup?):View{
+     override fun getItemId(position:Int)=position.toLong()     override fun getView(position:Int,convertView:View?,parent:android.view.ViewGroup?):View{
       val item=getItem(position);val row=LinearLayout(this@RoomActivity).apply{orientation=0;gravity=Gravity.CENTER_VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_RTL;setPadding(dp(10),dp(7),dp(10),dp(7))}
       row.addView(label("♫",22f,Color.rgb(191,145,42),true),LinearLayout.LayoutParams(dp(42),dp(42)))
       val texts=LinearLayout(this@RoomActivity).apply{orientation=1;gravity=Gravity.CENTER_VERTICAL}
@@ -5728,8 +5597,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   cameraTracks.clear()
   seatRefreshJob?.cancel()
   giftPoll?.cancel()
-  clearGiftSvgaCache()
-  giftSvgaLoading.clear()
+  giftPlayerInstance?.release();giftPlayerInstance=null
   // Navigation or Activity recreation must never be treated as an explicit room leave.
   // Keep the LiveKit session and server membership independent from this screen lifecycle.
   scope.cancel()
@@ -6124,8 +5992,7 @@ private class ChatFrameDrawable(
   val k=r*0.22f
   star.reset()
   star.moveTo(cx,cy-r);star.lineTo(cx+k,cy-k);star.lineTo(cx+r,cy);star.lineTo(cx+k,cy+k)
-  star.lineTo(cx,cy+r);star.lineTo(cx-k,cy+k);star.lineTo(cx-r,cy);star.lineTo(cx-k,cy-k);star.close()
-  c.drawPath(star,spark)
+  star.lineTo(cx,cy+r);star.lineTo(cx-k,cy+k);star.lineTo(cx-r,cy);star.lineTo(cx-k,cy-k);star.close()  c.drawPath(star,spark)
  }
  override fun draw(c:Canvas){
   if(rect.isEmpty)return
@@ -6172,4 +6039,835 @@ private class GemView(context:android.content.Context,private val light:Int,priv
   c.drawLine(w*0.62f,h*0.38f,w*0.5f,h*0.96f,facet)
   c.drawPath(path,outline)
  }
+}
+
+// ===================== Gift animation system (single-file) =====================
+
+/** Pure-JVM rules that decide whether a gift animation may be downloaded and decoded. */
+object GiftPolicy {
+    const val MAX_BYTES_NORMAL: Long = 32L * 1024 * 1024
+    const val MAX_BYTES_LOW_RAM: Long = 12L * 1024 * 1024
+    const val MAX_CACHE_BYTES: Long = 200L * 1024 * 1024
+
+    /** Decoding needs several times the file size in heap; refuse when free heap is below this multiple. */
+    const val HEAP_FACTOR: Long = 6
+
+    /** Hosts animations may be downloaded from. Add your own CDN host here. */
+    val TRUSTED_HOSTS: Set<String> = setOf("nokiraq.duckdns.org", "raw.githubusercontent.com")
+
+    fun maxBytes(lowRam: Boolean): Long = if (lowRam) MAX_BYTES_LOW_RAM else MAX_BYTES_NORMAL
+
+    fun isTrustedHost(host: String?): Boolean {
+        val h = host?.lowercase() ?: return false
+        return TRUSTED_HOSTS.any { h == it || h.endsWith(".$it") }
+    }
+
+    fun isTrustedSvgaUrl(raw: String): Boolean {
+        val url = raw.trim()
+        if (url.isEmpty() || url.length > 2048) return false
+        val uri = try { URI(url) } catch (_: Exception) { return false }
+        if (!"https".equals(uri.scheme, ignoreCase = true)) return false
+        if (uri.userInfo != null) return false
+        if (uri.port != -1 && uri.port != 443) return false
+        if (!isTrustedHost(uri.host)) return false
+        return (uri.path ?: "").endsWith(".svga", ignoreCase = true)
+    }
+
+    /** SVGA 2.x is a zlib stream (0x78 ..), SVGA 1.x is a zip ("PK"). */
+    fun hasSvgaMagic(b0: Int, b1: Int): Boolean =
+        (b0 == 0x78 && (b1 == 0x01 || b1 == 0x5E || b1 == 0x9C || b1 == 0xDA)) ||
+            (b0 == 0x50 && b1 == 0x4B)
+
+    fun fitsInHeap(fileBytes: Long, freeHeapBytes: Long): Boolean =
+        fileBytes > 0 && freeHeapBytes >= fileBytes * HEAP_FACTOR
+
+    fun cacheKey(giftId: String, source: String): String =
+        MessageDigest.getInstance("SHA-1")
+            .digest("$giftId|$source".toByteArray())
+            .joinToString("") { "%02x".format(it) }
+}
+
+/**
+ * Bounded FIFO queue with duplicate-event protection.
+ * When full, the OLDEST pending item is dropped so the newest gifts are always shown.
+ * Thread-safe; contains no Android classes so it can be unit-tested on the JVM.
+ */
+class GiftEventQueue<T>(private val capacity: Int = 8, private val seenLimit: Int = 128) {
+    enum class Offer { ACCEPTED, ACCEPTED_DROPPED_OLDEST, DUPLICATE }
+
+    private val lock = Any()
+    private val items = ArrayDeque<T>()
+    private val seen = LinkedHashSet<Long>()
+
+    init { require(capacity >= 1) { "capacity must be >= 1" } }
+
+    /** [eventId] <= 0 means "no id": such items are never treated as duplicates. */
+    fun offer(eventId: Long, item: T): Offer = synchronized(lock) {
+        if (eventId > 0) {
+            if (!seen.add(eventId)) return Offer.DUPLICATE
+            while (seen.size > seenLimit) {
+                val it = seen.iterator()
+                it.next()
+                it.remove()
+            }
+        }
+        var dropped = false
+        while (items.size >= capacity) {
+            items.removeFirst()
+            dropped = true
+        }
+        items.addLast(item)
+        if (dropped) Offer.ACCEPTED_DROPPED_OLDEST else Offer.ACCEPTED
+    }
+
+    fun poll(): T? = synchronized(lock) { if (items.isEmpty()) null else items.removeFirst() }
+
+    fun size(): Int = synchronized(lock) { items.size }
+
+    fun clear() = synchronized(lock) { items.clear() }
+}
+
+/**
+ * Plays SVGA gift animations safely:
+ *  - ONE consumer: exactly one gift is decoded/played at a time (no parallel heavy decodes).
+ *  - Bounded queue + duplicate-event filter (see [GiftEventQueue]).
+ *  - Files live on disk (LRU cache); decoded entities are NEVER kept after playback,
+ *    so a second gift always gets a fresh entity (the old code reused/cleared shared ones).
+ *  - Size / host / type validation before anything is decoded.
+ *  - Every failure (including OutOfMemoryError) is contained here: it can never reach
+ *    LiveKit, the camera, seats or chat, and never crashes the Activity.
+ */
+class GiftAnimationPlayer(
+    context: Context,
+    private val localAssets: Map<String, String>,
+    private val hostProvider: () -> FrameLayout?
+) {
+    data class Request(val eventId: Long, val giftId: String, val name: String, val url: String)
+
+    private class PolicyException(message: String) : Exception(message)
+
+    private val appContext = context.applicationContext
+    private val ui = Handler(Looper.getMainLooper())
+    private val job = SupervisorJob()
+    private val scope = CoroutineScope(
+        job + Dispatchers.Main.immediate +
+            CoroutineExceptionHandler { _, t -> Log.w(TAG, "gift scope error", t) }
+    )
+    private val queue = GiftEventQueue<Request>(capacity = 8)
+    private val wake = Channel<Unit>(Channel.CONFLATED)
+    private val files = ConcurrentHashMap<String, Deferred<File?>>()
+    private val rejected: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val downloadGate = Semaphore(2)
+    private val cacheDir = File(appContext.cacheDir, "gift_anim").apply { mkdirs() }
+    private val lowRam: Boolean = (appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)
+        ?.let { it.isLowRamDevice || it.memoryClass <= 96 } ?: false
+    private val maxBytes: Long = GiftPolicy.maxBytes(lowRam)
+
+    private val bundled: Map<String, String> by lazy { localAssets.filterValues { assetExists(it) } }
+    private val shrinkGate = Semaphore(1)
+
+    @Volatile private var released = false
+    private var activeView: SVGAImageView? = null
+    private var activeEntity: SVGAVideoEntity? = null
+
+    init {
+        scope.launch { consume() }
+    }
+
+    private fun assetExists(path: String): Boolean = try {
+        appContext.assets.list(path.substringBeforeLast('/', ""))?.contains(path.substringAfterLast('/')) == true
+    } catch (_: IOException) {
+        false
+    }
+
+    private fun isMetered(): Boolean = runCatching {
+        (appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).isActiveNetworkMetered
+    }.getOrDefault(true)
+
+    // ------------------------------------------------------------------ public API
+
+    /** Called for every committed gift event. Cheap and non-blocking. */
+    fun enqueue(req: Request) {
+        if (released) return
+        val key = keyOf(req) ?: return
+        if (key in rejected) return
+        if (queue.offer(req.eventId, req) == GiftEventQueue.Offer.DUPLICATE) return
+        fileFor(req, key) // start fetching to disk while earlier gifts are still playing
+        wake.trySend(Unit)
+    }
+
+    /** Warm the disk cache for a few catalog gifts (files only, nothing is decoded). */
+    fun prefetchCatalog(gifts: List<Gift>, limit: Int = 2) {
+        if (released || isMetered()) return // never burn mobile data in the background
+        var n = 0
+        for (g in gifts) {
+            if (n >= limit) break
+            if (bundled.containsKey(g.id)) continue
+            val url = g.animationUrl.trim()
+            if (!GiftPolicy.isTrustedSvgaUrl(url)) continue
+            val req = Request(0L, g.id, g.name, url)
+            val key = keyOf(req) ?: continue
+            if (key in rejected) continue
+            fileFor(req, key)
+            n++
+        }
+    }
+
+    /** Copies bundled gift files to the disk cache in the background so the first gift has zero I/O. */
+    fun warmBundled() {
+        if (released) return
+        scope.launch(Dispatchers.IO) {
+            for ((giftId, asset) in bundled) {
+                if (released) return@launch
+                val req = Request(0L, giftId, giftId, "")
+                val key = keyOf(req) ?: continue
+                if (key in rejected) continue
+                try {
+                    fileFor(req, key).await()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                }
+            }
+        }
+    }
+
+    /** Drop pending gifts when the system is short on memory. The one playing keeps going. */
+    fun onLowMemory() {
+        queue.clear()
+    }
+
+    /** Must be called from Activity.onDestroy. */
+    fun release() {
+        if (released) return
+        released = true
+        queue.clear()
+        wake.close()
+        val v = activeView
+        val e = activeEntity
+        job.cancel()
+        files.clear()
+        if (v != null && e != null) teardown(v, e)
+    }
+
+    // ------------------------------------------------------------------ consumer
+
+    private suspend fun consume() {
+        while (true) {
+            val req = queue.poll()
+            if (req == null) {
+                wake.receive()
+                continue
+            }
+            try {
+                playOne(req)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: OutOfMemoryError) {
+                Log.e(TAG, "OOM while playing gift ${req.giftId}; skipping", e)
+                queue.clear()
+                System.gc()
+            } catch (t: Throwable) {
+                Log.w(TAG, "gift ${req.giftId} failed; skipping", t)
+            }
+        }
+    }
+
+    private suspend fun playOne(req: Request) {
+        val key = keyOf(req) ?: return
+        if (key in rejected) return
+        if (hostProvider() == null) return
+
+        var file = withTimeoutOrNull(FILE_WAIT_MS) { fileFor(req, key).await() }
+        if (file != null && !file.isFile) { // trimmed from the LRU cache meanwhile
+            files.remove(key)
+            file = withTimeoutOrNull(FILE_WAIT_MS) { fileFor(req, key).await() }
+        }
+        val ready: File = file ?: return
+        runCatching { ready.setLastModified(System.currentTimeMillis()) }
+
+        val rt = Runtime.getRuntime()
+        val free = rt.maxMemory() - (rt.totalMemory() - rt.freeMemory())
+        if (!GiftPolicy.fitsInHeap(ready.length(), free)) {
+            Log.w(TAG, "not enough heap for ${req.giftId} (${ready.length()} bytes); skipping")
+            System.gc()
+            return
+        }
+
+        val decoded: SVGAVideoEntity? = try {
+            withTimeoutOrNull(DECODE_TIMEOUT_MS) { decode(ready, key) }
+        } catch (e: OutOfMemoryError) {
+            rejected.add(key) // this device cannot hold it; do not retry on every gift
+            throw e
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ready.delete() // corrupt download: re-fetch next time
+            files.remove(key)
+            throw e
+        }
+        val entity: SVGAVideoEntity = decoded ?: return
+
+        val host = hostProvider()
+        if (host == null) {
+            runCatching { entity.clear() }
+            return
+        }
+        play(entity, req, host)
+    }
+
+    // ------------------------------------------------------------------ files
+
+    private fun remoteOf(req: Request): String? =
+        req.url.trim().takeIf { GiftPolicy.isTrustedSvgaUrl(it) }
+
+    /** Bundled asset wins over the network: instant and works offline. */
+    private fun keyOf(req: Request): String? {
+        val asset = bundled[req.giftId]
+        if (asset != null) return GiftPolicy.cacheKey(req.giftId, "asset:$asset")
+        val remote = remoteOf(req) ?: return null
+        return GiftPolicy.cacheKey(req.giftId, remote)
+    }
+
+    private fun fileFor(req: Request, key: String): Deferred<File?> {
+        val d = scope.async(Dispatchers.IO, start = CoroutineStart.LAZY) {
+            val f = try {
+                resolveFile(req, key)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                Log.w(TAG, "resolve ${req.giftId} failed", t)
+                null
+            }
+            if (f == null) files.remove(key) // allow a retry on the next gift
+            f
+        }
+        val prev = files.putIfAbsent(key, d)
+        return if (prev != null) {
+            d.cancel()
+            prev
+        } else {
+            d.start()
+            d
+        }
+    }
+
+    private suspend fun resolveFile(req: Request, key: String): File? {
+        val target = File(cacheDir, "$key.svga")
+        if (target.isFile && target.length() in 1..maxBytes) return target
+        target.delete()
+
+        val asset = bundled[req.giftId]
+        if (asset != null) {
+            try {
+                copyAsset(asset, target)
+                shrinkIfNeeded(target, key)
+                return target
+            } catch (e: PolicyException) {
+                Log.w(TAG, "asset ${req.giftId} rejected: ${e.message}")
+                rejected.add(key)
+                return null
+            } catch (e: IOException) {
+                Log.w(TAG, "asset ${req.giftId} missing/unreadable, trying remote: ${e.message}")
+            }
+        }
+
+        val url = remoteOf(req) ?: return null
+        var wait = 500L
+        for (attempt in 0 until 3) {
+            try {
+                downloadGate.withPermit { download(url, target) }
+                shrinkIfNeeded(target, key)
+                trimCache()
+                return target
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: PolicyException) {
+                Log.w(TAG, "download ${req.giftId} rejected: ${e.message}")
+                rejected.add(key)
+                return null
+            } catch (t: Throwable) {
+                Log.w(TAG, "download ${req.giftId} attempt ${attempt + 1} failed: ${t.message}")
+            }
+            if (attempt < 2) {
+                delay(wait)
+                wait *= 3
+            }
+        }
+        return null
+    }
+
+    /** Big animations are re-encoded once on the device (smaller frames, fewer frames) and cached. */
+    private suspend fun shrinkIfNeeded(file: File, key: String) {
+        if (file.length() <= SvgaShrinker.SHRINK_ABOVE) return
+        val out = File(cacheDir, "$key.shrunk.tmp")
+        try {
+            val done = shrinkGate.withPermit {
+                val rt = Runtime.getRuntime()
+                val free = rt.maxMemory() - (rt.totalMemory() - rt.freeMemory())
+                if (free < file.length() * 6) {
+                    System.gc()
+                    false
+                } else {
+                    SvgaShrinker.shrink(file, out)
+                }
+            }
+            if (done && out.length() > 0 && out.renameTo(file)) {
+                Log.i(TAG, "shrunk gift animation to ${file.length()} bytes")
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: OutOfMemoryError) {
+            Log.w(TAG, "shrink ran out of memory; keeping original", e)
+        } catch (t: Throwable) {
+            Log.w(TAG, "shrink failed; keeping original", t)
+        } finally {
+            if (out.exists()) out.delete()
+        }
+    }
+
+    private fun copyAsset(asset: String, target: File) {
+        val tmp = File(cacheDir, target.name + ".tmp")
+        try {
+            appContext.assets.open(asset).use { input ->
+                tmp.outputStream().use { out -> copyLimited(input, out) }
+            }
+            if (!hasMagic(tmp)) throw PolicyException("not an svga file")
+            if (!tmp.renameTo(target)) throw IOException("rename failed")
+        } finally {
+            if (tmp.exists()) tmp.delete()
+        }
+    }
+
+    private fun download(url: String, target: File) {
+        val tmp = File(cacheDir, target.name + ".tmp")
+        var conn: HttpURLConnection? = null
+        try {
+            conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 10_000
+                readTimeout = 15_000
+                instanceFollowRedirects = true
+                requestMethod = "GET"
+            }
+            val code = conn.responseCode
+            if (code !in 200..299) throw IOException("HTTP $code")
+            // After redirects the final location must still be HTTPS on a trusted host.
+            if (conn.url.protocol != "https" || !GiftPolicy.isTrustedHost(conn.url.host)) {
+                throw PolicyException("redirected to an untrusted location")
+            }
+            val declared = conn.contentLengthLong
+            if (declared > maxBytes) throw PolicyException("file too large: $declared bytes")
+            conn.inputStream.use { input -> tmp.outputStream().use { out -> copyLimited(input, out) } }
+            if (!hasMagic(tmp)) throw PolicyException("not an svga file")
+            if (!tmp.renameTo(target)) throw IOException("rename failed")
+        } finally {
+            conn?.disconnect()
+            if (tmp.exists()) tmp.delete()
+        }
+    }
+
+    private fun copyLimited(input: InputStream, out: OutputStream) {
+        val buf = ByteArray(16 * 1024)
+        var total = 0L
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            total += n
+            if (total > maxBytes) throw PolicyException("file exceeds $maxBytes bytes")
+            out.write(buf, 0, n)
+        }
+        if (total == 0L) throw PolicyException("empty file")
+    }
+
+    private fun hasMagic(f: File): Boolean =
+        FileInputStream(f).use { GiftPolicy.hasSvgaMagic(it.read(), it.read()) }
+
+    private fun trimCache() {
+        val all = cacheDir.listFiles { f -> f.isFile && f.name.endsWith(".svga") } ?: return
+        var total = 0L
+        for (f in all) total += f.length()
+        if (total <= GiftPolicy.MAX_CACHE_BYTES) return
+        for (f in all.sortedBy { it.lastModified() }) {
+            if (total <= GiftPolicy.MAX_CACHE_BYTES) break
+            total -= f.length()
+            f.delete()
+        }
+    }
+
+    // ------------------------------------------------------------------ decode + play
+
+    private suspend fun decode(file: File, key: String): SVGAVideoEntity =
+        suspendCancellableCoroutine { cont ->
+            try {
+                val stream = BufferedInputStream(FileInputStream(file))
+                SVGAParser(appContext).decodeFromInputStream(
+                    stream,
+                    key,
+                    object : SVGAParser.ParseCompletion {
+                        override fun onComplete(videoItem: SVGAVideoEntity) {
+                            if (cont.isActive) cont.resume(videoItem)
+                            else runCatching { videoItem.clear() } // timed out/cancelled: free it
+                        }
+
+                        override fun onError() {
+                            if (cont.isActive) cont.resumeWithException(IllegalStateException("svga decode failed"))
+                        }
+                    },
+                    true
+                )
+            } catch (t: Throwable) {
+                if (cont.isActive) cont.resumeWithException(t)
+            }
+        }
+
+    private suspend fun play(entity: SVGAVideoEntity, req: Request, host: FrameLayout) {
+        suspendCancellableCoroutine<Unit> { cont ->
+            val view = SVGAImageView(host.context)
+            var finished = false
+            val timeoutRef = arrayOfNulls<Runnable>(1)
+
+            fun finish() {
+                if (finished) return
+                finished = true
+                timeoutRef[0]?.let { ui.removeCallbacks(it) }
+                teardown(view, entity)
+                if (cont.isActive) cont.resume(Unit)
+            }
+
+            try {
+                view.apply {
+                    loops = 1
+                    clearsAfterDetached = false // teardown() is explicit, avoid a double clear
+                    setBackgroundColor(Color.TRANSPARENT)
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    contentDescription = "هدية متحركة ${req.name}"
+                }
+                view.callback = object : SVGACallback {
+                    override fun onFinished() { ui.post { finish() } }
+                    override fun onPause() = Unit
+                    override fun onRepeat() = Unit
+                    override fun onStep(frame: Int, percentage: Double) = Unit
+                }
+                val dm = host.resources.displayMetrics
+                val w = (dm.widthPixels * 0.88f).toInt().coerceAtMost((440 * dm.density).toInt())
+                val h = (dm.heightPixels * 0.58f).toInt().coerceAtMost((520 * dm.density).toInt())
+                timeoutRef[0] = Runnable { finish() }
+                ui.postDelayed(timeoutRef[0]!!, MAX_PLAY_MS)
+                cont.invokeOnCancellation { ui.post { finish() } }
+
+                host.addView(view, FrameLayout.LayoutParams(w, h, Gravity.CENTER))
+                activeView = view
+                activeEntity = entity
+                view.alpha = 0f
+                view.setVideoItem(entity)
+                view.animate().alpha(1f).setDuration(120).start()
+                view.startAnimation()
+            } catch (t: Throwable) {
+                finish()
+                if (cont.isActive) cont.resumeWithException(t)
+            }
+        }
+    }
+
+    /** Stops playback, detaches the view and frees the decoded entity. Safe to call twice. */
+    private fun teardown(view: SVGAImageView, entity: SVGAVideoEntity) {
+        runCatching { view.callback = null }
+        runCatching { view.animate().cancel() }
+        runCatching { view.stopAnimation(true) }
+        runCatching { (view.parent as? ViewGroup)?.removeView(view) }
+        runCatching { view.setImageDrawable(null) }
+        runCatching { entity.clear() }
+        if (activeView === view) {
+            activeView = null
+            activeEntity = null
+        }
+    }
+
+    private companion object {
+        const val TAG = "GiftAnimationPlayer"
+        const val FILE_WAIT_MS = 8_000L
+        const val DECODE_TIMEOUT_MS = 20_000L
+        const val MAX_PLAY_MS = 15_000L
+    }
+}
+
+/**
+ * Re-encodes a big SVGA 2.x file (zlib + protobuf) into a lighter one:
+ * images are scaled down and, for 25+ fps animations, every 2nd frame is dropped.
+ * Visual size on screen is unchanged (SVGA scales each image to its layout rectangle).
+ * Audio entries are copied untouched. Any failure is reported to the caller, who keeps the original.
+ */
+object SvgaShrinker {
+    const val SHRINK_ABOVE: Long = 6L * 1024 * 1024
+
+    private class Sprite(val key: String, val frames: List<IntArray>, val mattes: List<IntArray>)
+
+    private inline fun scan(b: ByteArray, from: Int, to: Int, block: (Int, Int, Int, Int, Long) -> Unit) {
+        var p = from
+        while (p < to) {
+            var tag = 0L
+            var s = 0
+            while (true) {
+                val c = b[p++].toInt()
+                tag = tag or ((c and 0x7f).toLong() shl s)
+                if ((c and 0x80) == 0) break
+                s += 7
+            }
+            val f = (tag shr 3).toInt()
+            val w = (tag and 7).toInt()
+            when (w) {
+                0 -> {
+                    var v = 0L
+                    var sh = 0
+                    while (true) {
+                        val c = b[p++].toInt()
+                        v = v or ((c and 0x7f).toLong() shl sh)
+                        if ((c and 0x80) == 0) break
+                        sh += 7
+                    }
+                    block(f, w, 0, 0, v)
+                }
+                2 -> {
+                    var l = 0
+                    var sh = 0
+                    while (true) {
+                        val c = b[p++].toInt()
+                        l = l or ((c and 0x7f) shl sh)
+                        if ((c and 0x80) == 0) break
+                        sh += 7
+                    }
+                    block(f, w, p, p + l, 0L)
+                    p += l
+                }
+                5 -> {
+                    block(f, w, p, p + 4, 0L)
+                    p += 4
+                }
+                1 -> {
+                    block(f, w, p, p + 8, 0L)
+                    p += 8
+                }
+                else -> throw IllegalStateException("bad wire type $w")
+            }
+        }
+    }
+
+    private fun OutputStream.varint(v: Long) {
+        var x = v
+        while (true) {
+            val b = (x and 0x7f).toInt()
+            x = x ushr 7
+            if (x == 0L) {
+                write(b)
+                return
+            }
+            write(b or 0x80)
+        }
+    }
+
+    private fun OutputStream.tag(f: Int, w: Int) = varint(((f shl 3) or w).toLong())
+
+    private fun OutputStream.bytesField(f: Int, b: ByteArray, off: Int, len: Int) {
+        tag(f, 2)
+        varint(len.toLong())
+        write(b, off, len)
+    }
+
+    private fun alphaOf(b: ByteArray, s: Int, e: Int): Float {
+        var a = 0f
+        scan(b, s, e) { f, w, vs, _, _ ->
+            if (f == 1 && w == 5) {
+                val bits = (b[vs].toInt() and 0xff) or ((b[vs + 1].toInt() and 0xff) shl 8) or
+                    ((b[vs + 2].toInt() and 0xff) shl 16) or ((b[vs + 3].toInt() and 0xff) shl 24)
+                a = Float.fromBits(bits)
+            }
+        }
+        return a
+    }
+
+    private fun shrinkPng(b: ByteArray, off: Int, len: Int, scale: Float): ByteArray? {
+        val bmp = BitmapFactory.decodeByteArray(b, off, len) ?: return null
+        try {
+            val w = maxOf(1, Math.round(bmp.width * scale))
+            val h = maxOf(1, Math.round(bmp.height * scale))
+            val scaled = Bitmap.createScaledBitmap(bmp, w, h, true)
+            try {
+                val bo = ByteArrayOutputStream(16 * 1024)
+                scaled.compress(Bitmap.CompressFormat.PNG, 100, bo)
+                return bo.toByteArray()
+            } finally {
+                if (scaled !== bmp) scaled.recycle()
+            }
+        } finally {
+            bmp.recycle()
+        }
+    }
+
+    /** Writes a lighter copy of [src] to [dst]. Returns false when nothing needed to be done. */
+    fun shrink(src: File, dst: File): Boolean {
+        if (src.length() <= SHRINK_ABOVE) return false
+        val data = InflaterInputStream(BufferedInputStream(FileInputStream(src))).use { it.readBytes() }
+
+        var verS = -1
+        var verE = -1
+        var parS = -1
+        var parE = -1
+        val images = ArrayList<IntArray>()
+        val spriteRanges = ArrayList<IntArray>()
+        val audioRanges = ArrayList<IntArray>()
+        scan(data, 0, data.size) { f, w, s, e, _ ->
+            if (w == 2) {
+                when (f) {
+                    1 -> { verS = s; verE = e }
+                    2 -> { parS = s; parE = e }
+                    3 -> {
+                        var ks = 0
+                        var ke = 0
+                        var vs = 0
+                        var ve = 0
+                        scan(data, s, e) { f2, w2, s2, e2, _ ->
+                            if (w2 == 2) {
+                                if (f2 == 1) { ks = s2; ke = e2 } else if (f2 == 2) { vs = s2; ve = e2 }
+                            }
+                        }
+                        images.add(intArrayOf(ks, ke, vs, ve))
+                    }
+                    4 -> spriteRanges.add(intArrayOf(s, e))
+                    5 -> audioRanges.add(intArrayOf(s, e))
+                }
+            }
+        }
+        if (parS < 0) return false
+
+        var fps = 0
+        scan(data, parS, parE) { f, w, _, _, v -> if (w == 0 && f == 3) fps = v.toInt() }
+        val scale: Float
+        val dec: Int
+        if (src.length() > 15L * 1024 * 1024) {
+            scale = 0.5f
+            dec = if (fps >= 25) 2 else 1
+        } else {
+            scale = 0.6f
+            dec = 1
+        }
+
+        val sprites = ArrayList<Sprite>()
+        val matteKeys = HashSet<String>()
+        for (r in spriteRanges) {
+            var key = ""
+            val fr = ArrayList<IntArray>()
+            val mt = ArrayList<IntArray>()
+            scan(data, r[0], r[1]) { f, w, s, e, _ ->
+                if (w == 2) {
+                    when (f) {
+                        1 -> key = String(data, s, e - s, Charsets.UTF_8)
+                        2 -> fr.add(intArrayOf(s, e))
+                        3 -> {
+                            mt.add(intArrayOf(s, e))
+                            matteKeys.add(String(data, s, e - s, Charsets.UTF_8))
+                        }
+                    }
+                }
+            }
+            sprites.add(Sprite(key, fr, mt))
+        }
+
+        val kept = ArrayList<Pair<Sprite, List<IntArray>>>()
+        val used = HashSet<String>()
+        for (sp in sprites) {
+            val fr = if (dec > 1) sp.frames.filterIndexed { i, _ -> i % dec == 0 } else sp.frames
+            val visible = dec == 1 || sp.key in matteKeys || fr.any { alphaOf(data, it[0], it[1]) > 0f }
+            if (!visible) continue
+            kept.add(Pair(sp, fr))
+            used.add(sp.key)
+            for (m in sp.mattes) used.add(String(data, m[0], m[1] - m[0], Charsets.UTF_8))
+        }
+
+        val audioKeys = HashSet<String>()
+        for (r in audioRanges) {
+            scan(data, r[0], r[1]) { f, w, s, e, _ ->
+                if (f == 1 && w == 2) audioKeys.add(String(data, s, e - s, Charsets.UTF_8))
+            }
+        }
+
+        val deflater = Deflater(6)
+        try {
+            DeflaterOutputStream(BufferedOutputStream(FileOutputStream(dst), 64 * 1024), deflater).use { out ->
+                if (verS >= 0) out.bytesField(1, data, verS, verE - verS)
+
+                val pb = ByteArrayOutputStream()
+                scan(data, parS, parE) { f, w, s, e, v ->
+                    when (w) {
+                        0 -> {
+                            val nv = when (f) {
+                                3 -> maxOf(1L, v / dec)
+                                4 -> (v + dec - 1) / dec
+                                else -> v
+                            }
+                            pb.tag(f, 0)
+                            pb.varint(nv)
+                        }
+                        2 -> pb.bytesField(f, data, s, e - s)
+                        else -> {
+                            pb.tag(f, w)
+                            pb.write(data, s, e - s)
+                        }
+                    }
+                }
+                out.bytesField(2, pb.toByteArray(), 0, pb.size())
+
+                for (im in images) {
+                    val key = String(data, im[0], im[1] - im[0], Charsets.UTF_8)
+                    val isAudio = key in audioKeys
+                    if (!isAudio && key !in used) continue
+                    var buf = data
+                    var off = im[2]
+                    var len = im[3] - im[2]
+                    val isPng = len > 8 && (data[im[2]].toInt() and 0xff) == 0x89 && data[im[2] + 1].toInt() == 0x50
+                    if (!isAudio && isPng) {
+                        val small = shrinkPng(data, im[2], len, scale)
+                        if (small != null) {
+                            buf = small
+                            off = 0
+                            len = small.size
+                        }
+                    }
+                    val eb = ByteArrayOutputStream(len + 64)
+                    eb.bytesField(1, data, im[0], im[1] - im[0])
+                    eb.bytesField(2, buf, off, len)
+                    out.bytesField(3, eb.toByteArray(), 0, eb.size())
+                }
+
+                for ((sp, fr) in kept) {
+                    val sb = ByteArrayOutputStream()
+                    val kb = sp.key.toByteArray(Charsets.UTF_8)
+                    sb.bytesField(1, kb, 0, kb.size)
+                    for (f in fr) sb.bytesField(2, data, f[0], f[1] - f[0])
+                    for (m in sp.mattes) sb.bytesField(3, data, m[0], m[1] - m[0])
+                    out.bytesField(4, sb.toByteArray(), 0, sb.size())
+                }
+
+                for (r in audioRanges) {
+                    val ab = ByteArrayOutputStream()
+                    scan(data, r[0], r[1]) { f, w, s, e, v ->
+                        when (w) {
+                            0 -> {
+                                ab.tag(f, 0)
+                                ab.varint(if ((f == 2 || f == 3) && dec > 1) v / dec else v)
+                            }
+                            2 -> ab.bytesField(f, data, s, e - s)
+                            else -> {
+                                ab.tag(f, w)
+                                ab.write(data, s, e - s)
+                            }
+                        }
+                    }
+                    out.bytesField(5, ab.toByteArray(), 0, ab.size())
+                }
+            }
+        } finally {
+            deflater.end()
+        }
+        return true
+    }
 }
