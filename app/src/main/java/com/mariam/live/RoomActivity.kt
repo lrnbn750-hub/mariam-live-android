@@ -3398,6 +3398,14 @@ class RoomActivity : Activity() {
   v?.animate()?.alpha(0f)?.scaleX(0.6f)?.scaleY(0.6f)?.setDuration(200)?.withEndAction{(v.parent as? android.view.ViewGroup)?.removeView(v)}?.start()
  }
  /** Poll the authenticated room gift feed and animate only newly committed events. */
+ private fun releaseGiftLottieView(view:LottieAnimationView){
+  try{
+   view.cancelAnimation()
+   (view.parent as? ViewGroup)?.removeView(view)
+   view.setImageDrawable(null)
+  }catch(_:Exception){}
+ }
+
  private fun startRoomGiftWatch(){
   giftPoll?.cancel()
   giftFeedInitialized=false
