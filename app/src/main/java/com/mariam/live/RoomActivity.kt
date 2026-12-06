@@ -1328,7 +1328,6 @@ class RoomActivity : Activity() {
     // Compact right-aligned row, matching the reference: image, inbox, text, heart.
     val item=LinearLayout.LayoutParams(dp(48),dp(42))
     addView(tool("image","إرفاق صورة"){},item)
-    addView(tool("mail","فتح المحادثات الخاصة"){collapseRoomComposer();showRoomMessagesSheet()},item)
     addView(tool("textfx","تنسيق النص"){},item)
    }
    roomMessagesToolbar=messagesToolbar
@@ -2397,14 +2396,7 @@ class RoomActivity : Activity() {
      if(isHost){
       // host seat: no extra label
      }else{
-      if(occupied){
-       addView(label("جالس",7.5f,Color.rgb(45,34,18),true).apply{
-        includeFontPadding=false;gravity=Gravity.CENTER;setPadding(dp(5),0,dp(5),0)
-        background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,intArrayOf(Color.rgb(255,232,185),Color.rgb(222,184,116))).apply{
-         cornerRadius=dp(7).toFloat();setStroke(dp(1),Color.rgb(255,244,211))
-        }
-       },FrameLayout.LayoutParams(-2,dp(14),Gravity.BOTTOM or Gravity.START).apply{leftMargin=dp(1)})
-      }
+      // Occupied seats show the avatar and seat number only; no 'جالس' badge.
       addView(label("$seatNumber",9f,Color.WHITE,true).apply{
        includeFontPadding=false
        background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.argb(215,22,14,48));setStroke(dp(1),Color.argb(130,255,255,255))}
