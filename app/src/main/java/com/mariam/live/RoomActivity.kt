@@ -997,7 +997,8 @@ class RoomActivity : Activity() {
   val screenHeight=resources.displayMetrics.heightPixels.toFloat()
   when(event.actionMasked){
    MotionEvent.ACTION_DOWN->{
-    dismissComposerFromOutsideTap(event.rawX,event.rawY)    swipeDownX=event.rawX
+    dismissComposerFromOutsideTap(event.rawX,event.rawY)
+    swipeDownX=event.rawX
     swipeDownY=event.rawY
     // Room switching is allowed only when the gesture starts above the chat panel.
     // A touch that starts on a comment is always owned by the chat ScrollView.
@@ -2995,7 +2996,8 @@ class RoomActivity : Activity() {
     @Suppress("DEPRECATION")
     startActivityForResult(captureIntent,screenShareRequestCode)
    }catch(e:Exception){
-    releaseScreenShareLease()    Toast.makeText(this@RoomActivity,e.message?: "تعذر طلب مشاركة الشاشة",Toast.LENGTH_LONG).show()
+    releaseScreenShareLease()
+    Toast.makeText(this@RoomActivity,e.message?: "تعذر طلب مشاركة الشاشة",Toast.LENGTH_LONG).show()
    }
   }
  }
@@ -4993,7 +4995,8 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   dialog.window?.apply{
    setBackgroundDrawableResource(android.R.color.transparent)
    setLayout(-1,(resources.displayMetrics.heightPixels*0.5f).toInt())
-   setGravity(Gravity.BOTTOM)   setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+   setGravity(Gravity.BOTTOM)
+   setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
    addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
    attributes=attributes.apply{dimAmount=0.4f}
   }
@@ -5992,7 +5995,8 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
      val item=items.getOrNull(index)
      val card=LinearLayout(this@RoomActivity).apply{
       orientation=LinearLayout.VERTICAL
-      gravity=Gravity.CENTER_HORIZONTAL      setPadding(px(4),px(14),px(4),px(10))
+      gravity=Gravity.CENTER_HORIZONTAL
+      setPadding(px(4),px(14),px(4),px(10))
       background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(topColors[index],bottomColors[index])).apply{cornerRadius=px(16).toFloat()}
      }
      if(item!=null){
