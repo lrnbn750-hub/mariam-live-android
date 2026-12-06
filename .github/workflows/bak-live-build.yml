@@ -88,3 +88,5 @@ jobs:
 # Trigger Android validation for the merged SVGA gift preloading fix.
 
 # Rebuild after wiring the shared-EGL processed camera track.
+
+# Rebuild after explicit WebRTC initialization before EGL allocation.
