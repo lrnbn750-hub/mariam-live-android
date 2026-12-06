@@ -1329,7 +1329,6 @@ class RoomActivity : Activity() {
     // Envelope -> private chats. The keyboard is closed first so the sheet opens cleanly.
     addView(tool("mail","فتح المحادثات الخاصة"){collapseRoomComposer();showRoomMessagesSheet()},LinearLayout.LayoutParams(0,dp(42),1f))
     addView(tool("textfx","تنسيق النص"){},LinearLayout.LayoutParams(0,dp(42),1f))
-    addView(tool("heart","القلوب والتفاعلات"){},LinearLayout.LayoutParams(0,dp(42),1f))
    }
    roomMessagesToolbar=messagesToolbar
    val composer=LinearLayout(this@RoomActivity).apply{
@@ -1523,6 +1522,10 @@ class RoomActivity : Activity() {
  private fun setComposerPanelExpanded(e:Boolean){
   val panel=roomComposerPanel?:return
   roomMessagesToolbar?.visibility=if(e)View.VISIBLE else View.GONE
+  // Keep the expanded keyboard composer clean: hide room mic and gift controls.
+  if(::micControl.isInitialized)micControl.visibility=if(e)View.GONE else View.VISIBLE
+  if(::roomGiftButton.isInitialized)roomGiftButton.visibility=if(e)View.GONE else View.VISIBLE
+  if(::cameraControl.isInitialized)cameraControl.visibility=if(e)View.GONE else if(roomMode=="camera" && isSeated && canPublishVideo)View.VISIBLE else View.GONE
   var p=panel.parent
   while(p is ViewGroup){p.clipChildren=false;p.clipToPadding=false;p=p.parent}
   (panel.layoutParams as LinearLayout.LayoutParams).apply{
@@ -7477,7 +7480,7 @@ private class ComposerIconView(context:android.content.Context,private val kind:
  override fun onDraw(c:Canvas){
   super.onDraw(c)
   val d=resources.displayMetrics.density
-  c.save();c.translate(width/2f,height/2f);c.scale(d,d)
+  c.save();c.translate(width/2f,height/2f);c.scale(d*0.72f,d*0.72f)
   line.strokeWidth=2.2f
   when(kind){
    "image"->{ // rounded photo with a sun and hills
