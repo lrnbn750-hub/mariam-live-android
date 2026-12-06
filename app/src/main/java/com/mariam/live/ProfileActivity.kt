@@ -565,33 +565,6 @@ class ProfileActivity : Activity() {
         }
         nameRow.addView(publicName, LinearLayout.LayoutParams(0, -2, 1f))
 
-        // Reuse the app's modern, tier-aware LV badge instead of the old blue text chip.
-        publicLevel = LevelBadgeView(this).apply {
-            level = 1
-            contentDescription = "مستوى المستخدم"
-        }
-        nameRow.addView(publicLevel, LinearLayout.LayoutParams(-2, -2).apply {
-            marginStart = dp(7f)
-        })
-
-        // Modern red-and-gold SVIP capsule, matching the room profile badge style.
-        publicSvipBadge = text("Ⓢ  SVIP7", 10.5f, Color.rgb(255, 239, 190), true).apply {
-            gravity = Gravity.CENTER
-            includeFontPadding = false
-            background = GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Color.rgb(232, 111, 67), Color.rgb(166, 42, 48), Color.rgb(112, 28, 52))
-            ).apply {
-                cornerRadius = dp(16f).toFloat()
-                setStroke(dp(1.2f), Color.rgb(244, 202, 112))
-            }
-            setPadding(dp(9f), dp(6f), dp(9f), dp(6f))
-            visibility = View.GONE
-        }
-        nameRow.addView(publicSvipBadge, LinearLayout.LayoutParams(-2, dp(27f)).apply {
-            marginStart = dp(7f)
-        })
-
         publicGender = text("♂", 11f, Color.WHITE, true).apply {
             gravity = Gravity.CENTER
             background = rounded(Color.rgb(84, 170, 235), 10f, Color.TRANSPARENT)
@@ -666,7 +639,39 @@ class ProfileActivity : Activity() {
             LinearLayout.LayoutParams(0, dp(48f), 1f))
         identityContent.addView(stats)
 
-        // Level and SVIP badges now live beside the display name above the ID row.
+        // Modern LV + SVIP badges stay in the original level-badge area below the stats.
+        // They are deliberately NOT placed beside the user's name.
+        val profileBadgesRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+            setPadding(dp(16f), dp(8f), dp(16f), dp(14f))
+            clipChildren = false
+            clipToPadding = false
+        }
+        publicLevel = LevelBadgeView(this).apply {
+            level = 1
+            contentDescription = "مستوى المستخدم"
+        }
+        profileBadgesRow.addView(publicLevel, LinearLayout.LayoutParams(-2, -2))
+
+        publicSvipBadge = text("Ⓢ  SVIP7", 10.5f, Color.rgb(255, 239, 190), true).apply {
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.rgb(232, 111, 67), Color.rgb(166, 42, 48), Color.rgb(112, 28, 52))
+            ).apply {
+                cornerRadius = dp(16f).toFloat()
+                setStroke(dp(1.2f), Color.rgb(244, 202, 112))
+            }
+            setPadding(dp(9f), dp(6f), dp(9f), dp(6f))
+            visibility = View.GONE
+        }
+        profileBadgesRow.addView(publicSvipBadge, LinearLayout.LayoutParams(-2, dp(27f)).apply {
+            marginStart = dp(7f)
+        })
+        identityContent.addView(profileBadgesRow)
 
         identityPanel.addView(identityContent, FrameLayout.LayoutParams(-1, -2))
         content.addView(identityPanel, LinearLayout.LayoutParams(-1, -2))
