@@ -11,6 +11,7 @@ import android.app.Dialog
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.*
+import android.content.res.ColorStateList
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
@@ -29,10 +30,6 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.*
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.camera.core.CameraSelector
-import androidx.camera.core.Preview
-import androidx.camera.lifecycle.ProcessCameraProvider
-import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -45,11 +42,26 @@ import io.livekit.android.renderer.TextureViewRenderer
 import io.livekit.android.room.Room
 import io.livekit.android.room.track.Track
 import io.livekit.android.room.track.LocalVideoTrack
+import io.livekit.android.room.track.LocalVideoTrackOptions
+import io.livekit.android.room.track.CameraPosition
+import io.livekit.android.room.track.VideoPreset169
 import io.livekit.android.room.track.VideoTrack
 import kotlinx.coroutines.*
 import livekit.org.webrtc.RendererCommon
 import livekit.org.webrtc.EglBase
-import com.mariam.live.video.GpuSoftFocusVideoProcessor
+import android.opengl.GLES11Ext
+import android.opengl.GLES20
+import android.os.Handler
+import android.os.HandlerThread
+import livekit.org.webrtc.TextureBufferImpl
+import livekit.org.webrtc.VideoFrame
+import livekit.org.webrtc.VideoProcessor
+import livekit.org.webrtc.VideoSink
+import livekit.org.webrtc.YuvConverter
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -64,7 +76,7 @@ class PublicLiveActivity : ComponentActivity() {
     private lateinit var announcementSwitch: Switch
     private var room: Room? = null
     private var liveVideoEglBase: EglBase? = null
-    private var beautyProcessor: GpuSoftFocusVideoProcessor? = null
+    private var beautyProcessor: ProBeautyVideoProcessor? = null
     private var hostCameraTrack: LocalVideoTrack? = null
     private var renderer: TextureViewRenderer? = null
     private var rendererTrack: VideoTrack? = null
@@ -80,14 +92,20 @@ class PublicLiveActivity : ComponentActivity() {
     private var hostPublicId = ""
     private var hostAvatarUrl = ""
     private var lastTopViewers = JSONArray()
-    private var cameraProvider: ProcessCameraProvider? = null
-    private var cameraPreview: PreviewView? = null
     private var useFrontCamera = true
     private var micMuted = false
     private var cameraDisabled = false
-    private var beautyEnabledBeforeLive = true
-    private var beautyStrengthBeforeLive = 0.45f
-    private var beautyFilterBeforeLive = 1 // 0 natural, 1 warm, 2 cool, 3 rose
+    // Beauty + look state (persisted in SharedPreferences, applied live to the GPU processor)
+    private var bOn = true
+    private var bSmooth = 0.45f
+    private var bWhiten = 0.20f
+    private var bRosy = 0.12f
+    private var bSharp = 0.25f
+    private var bBright = 0f
+    private var lookId = 1 // see Looks.all: 0 natural, 1 warm, 2 cool, 3 rose, 4+ new looks
+    private var lookIntensity = 1f
+    private var startRequested = false
+    private var previewStartButton: View? = null
     private var leaving = false
     private var livePollingJob: Job? = null
     private var heartbeatJob: Job? = null
@@ -382,6 +400,7 @@ class PublicLiveActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val prefs = getSharedPreferences("MariamLive", MODE_PRIVATE)
         authToken = prefs.getString("token", "").orEmpty()
+        loadBeautyPrefs()
         root = LinearLayout(this).apply {
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             orientation = LinearLayout.VERTICAL
@@ -417,7 +436,7 @@ class PublicLiveActivity : ComponentActivity() {
                 // Do not show the intermediate camera-preview page.
                 requestHostPermissions()
             } else {
-                buildCameraPreviewScreen()
+                // The preview screen is built after permissions are granted (see showHostPreview).
                 requestHostPermissions()
             }
         }
@@ -495,7 +514,7 @@ class PublicLiveActivity : ComponentActivity() {
         if (intent.getBooleanExtra("launch_camera_now", false)) {
             startHost()
         } else {
-            startCameraPreview()
+            showHostPreview()
         }
     }
 
@@ -520,80 +539,378 @@ class PublicLiveActivity : ComponentActivity() {
         }
     }
 
-    // ================= Pre-live camera screen =================
+    // ================= Pre-live camera screen (WYSIWYG: shows the real processed output) =================
+    private var previewLookRefresh: (() -> Unit)? = null
+
     private fun buildCameraPreviewScreen() {
         root.removeAllViews()
         root.setPadding(0, 0, 0, 0)
         root.setBackgroundColor(Color.BLACK)
+        startRequested = false
         val frame = FrameLayout(this)
-        cameraPreview = PreviewView(this).apply {
-            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-            scaleType = PreviewView.ScaleType.FIT_CENTER
-            // CameraX mirrors the front preview for selfie-style viewing; cancel that
-            // transform so the host sees the same left/right orientation as viewers.
-            scaleX = if (useFrontCamera) -1f else 1f
-        }
-        frame.addView(cameraPreview, FrameLayout.LayoutParams(-1, -1))
+        video = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        frame.addView(video, FrameLayout.LayoutParams(-1, -1))
         frame.addView(View(this).apply {
             background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(0x99000000.toInt(), Color.TRANSPARENT, 0xCC000000.toInt()))
+                intArrayOf(0x99000000.toInt(), Color.TRANSPARENT, Color.TRANSPARENT, 0xDD000000.toInt()))
         }, FrameLayout.LayoutParams(-1, -1))
 
+        status = label("جارٍ تجهيز الكاميرا...", 14f).apply {
+            gravity = Gravity.CENTER; setPadding(dp(16), dp(8), dp(16), dp(8)); background = pillBg(GLASS, 18)
+        }
+        frame.addView(status, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+
+        // ---- top bar ----
         val topBar = FrameLayout(this)
         topBar.addView(iconButton(Ic.CLOSE, 44, 24, GLASS) { finish() },
             FrameLayout.LayoutParams(dp(44), dp(44), Gravity.LEFT or Gravity.CENTER_VERTICAL).apply { leftMargin = dp(12) })
-        topBar.addView(iconButton(Ic.FLIP, 44, 24, GLASS) {
-            useFrontCamera = !useFrontCamera
-            cameraPreview?.scaleX = if (useFrontCamera) -1f else 1f
-            startCameraPreview()
-        }, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.RIGHT or Gravity.CENTER_VERTICAL).apply { rightMargin = dp(12) })
+        topBar.addView(label(streamTitle, 14f).apply {
+            typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; maxLines = 1; maxWidth = dp(200)
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(16), 0, dp(16), 0); background = pillBg(GLASS, 20)
+        }, FrameLayout.LayoutParams(-2, dp(36), Gravity.CENTER))
         frame.addView(topBar, FrameLayout.LayoutParams(-1, dp(64), Gravity.TOP))
 
+        // ---- right rail (flip / beauty / filters) ----
+        val rail = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+        fun railItem(kind: Ic, text: String, action: () -> Unit) {
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+                setOnClickListener { action() }
+            }
+            item.addView(iconButton(kind, 46, 26, GLASS) { action() }, LinearLayout.LayoutParams(dp(46), dp(46)))
+            item.addView(label(text, 11f).apply { gravity = Gravity.CENTER; setPadding(0, dp(3), 0, 0) })
+            rail.addView(item, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(14) })
+        }
+        railItem(Ic.FLIP, "قلب") { flipCamera() }
+        railItem(Ic.WAND, "تجميل") { showBeautyStudio(1) }
+        railItem(Ic.EMOJI, "فلاتر") { showBeautyStudio(0) }
+        frame.addView(rail, FrameLayout.LayoutParams(-2, -2, Gravity.RIGHT or Gravity.CENTER_VERTICAL).apply { rightMargin = dp(10) })
+
+        // ---- countdown overlay ----
+        val countdown = TextView(this).apply {
+            textSize = 96f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER; visibility = View.GONE
+            setShadowLayer(14f, 0f, 4f, 0x88000000.toInt())
+        }
+        frame.addView(countdown, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+
+        // ---- bottom: quick looks + start ----
         val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(22), dp(10), dp(22), dp(22))
+            setPadding(dp(18), dp(10), dp(18), dp(22))
         }
-        bottom.addView(label(streamTitle, 16f).apply {
-            typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            setPadding(dp(18), 0, dp(18), 0); background = pillBg(GLASS, 20)
-        }, LinearLayout.LayoutParams(-2, dp(40)).apply { bottomMargin = dp(14) })
-        bottom.addView(actionButton("✨  التجميل والفلاتر") { showPreLiveBeautySettings() }.apply {
-            textSize = 15f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
-            background = pillBg(0xB3222630.toInt(), 24)
-        }, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(10) })
-        bottom.addView(actionButton("بدء البث المباشر") { startHost() }.apply {
+        val (strip, refresh) = buildLookStrip(52)
+        previewLookRefresh = refresh
+        bottom.addView(strip, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+        val start = actionButton("بدء البث المباشر") {
+            if (startRequested || hostCameraTrack == null) return@actionButton
+            startRequested = true
+            scope.launch {
+                countdown.visibility = View.VISIBLE
+                for (n in 3 downTo 1) {
+                    countdown.text = n.toString()
+                    countdown.scaleX = 1.6f; countdown.scaleY = 1.6f; countdown.alpha = 0f
+                    countdown.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(350).start()
+                    delay(900)
+                }
+                countdown.visibility = View.GONE
+                startHost()
+            }
+        }.apply {
             textSize = 18f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
             background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
                 intArrayOf(0xFF00E5A8.toInt(), 0xFF00C2FF.toInt())).apply { cornerRadius = dp(30).toFloat() }
-        }, LinearLayout.LayoutParams(-1, dp(56)))
+            isEnabled = false; alpha = 0.5f
+        }
+        previewStartButton = start
+        bottom.addView(start, LinearLayout.LayoutParams(-1, dp(56)))
         frame.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
 
         ViewCompat.setOnApplyWindowInsetsListener(frame) { _, insets ->
             val sys = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             topBar.setPadding(0, sys.top, 0, 0)
-            bottom.setPadding(dp(22), dp(10), dp(22), dp(22) + sys.bottom)
+            bottom.setPadding(dp(18), dp(10), dp(18), dp(22) + sys.bottom)
             insets
         }
         root.addView(frame, LinearLayout.LayoutParams(-1, -1))
         ViewCompat.requestApplyInsets(frame)
     }
 
-    private fun startCameraPreview() {
-        val view = cameraPreview ?: return
-        val future = ProcessCameraProvider.getInstance(this)
-        future.addListener({
+    private fun showHostPreview() {
+        buildCameraPreviewScreen()
+        scope.launch {
             try {
-                val provider = future.get()
-                cameraProvider = provider
-                val preview = Preview.Builder().build().also { it.setSurfaceProvider(view.surfaceProvider) }
-                val selector = if (useFrontCamera) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
-                provider.unbindAll()
-                provider.bindToLifecycle(this, selector, preview)
+                ensureHostPipeline()
+                status.visibility = View.GONE
+                previewStartButton?.apply { isEnabled = true; alpha = 1f }
             } catch (e: Exception) {
-                Toast.makeText(this, "تعذر تشغيل الكاميرا", Toast.LENGTH_LONG).show()
+                notify("تعذر تشغيل الكاميرا")
             }
-        }, ContextCompat.getMainExecutor(this))
+        }
+    }
+
+    // ================= Camera / LiveKit pipeline =================
+    private fun ensureRoom(): Room {
+        room?.let { return it }
+        // Initialize WebRTC before creating the EGL context used by both components.
+        LiveKit.init(applicationContext)
+        val sharedEgl = liveVideoEglBase ?: EglBase.create().also { liveVideoEglBase = it }
+        val liveRoom = LiveKit.create(
+            applicationContext,
+            overrides = LiveKitOverrides(eglBase = sharedEgl),
+        )
+        room = liveRoom
+        scope.launch {
+            liveRoom.events.collect { event ->
+                when (event) {
+                    is RoomEvent.TrackSubscribed -> {
+                        val track = event.track as? VideoTrack
+                        if (track != null && event.publication.source == Track.Source.CAMERA) runOnUiThread { showVideo(track, false) }
+                    }
+                    is RoomEvent.TrackUnsubscribed -> if (event.track === rendererTrack) runOnUiThread { clearVideo() }
+                    else -> Unit
+                }
+            }
+        }
+        return liveRoom
+    }
+
+    /** Creates the one custom camera track (with the beauty processor). Safe to call repeatedly. */
+    private fun ensureHostPipeline(): LocalVideoTrack {
+        hostCameraTrack?.let { return it }
+        val liveRoom = ensureRoom()
+        val egl = liveVideoEglBase ?: throw IllegalStateException("EGL not ready")
+        val processor = ProBeautyVideoProcessor(egl, initialStrength = bSmooth, initialFilter = lookId)
+        applyBeautyTo(processor)
+        val track = liveRoom.localParticipant.createVideoTrack(
+            name = "BAK-LIVE-CAMERA",
+            options = LocalVideoTrackOptions(
+                position = if (useFrontCamera) CameraPosition.FRONT else CameraPosition.BACK,
+                captureParams = VideoPreset169.H720.capture,
+            ),
+            videoProcessor = processor,
+        )
+        beautyProcessor = processor
+        hostCameraTrack = track
+        track.start()
+        track.startCapture()
+        if (::video.isInitialized) showVideo(track, true)
+        return track
+    }
+
+    private fun flipCamera() {
+        val track = hostCameraTrack ?: return
+        useFrontCamera = !useFrontCamera
+        try {
+            track.switchCamera(position = if (useFrontCamera) CameraPosition.FRONT else CameraPosition.BACK)
+        } catch (_: Exception) {
+            useFrontCamera = !useFrontCamera
+            Toast.makeText(this, "تعذر قلب الكاميرا", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // ================= Beauty / looks state =================
+    private fun loadBeautyPrefs() {
+        val p = getSharedPreferences("MariamLive", MODE_PRIVATE)
+        bOn = p.getBoolean("pb_on", true)
+        bSmooth = p.getFloat("pb_smooth", 0.45f)
+        bWhiten = p.getFloat("pb_whiten", 0.20f)
+        bRosy = p.getFloat("pb_rosy", 0.12f)
+        bSharp = p.getFloat("pb_sharp", 0.25f)
+        bBright = p.getFloat("pb_bright", 0f)
+        lookId = p.getInt("pb_look", 1)
+        lookIntensity = p.getFloat("pb_look_int", 1f)
+    }
+
+    private fun saveBeautyPrefs() {
+        getSharedPreferences("MariamLive", MODE_PRIVATE).edit()
+            .putBoolean("pb_on", bOn).putFloat("pb_smooth", bSmooth).putFloat("pb_whiten", bWhiten)
+            .putFloat("pb_rosy", bRosy).putFloat("pb_sharp", bSharp).putFloat("pb_bright", bBright)
+            .putInt("pb_look", lookId).putFloat("pb_look_int", lookIntensity).apply()
+    }
+
+    private fun applyBeautyTo(p: ProBeautyVideoProcessor) {
+        p.enabled = bOn; p.smooth = bSmooth; p.whiten = bWhiten; p.rosy = bRosy
+        p.sharpen = bSharp; p.brightness = bBright
+        p.filterMode = lookId; p.filterIntensity = lookIntensity
+    }
+
+    private fun selectLook(id: Int) {
+        lookId = id
+        beautyProcessor?.filterMode = id
+        saveBeautyPrefs()
+    }
+
+    private fun swatchBg(look: LookPreset, selected: Boolean) =
+        GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(look.swatchA, look.swatchB)).apply {
+            cornerRadius = dp(14).toFloat()
+            if (selected) setStroke(dp(3), CYAN) else setStroke(dp(1), 0x33FFFFFF)
+        }
+
+    /** Horizontal strip of look swatches. Returns the view and a refresh() to resync the selection ring. */
+    private fun buildLookStrip(sizeDp: Int, textColor: Int = Color.WHITE): Pair<HorizontalScrollView, () -> Unit> {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(4), dp(4), dp(4), dp(4)) }
+        val swatches = ArrayList<Pair<Int, View>>()
+        val refresh = { swatches.forEach { (id, v) -> v.background = swatchBg(Looks.byId(id), id == lookId) } }
+        Looks.all.forEach { look ->
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(dp(5), 0, dp(5), 0)
+            }
+            val sw = View(this).apply { background = swatchBg(look, look.id == lookId) }
+            item.addView(sw, LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)))
+            item.addView(label(look.nameAr, 11f, textColor).apply {
+                gravity = Gravity.CENTER; maxLines = 1; setPadding(0, dp(4), 0, 0)
+            })
+            item.setOnClickListener { selectLook(look.id); refresh() }
+            swatches.add(look.id to sw)
+            row.addView(item)
+        }
+        val scroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) }
+        return scroll to refresh
+    }
+
+    private fun sliderRow(title: String, progress: Int, valueText: (Int) -> String, onChange: (Int) -> Unit): Pair<View, SeekBar> {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(6), 0, dp(2)) }
+        val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        head.addView(label(title, 13f), LinearLayout.LayoutParams(0, -2, 1f))
+        val value = label(valueText(progress), 12f, CYAN_SOFT)
+        head.addView(value)
+        val seek = SeekBar(this).apply {
+            max = 100; this.progress = progress
+            progressTintList = ColorStateList.valueOf(CYAN)
+            thumbTintList = ColorStateList.valueOf(CYAN)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, p: Int, fromUser: Boolean) {
+                    value.text = valueText(p); onChange(p)
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) = saveBeautyPrefs()
+            })
+        }
+        box.addView(head); box.addView(seek)
+        return box to seek
+    }
+
+    /** Bottom sheet that does NOT dim the video, so every change is visible live. tab 0 = looks, 1 = beauty. */
+    private fun showBeautyStudio(startTab: Int = 0) {
+        val processor = beautyProcessor ?: run {
+            Toast.makeText(this, "الكاميرا غير جاهزة بعد", Toast.LENGTH_SHORT).show(); return
+        }
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val rad = dp(24).toFloat()
+        val sheet = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(14), dp(10), dp(14), dp(20))
+            background = GradientDrawable().apply {
+                setColor(0xEE121216.toInt()); cornerRadii = floatArrayOf(rad, rad, rad, rad, 0f, 0f, 0f, 0f)
+            }
+        }
+        sheet.addView(View(this).apply { background = pillBg(0x55FFFFFF, 3) },
+            LinearLayout.LayoutParams(dp(36), dp(4)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(10) })
+
+        // ---------- panes ----------
+        val looksPane = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val (strip, stripRefresh) = buildLookStrip(60)
+        looksPane.addView(strip, LinearLayout.LayoutParams(-1, -2))
+        val (intensityRow, _) = sliderRow("شدة الفلتر", (lookIntensity * 100).toInt(), { "$it%" }) {
+            lookIntensity = it / 100f; processor.filterIntensity = lookIntensity
+        }
+        looksPane.addView(intensityRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+
+        val beautyList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val onRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        onRow.addView(label("تفعيل التجميل", 14f).apply { typeface = Typeface.DEFAULT_BOLD }, LinearLayout.LayoutParams(0, -2, 1f))
+        onRow.addView(Switch(this).apply {
+            isChecked = bOn
+            setOnCheckedChangeListener { _, on -> bOn = on; processor.enabled = on; saveBeautyPrefs() }
+        })
+        beautyList.addView(onRow, LinearLayout.LayoutParams(-1, dp(40)))
+
+        val seeks = ArrayList<SeekBar>()
+        fun addSlider(title: String, init: Int, text: (Int) -> String, change: (Int) -> Unit) {
+            val (v, s) = sliderRow(title, init, text, change)
+            seeks.add(s); beautyList.addView(v, LinearLayout.LayoutParams(-1, -2))
+        }
+        // quick presets (smooth, whiten, rosy, sharp)
+        val presets = listOf(
+            "طبيعي" to floatArrayOf(0.30f, 0.10f, 0.08f, 0.30f),
+            "ناعم" to floatArrayOf(0.55f, 0.22f, 0.12f, 0.25f),
+            "ساحر" to floatArrayOf(0.75f, 0.35f, 0.22f, 0.20f),
+        )
+        val presetRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        presets.forEach { (name, v) ->
+            presetRow.addView(label(name, 13f).apply {
+                gravity = Gravity.CENTER; background = pillBg(0x33FFFFFF, 18)
+                setOnClickListener {
+                    seeks[0].progress = (v[0] * 100).toInt(); seeks[1].progress = (v[1] * 100).toInt()
+                    seeks[2].progress = (v[2] * 100).toInt(); seeks[3].progress = (v[3] * 100).toInt()
+                    saveBeautyPrefs()
+                }
+            }, LinearLayout.LayoutParams(0, dp(36), 1f).apply { marginEnd = dp(8); topMargin = dp(4); bottomMargin = dp(4) })
+        }
+        beautyList.addView(presetRow, LinearLayout.LayoutParams(-1, -2))
+        addSlider("تنعيم البشرة", (bSmooth * 100).toInt(), { "$it%" }) { bSmooth = it / 100f; processor.smooth = bSmooth }
+        addSlider("تفتيح البشرة", (bWhiten * 100).toInt(), { "$it%" }) { bWhiten = it / 100f; processor.whiten = bWhiten }
+        addSlider("لمسة الخدود", (bRosy * 100).toInt(), { "$it%" }) { bRosy = it / 100f; processor.rosy = bRosy }
+        addSlider("وضوح الصورة", (bSharp * 100).toInt(), { "$it%" }) { bSharp = it / 100f; processor.sharpen = bSharp }
+        addSlider("الإضاءة", ((bBright + 0.15f) / 0.30f * 100).toInt(), { "${it - 50}" }) {
+            bBright = it / 100f * 0.30f - 0.15f; processor.brightness = bBright
+        }
+        val beautyPane = ScrollView(this).apply { addView(beautyList) }
+
+        // ---------- header (tabs / flip / reset) ----------
+        val content = FrameLayout(this)
+        content.addView(looksPane, FrameLayout.LayoutParams(-1, -2))
+        content.addView(beautyPane, FrameLayout.LayoutParams(-1, dp(300)))
+        val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val tabLooks = label("الفلاتر", 15f)
+        val tabBeauty = label("التجميل", 15f)
+        fun selectTab(i: Int) {
+            looksPane.visibility = if (i == 0) View.VISIBLE else View.GONE
+            beautyPane.visibility = if (i == 1) View.VISIBLE else View.GONE
+            listOf(tabLooks to 0, tabBeauty to 1).forEach { (tv, idx) ->
+                val on = idx == i
+                tv.setTextColor(if (on) CYAN else 0x99FFFFFF.toInt())
+                tv.typeface = if (on) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                tv.background = if (on) pillBg(0x2200E5CC, 18) else null
+            }
+        }
+        tabLooks.setOnClickListener { selectTab(0) }
+        tabBeauty.setOnClickListener { selectTab(1) }
+        listOf(tabLooks, tabBeauty).forEach {
+            it.gravity = Gravity.CENTER; it.setPadding(dp(16), 0, dp(16), 0)
+            header.addView(it, LinearLayout.LayoutParams(-2, dp(36)).apply { marginEnd = dp(6) })
+        }
+        header.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        header.addView(iconButton(Ic.FLIP, 36, 20, 0x33FFFFFF) { flipCamera() },
+            LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(8) })
+        header.addView(label("إعادة ضبط", 12f, 0xB3FFFFFF.toInt()).apply {
+            gravity = Gravity.CENTER; setPadding(dp(10), 0, dp(10), 0); background = pillBg(0x22FFFFFF, 16)
+            setOnClickListener {
+                bOn = true; bSmooth = 0.45f; bWhiten = 0.20f; bRosy = 0.12f; bSharp = 0.25f; bBright = 0f
+                lookId = 1; lookIntensity = 1f
+                applyBeautyTo(processor); saveBeautyPrefs()
+                dialog.dismiss(); showBeautyStudio(if (beautyPane.visibility == View.VISIBLE) 1 else 0)
+            }
+        }, LinearLayout.LayoutParams(-2, dp(32)))
+        sheet.addView(header, LinearLayout.LayoutParams(-1, dp(40)).apply { bottomMargin = dp(8) })
+        sheet.addView(content, LinearLayout.LayoutParams(-1, -2))
+        selectTab(startTab)
+
+        dialog.setContentView(sheet)
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setGravity(Gravity.BOTTOM)
+            setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT)
+            clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        }
+        dialog.setCanceledOnTouchOutside(true)
+        dialog.setOnDismissListener { saveBeautyPrefs(); previewLookRefresh?.invoke(); stripRefresh() }
+        dialog.show()
     }
 
     private fun loadStreams() {
@@ -639,7 +956,6 @@ class PublicLiveActivity : ComponentActivity() {
     }
 
     private fun startHost() {
-        cameraProvider?.unbindAll()
         streamTitle = streamTitle.ifBlank { "بث مباشر" }.take(120)
         scope.launch {
             try {
@@ -657,7 +973,12 @@ class PublicLiveActivity : ComponentActivity() {
                     .ifBlank { stream?.optString("public_id").orEmpty() }
                 hostAvatarUrl = stream?.optString("avatar_url").orEmpty()
                 isHost = true
+                val keepRenderer = renderer
                 buildLiveScreen()
+                keepRenderer?.let { v ->
+                    (v.parent as? android.view.ViewGroup)?.removeView(v)
+                    video.addView(v, FrameLayout.LayoutParams(-1, -1))
+                }
                 connect(created.body.optString("serverUrl"), created.body.optString("participantToken"), true)
             } catch (e: Exception) {
                 val failedStreamId = streamId
@@ -676,8 +997,7 @@ class PublicLiveActivity : ComponentActivity() {
     // =====================================================================
     //                        LIVE SCREEN (host + viewer)
     // =====================================================================
-    private fun buildLiveScreen() {
-        root.removeAllViews()
+    private fun buildLiveScreen() {        root.removeAllViews()
         root.setPadding(0, 0, 0, 0)
         root.setBackgroundColor(Color.BLACK)
         entryQueue.clear(); bannerShowing = false; firstPollDone = false
@@ -860,7 +1180,7 @@ class PublicLiveActivity : ComponentActivity() {
             val rr = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
             rr.addView(iconButton(Ic.MENU, 46, 28) { showMenuSheet() }, LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(8) })
             rr.addView(FrameLayout(this).apply {
-                addView(iconButton(Ic.WAND, 46, 28) { comingSoon() }, FrameLayout.LayoutParams(dp(46), dp(46)))
+                addView(iconButton(Ic.WAND, 46, 28) { showBeautyStudio(0) }, FrameLayout.LayoutParams(dp(46), dp(46)))
                 addView(View(this@PublicLiveActivity).apply { background = ovalBg(0xFFFF1744.toInt()) },
                     FrameLayout.LayoutParams(dp(10), dp(10), Gravity.TOP or Gravity.RIGHT).apply { topMargin = dp(4); rightMargin = dp(6) })
             }, LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(8) })
@@ -1361,52 +1681,6 @@ class PublicLiveActivity : ComponentActivity() {
         }
     }
 
-    private fun toggleBeautyFilter() {
-        val processor = beautyProcessor ?: run {
-            Toast.makeText(this, "فلتر الكاميرا متاح للمضيف فقط", Toast.LENGTH_SHORT).show()
-            return
-        }
-        processor.enabled = !processor.enabled
-        Toast.makeText(this, if (processor.enabled) "تم تشغيل تنعيم الصورة" else "تم إيقاف تنعيم الصورة", Toast.LENGTH_SHORT).show()
-    }
-
-    private fun showLiveFilterDialog() {
-        val processor = beautyProcessor ?: return
-        val names = arrayOf("طبيعي", "دافئ", "بارد", "وردي")
-        AlertDialog.Builder(this)
-            .setTitle("فلتر البث")
-            .setSingleChoiceItems(names, processor.filterMode) { dialog, which ->
-                processor.filterMode = which
-                dialog.dismiss()
-            }
-            .setNegativeButton("إغلاق", null)
-            .show()
-    }
-
-    private fun showBeautyStrengthDialog() {
-        val processor = beautyProcessor ?: return
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(22), dp(12), dp(22), dp(8))
-        }
-        val valueLabel = label("القوة: ${(processor.strength * 100).toInt()}%", 14f, Color.DKGRAY)
-        val slider = SeekBar(this).apply {
-            max = 100
-            progress = (processor.strength * 100).toInt()
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                    processor.strength = progress / 100f
-                    valueLabel.text = "القوة: $progress%"
-                }
-                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
-            })
-        }
-        content.addView(valueLabel)
-        content.addView(slider)
-        AlertDialog.Builder(this).setTitle("تنعيم الصورة").setView(content).setPositiveButton("تم", null).show()
-    }
-
     private fun toggleComposer() {
         val row = composerRow ?: return
         if (row.visibility == View.VISIBLE) { hideComposer(); return }
@@ -1514,9 +1788,8 @@ class PublicLiveActivity : ComponentActivity() {
         if (isHost) {
             row(if (micMuted) "تشغيل المايك" else "إيقاف المايك") { toggleMic() }
             row(if (cameraDisabled) "تشغيل الكاميرا" else "إيقاف الكاميرا") { toggleCamera() }
-            row(if (beautyProcessor?.enabled == true) "إيقاف التجميل" else "تشغيل التجميل") { toggleBeautyFilter() }
-            row("قوة تنعيم البشرة") { showBeautyStrengthDialog() }
-            row("تغيير فلتر اللون") { showLiveFilterDialog() }
+            row("✨  التجميل والفلاتر") { showBeautyStudio(0) }
+            row("🔄  قلب الكاميرا") { flipCamera() }
             row("إدارة المشاهدين") { showPublicModerationTargets() }
             row("إنهاء البث", 0xFFFF5252.toInt()) { onClosePressed() }
         } else {
@@ -1532,61 +1805,6 @@ class PublicLiveActivity : ComponentActivity() {
         dialog.show()
     }
 
-    private fun showPreLiveBeautySettings() {
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(8), dp(20), dp(8))
-        }
-        val enabledBox = CheckBox(this).apply {
-            text = "تفعيل التجميل أثناء البث"
-            setTextColor(Color.DKGRAY)
-            isChecked = beautyEnabledBeforeLive
-        }
-        val strengthTitle = label("قوة تنعيم البشرة: ${(beautyStrengthBeforeLive * 100).toInt()}%", 14f, Color.DKGRAY)
-        val strength = SeekBar(this).apply {
-            max = 100
-            progress = (beautyStrengthBeforeLive * 100).toInt()
-        }
-        strength.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                strengthTitle.text = "قوة تنعيم البشرة: $progress%"
-            }
-            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
-        })
-        val filterTitle = label("اختيار الفلتر", 14f, Color.DKGRAY).apply {
-            setPadding(0, dp(12), 0, dp(4))
-        }
-        val filters = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
-        val filterNames = listOf("طبيعي", "دافئ", "بارد", "وردي")
-        filterNames.forEachIndexed { index, name ->
-            filters.addView(RadioButton(this).apply {
-                id = View.generateViewId()
-                text = name
-                setTextColor(Color.DKGRAY)
-                tag = index
-                isChecked = beautyFilterBeforeLive == index
-            })
-        }
-        content.addView(enabledBox)
-        content.addView(strengthTitle)
-        content.addView(strength)
-        content.addView(filterTitle)
-        content.addView(filters)
-        AlertDialog.Builder(this)
-            .setTitle("التجميل والفلاتر")
-            .setView(content)
-            .setPositiveButton("حفظ الإعدادات") { _, _ ->
-                beautyEnabledBeforeLive = enabledBox.isChecked
-                beautyStrengthBeforeLive = strength.progress / 100f
-                beautyFilterBeforeLive = (0 until filters.childCount)
-                    .map { filters.getChildAt(it) as RadioButton }
-                    .firstOrNull { it.isChecked }?.tag as? Int ?: 0
-                Toast.makeText(this, "تم حفظ إعدادات التجميل للبث", Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("إلغاء", null)
-            .show()
-    }
 
     // ================= Networking / LiveKit =================
     private fun joinStream(id: String, name: String = "") {
@@ -1621,57 +1839,25 @@ class PublicLiveActivity : ComponentActivity() {
 
     private suspend fun connect(serverUrl: String, token: String, host: Boolean) {
         isHost = host
-        // Initialize WebRTC before creating the EGL context used by both components.
-        LiveKit.init(applicationContext)
-        val sharedEgl = EglBase.create()
-        liveVideoEglBase = sharedEgl
-        val liveRoom = LiveKit.create(
-            applicationContext,
-            overrides = LiveKitOverrides(eglBase = sharedEgl),
-        )
-        room = liveRoom
-        scope.launch {
-            liveRoom.events.collect { event ->
-                when (event) {
-                    is RoomEvent.TrackSubscribed -> {
-                        val track = event.track as? VideoTrack
-                        if (track != null && event.publication.source == Track.Source.CAMERA) runOnUiThread { showVideo(track, false) }
-                    }
-                    is RoomEvent.TrackUnsubscribed -> if (event.track === rendererTrack) runOnUiThread { clearVideo() }
-                    else -> Unit
-                }
-            }
-        }
+        val liveRoom = ensureRoom()
         liveRoom.connect(serverUrl, token)
         connected = true
         if (host) {
             liveRoom.localParticipant.setMicrophoneEnabled(true)
-            // Publish one custom camera track; never create a second default camera.
-            val processor = GpuSoftFocusVideoProcessor(
-                sharedEgl,
-                initialStrength = beautyStrengthBeforeLive,
-                initialFilter = beautyFilterBeforeLive,
-            )
-            processor.enabled = beautyEnabledBeforeLive
-            beautyProcessor = processor
-            val cameraTrack = liveRoom.localParticipant.createVideoTrack(
-                name = "BAK-LIVE-CAMERA",
-                videoProcessor = processor,
-            )
-            hostCameraTrack = cameraTrack
-            cameraTrack.start()
-            cameraTrack.startCapture()
+            // The custom camera track already exists when the host came from the preview screen;
+            // otherwise it is created here. Never create a second default camera.
+            val cameraTrack = ensureHostPipeline()
             val published = liveRoom.localParticipant.publishVideoTrack(cameraTrack)
             if (!published) {
                 cameraTrack.stopCapture()
                 cameraTrack.stop()
                 cameraTrack.dispose()
                 hostCameraTrack = null
-                processor.dispose()
+                beautyProcessor?.dispose()
                 beautyProcessor = null
                 throw IllegalStateException("تعذر نشر كاميرا البث")
             }
-            showVideo(cameraTrack, true)
+            if (rendererTrack !== cameraTrack) showVideo(cameraTrack, true)
         }
         status.visibility = View.GONE
         startLivePolling()
@@ -1810,8 +1996,7 @@ class PublicLiveActivity : ComponentActivity() {
         val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         header.addView(label("إرسال هدية إلى $hostName", 15f, Color.WHITE).apply { typeface = Typeface.DEFAULT_BOLD }, LinearLayout.LayoutParams(0, dp(42), 1f))
         header.addView(label("🪙 " + (coins?.toString() ?: "—"), 12f, GOLD).apply { typeface = Typeface.DEFAULT_BOLD })
-        content.addView(header)
-        val scroll = ScrollView(this)
+        content.addView(header)        val scroll = ScrollView(this)
         val grid = GridLayout(this).apply { columnCount = 3; useDefaultMargins = false }
         gifts.forEach { gift ->
             val tile = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(5), dp(8), dp(5), dp(8)); background = pillBg(0x33FFFFFF, 12); isClickable = true; isFocusable = true }
@@ -2009,9 +2194,409 @@ class PublicLiveActivity : ComponentActivity() {
         livePollingJob?.cancel()
         heartbeatJob?.cancel()
         giftPollingJob?.cancel()
-        clearVideo(); cameraProvider?.unbindAll(); scope.cancel()
+        clearVideo(); scope.cancel()
         if (connected) try { room?.disconnect() } catch (_: Exception) {}
         releaseHostVideoPipeline()
         super.onDestroy()
+    }
+}
+
+// =====================================================================
+//   GPU beauty + colour-grading processor (kept in this file on purpose)
+// =====================================================================
+
+/**
+ * A "look" = a colour-grade preset. Add a new one here and it shows up
+ * automatically in the pre-live strip and in the beauty studio sheet.
+ */
+data class LookPreset(
+    val id: Int,
+    val nameAr: String,
+    val swatchA: Int,
+    val swatchB: Int,
+    val brightness: Float = 0f,
+    val contrast: Float = 1f,
+    val saturation: Float = 1f,
+    val warmth: Float = 0f,   // -1 cool .. +1 warm
+    val tint: Float = 0f,     // -1 green .. +1 magenta
+    val fade: Float = 0f,     // lifted blacks
+    val vignette: Float = 0f,
+    val shadowTone: Int = 0xFF808080.toInt(),    // grey = no change
+    val highlightTone: Int = 0xFF808080.toInt(),
+    val toneAmount: Float = 0f,
+)
+
+object Looks {
+    val all: List<LookPreset> = listOf(
+        // 0..3 keep the same meaning as the old filter indices.
+        LookPreset(0, "طبيعي", 0xFFCFD8DC.toInt(), 0xFF90A4AE.toInt()),
+        LookPreset(1, "دافئ", 0xFFFFB74D.toInt(), 0xFFE57373.toInt(),
+            brightness = 0.02f, saturation = 1.08f, warmth = 0.55f),
+        LookPreset(2, "بارد", 0xFF4FC3F7.toInt(), 0xFF5C6BC0.toInt(),
+            saturation = 0.98f, warmth = -0.5f, tint = -0.05f),
+        LookPreset(3, "وردي", 0xFFF8BBD0.toInt(), 0xFFF06292.toInt(),
+            brightness = 0.03f, saturation = 1.05f, warmth = 0.12f, tint = 0.35f, fade = 0.04f),
+        // new
+        LookPreset(4, "نقي", 0xFFE0F7FA.toInt(), 0xFF80DEEA.toInt(),
+            brightness = 0.05f, contrast = 1.06f, saturation = 1.12f, warmth = -0.05f),
+        LookPreset(5, "سينمائي", 0xFF004D5E.toInt(), 0xFFFF9A56.toInt(),
+            contrast = 1.18f, saturation = 0.92f, vignette = 0.25f,
+            shadowTone = 0xFF668C99.toInt(), highlightTone = 0xFF9E8066.toInt(), toneAmount = 0.35f),
+        LookPreset(6, "كلاسيك", 0xFFD7B98E.toInt(), 0xFF8D6E63.toInt(),
+            contrast = 0.95f, saturation = 0.82f, warmth = 0.25f, fade = 0.12f, vignette = 0.2f),
+        LookPreset(7, "باستيل", 0xFFE1BEE7.toInt(), 0xFFB3E5FC.toInt(),
+            brightness = 0.07f, contrast = 0.88f, saturation = 0.85f, tint = 0.12f, fade = 0.08f),
+        LookPreset(8, "ذهبي", 0xFFFFD54F.toInt(), 0xFFFF8F00.toInt(),
+            brightness = 0.03f, contrast = 1.08f, saturation = 1.15f, warmth = 0.75f, vignette = 0.12f,
+            highlightTone = 0xFF9E8066.toInt(), toneAmount = 0.25f),
+        LookPreset(9, "أبيض وأسود", 0xFF424242.toInt(), 0xFFEEEEEE.toInt(),
+            contrast = 1.15f, saturation = 0f, vignette = 0.2f),
+        LookPreset(10, "حيوي", 0xFF00E5FF.toInt(), 0xFFFF4081.toInt(),
+            brightness = 0.02f, contrast = 1.1f, saturation = 1.35f),
+        LookPreset(11, "ليلي", 0xFF1A237E.toInt(), 0xFF7C4DFF.toInt(),
+            brightness = -0.03f, contrast = 1.15f, saturation = 0.9f, warmth = -0.25f, vignette = 0.3f,
+            shadowTone = 0xFF5C6699.toInt(), toneAmount = 0.3f),
+    )
+
+    fun byId(id: Int): LookPreset = all.firstOrNull { it.id == id } ?: all[0]
+}
+
+/**
+ * Single-pass GPU processor: edge-preserving skin smoothing (bilateral, skin-masked),
+ * skin brightening, blush, sharpening, then colour grading from a [LookPreset].
+ *
+ * Drop-in for the old GpuSoftFocusVideoProcessor: same constructor shape and the same
+ * `enabled / strength / filterMode / dispose()` members.
+ */
+class ProBeautyVideoProcessor(
+    private val eglBase: EglBase,
+    initialStrength: Float = 0.45f,
+    initialFilter: Int = 0,
+) : VideoProcessor {
+
+    // ---------- live-tweakable parameters (read every frame on the GL thread) ----------
+    @Volatile var enabled: Boolean = true
+    @Volatile var smooth: Float = initialStrength.coerceIn(0f, 1f)
+    @Volatile var whiten: Float = 0.20f
+    @Volatile var rosy: Float = 0.12f
+    @Volatile var sharpen: Float = 0.25f
+    @Volatile var brightness: Float = 0f          // -0.15 .. +0.15
+    @Volatile var filterMode: Int = initialFilter
+    @Volatile var filterIntensity: Float = 1f     // 0..1
+
+    /** Old API name. */
+    var strength: Float
+        get() = smooth
+        set(v) { smooth = v.coerceIn(0f, 1f) }
+
+    // ---------- plumbing ----------
+    @Volatile private var sink: VideoSink? = null
+    private val thread = HandlerThread("pro-beauty-gl").also { it.start() }
+    private val handler = Handler(thread.looper)
+    private val pending = AtomicInteger(0)
+    @Volatile private var disposed = false
+
+    // GL objects (GL thread only)
+    private var egl: EglBase? = null
+    private var yuv: YuvConverter? = null
+    private var progOes: Prog? = null
+    private var progRgb: Prog? = null
+    private val targets = ArrayList<Target>()
+
+    private val quadPos: FloatBuffer = floatBuf(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f))
+    private val quadTex: FloatBuffer = floatBuf(floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f))
+
+    private class Prog(val id: Int, val loc: Map<String, Int>)
+    private class Target(val w: Int, val h: Int, val tex: Int, val fbo: Int) { @Volatile var busy = false }
+
+    init {
+        handler.post {
+            try {
+                val e = EglBase.create(eglBase.eglBaseContext, EglBase.CONFIG_PIXEL_BUFFER)
+                e.createDummyPbufferSurface()
+                e.makeCurrent()
+                egl = e
+                yuv = YuvConverter()
+                progOes = buildProgram(true)
+                progRgb = buildProgram(false)
+            } catch (t: Throwable) {
+                // If GL init fails we simply pass frames through untouched.
+                progOes = null; progRgb = null
+            }
+        }
+    }
+
+    // ---------- VideoProcessor ----------
+    override fun setSink(sink: VideoSink?) { this.sink = sink }
+    override fun onCapturerStarted(success: Boolean) = Unit
+    override fun onCapturerStopped() = Unit
+
+    override fun onFrameCaptured(frame: VideoFrame) {
+        val out = sink ?: return
+        if (disposed) return
+        val buf = frame.buffer
+        if (buf !is VideoFrame.TextureBuffer || progOes == null) {
+            out.onFrame(frame); return
+        }
+        // Drop instead of building a backlog if the GPU can't keep up.
+        if (pending.get() >= 2) return
+        pending.incrementAndGet()
+        frame.retain()
+        handler.post {
+            try {
+                if (!disposed) process(frame, out)
+            } catch (t: Throwable) {
+                try { out.onFrame(frame) } catch (_: Throwable) {}
+            } finally {
+                frame.release()
+                pending.decrementAndGet()
+            }
+        }
+    }
+
+    // ---------- GL thread ----------
+    private fun process(frame: VideoFrame, out: VideoSink) {
+        val src = frame.buffer as VideoFrame.TextureBuffer
+        val w = src.width
+        val h = src.height
+        val isOes = src.type == VideoFrame.TextureBuffer.Type.OES
+        val prog = (if (isOes) progOes else progRgb) ?: run { out.onFrame(frame); return }
+        val target = acquireTarget(w, h) ?: return
+
+        val look = Looks.byId(filterMode)
+        val k = filterIntensity.coerceIn(0f, 1f)
+        fun m(neutral: Float, v: Float) = neutral + (v - neutral) * k
+        val beauty = enabled
+        val longSide = maxOf(w, h).toFloat()
+        val s = smooth.coerceIn(0f, 1f)
+
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, target.fbo)
+        GLES20.glViewport(0, 0, w, h)
+        GLES20.glUseProgram(prog.id)
+
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        val texTarget = if (isOes) GLES11Ext.GL_TEXTURE_EXTERNAL_OES else GLES20.GL_TEXTURE_2D
+        GLES20.glBindTexture(texTarget, src.textureId)
+        GLES20.glUniform1i(prog.loc["uTex"]!!, 0)
+
+        GLES20.glUniformMatrix4fv(
+            prog.loc["uTexMatrix"]!!, 1, false,
+            RendererCommon.convertMatrixFromAndroidGraphicsMatrix(src.transformMatrix), 0
+        )
+        GLES20.glUniform2f(prog.loc["uTexel"]!!, 1f / w, 1f / h)
+        GLES20.glUniform1f(prog.loc["uBeautyOn"]!!, if (beauty) 1f else 0f)
+        GLES20.glUniform1f(prog.loc["uSmooth"]!!, s)
+        GLES20.glUniform1f(prog.loc["uRadius"]!!, (2.0f + 4.5f * s) * (longSide / 1280f))
+        GLES20.glUniform1f(prog.loc["uSigma"]!!, 80f - 45f * s)
+        GLES20.glUniform1f(prog.loc["uWhiten"]!!, whiten.coerceIn(0f, 1f))
+        GLES20.glUniform1f(prog.loc["uRosy"]!!, rosy.coerceIn(0f, 1f))
+        GLES20.glUniform1f(prog.loc["uSharpen"]!!, sharpen.coerceIn(0f, 1f))
+
+        GLES20.glUniform1f(prog.loc["uBright"]!!, m(0f, look.brightness) + brightness.coerceIn(-0.2f, 0.2f))
+        GLES20.glUniform1f(prog.loc["uContrast"]!!, m(1f, look.contrast))
+        GLES20.glUniform1f(prog.loc["uSat"]!!, m(1f, look.saturation))
+        GLES20.glUniform1f(prog.loc["uWarm"]!!, m(0f, look.warmth))
+        GLES20.glUniform1f(prog.loc["uTint"]!!, m(0f, look.tint))
+        GLES20.glUniform1f(prog.loc["uFade"]!!, m(0f, look.fade))
+        GLES20.glUniform1f(prog.loc["uVig"]!!, m(0f, look.vignette))
+        GLES20.glUniform1f(prog.loc["uToneAmt"]!!, m(0f, look.toneAmount))
+        GLES20.glUniform3f(prog.loc["uShadow"]!!, r(look.shadowTone), g(look.shadowTone), b(look.shadowTone))
+        GLES20.glUniform3f(prog.loc["uHigh"]!!, r(look.highlightTone), g(look.highlightTone), b(look.highlightTone))
+
+        val aPos = GLES20.glGetAttribLocation(prog.id, "aPos")
+        val aTex = GLES20.glGetAttribLocation(prog.id, "aTex")
+        GLES20.glEnableVertexAttribArray(aPos)
+        GLES20.glVertexAttribPointer(aPos, 2, GLES20.GL_FLOAT, false, 0, quadPos)
+        GLES20.glEnableVertexAttribArray(aTex)
+        GLES20.glVertexAttribPointer(aTex, 2, GLES20.GL_FLOAT, false, 0, quadTex)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        GLES20.glDisableVertexAttribArray(aPos)
+        GLES20.glDisableVertexAttribArray(aTex)
+
+        GLES20.glBindTexture(texTarget, 0)
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+        // Make sure the encoder's GL context (same share group) sees finished pixels.
+        GLES20.glFinish()
+
+        target.busy = true
+        val outBuffer = TextureBufferImpl(
+            w, h, VideoFrame.TextureBuffer.Type.RGB, target.tex, Matrix(),
+            handler, yuv, Runnable { handler.post { target.busy = false } }
+        )
+        val outFrame = VideoFrame(outBuffer, frame.rotation, frame.timestampNs)
+        out.onFrame(outFrame)
+        outFrame.release()
+    }
+
+    private fun acquireTarget(w: Int, h: Int): Target? {
+        // Drop targets of an old size once they are idle.
+        val iter = targets.iterator()
+        while (iter.hasNext()) {
+            val t = iter.next()
+            if ((t.w != w || t.h != h) && !t.busy) { destroyTarget(t); iter.remove() }
+        }
+        targets.firstOrNull { it.w == w && it.h == h && !it.busy }?.let { return it }
+        if (targets.size >= 6) return null
+        val tex = IntArray(1); GLES20.glGenTextures(1, tex, 0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex[0])
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, w, h, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null)
+        val fbo = IntArray(1); GLES20.glGenFramebuffers(1, fbo, 0)
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fbo[0])
+        GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, tex[0], 0)
+        val ok = GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER) == GLES20.GL_FRAMEBUFFER_COMPLETE
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+        if (!ok) {
+            GLES20.glDeleteFramebuffers(1, fbo, 0); GLES20.glDeleteTextures(1, tex, 0)
+            return null
+        }
+        return Target(w, h, tex[0], fbo[0]).also { targets.add(it) }
+    }
+
+    private fun destroyTarget(t: Target) {
+        GLES20.glDeleteFramebuffers(1, intArrayOf(t.fbo), 0)
+        GLES20.glDeleteTextures(1, intArrayOf(t.tex), 0)
+    }
+
+    fun dispose() {
+        if (disposed) return
+        disposed = true
+        handler.post {
+            try {
+                targets.forEach { destroyTarget(it) }; targets.clear()
+                progOes?.let { GLES20.glDeleteProgram(it.id) }
+                progRgb?.let { GLES20.glDeleteProgram(it.id) }
+                yuv?.release()
+                egl?.release()
+            } catch (_: Throwable) {
+            } finally {
+                thread.quitSafely()
+            }
+        }
+    }
+
+    // ---------- shaders ----------
+    private fun buildProgram(oes: Boolean): Prog {
+        val header = if (oes) "#extension GL_OES_EGL_image_external : require\n" else ""
+        val sampler = if (oes) "samplerExternalOES" else "sampler2D"
+        val vs = VERTEX
+        val fs = header + FRAGMENT.replace("%SAMPLER%", sampler)
+        val v = compile(GLES20.GL_VERTEX_SHADER, vs)
+        val f = compile(GLES20.GL_FRAGMENT_SHADER, fs)
+        val p = GLES20.glCreateProgram()
+        GLES20.glAttachShader(p, v); GLES20.glAttachShader(p, f)
+        GLES20.glLinkProgram(p)
+        val status = IntArray(1); GLES20.glGetProgramiv(p, GLES20.GL_LINK_STATUS, status, 0)
+        check(status[0] == GLES20.GL_TRUE) { "link: " + GLES20.glGetProgramInfoLog(p) }
+        GLES20.glDeleteShader(v); GLES20.glDeleteShader(f)
+        val names = listOf(
+            "uTex", "uTexMatrix", "uTexel", "uBeautyOn", "uSmooth", "uRadius", "uSigma", "uWhiten", "uRosy",
+            "uSharpen", "uBright", "uContrast", "uSat", "uWarm", "uTint", "uFade", "uVig", "uToneAmt",
+            "uShadow", "uHigh",
+        )
+        return Prog(p, names.associateWith { GLES20.glGetUniformLocation(p, it) })
+    }
+
+    private fun compile(type: Int, src: String): Int {
+        val s = GLES20.glCreateShader(type)
+        GLES20.glShaderSource(s, src); GLES20.glCompileShader(s)
+        val ok = IntArray(1); GLES20.glGetShaderiv(s, GLES20.GL_COMPILE_STATUS, ok, 0)
+        check(ok[0] == GLES20.GL_TRUE) { "shader: " + GLES20.glGetShaderInfoLog(s) }
+        return s
+    }
+
+    private fun r(c: Int) = Color.red(c) / 255f
+    private fun g(c: Int) = Color.green(c) / 255f
+    private fun b(c: Int) = Color.blue(c) / 255f
+
+    private fun floatBuf(a: FloatArray): FloatBuffer =
+        ByteBuffer.allocateDirect(a.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply { put(a); position(0) }
+
+    private companion object {
+        const val VERTEX = """
+attribute vec4 aPos;
+attribute vec4 aTex;
+uniform mat4 uTexMatrix;
+varying vec2 vUv;
+varying vec2 vPos;
+void main() {
+  gl_Position = aPos;
+  vUv = (uTexMatrix * aTex).xy;
+  vPos = aTex.xy;
+}
+"""
+
+        const val FRAGMENT = """
+precision highp float;
+uniform %SAMPLER% uTex;
+varying vec2 vUv;
+varying vec2 vPos;
+uniform vec2 uTexel;
+uniform float uBeautyOn, uSmooth, uRadius, uSigma, uWhiten, uRosy, uSharpen;
+uniform float uBright, uContrast, uSat, uWarm, uTint, uFade, uVig, uToneAmt;
+uniform vec3 uShadow, uHigh;
+
+float skinMask(vec3 c) {
+  float cb = -0.169 * c.r - 0.331 * c.g + 0.5 * c.b + 0.5;
+  float cr =  0.5   * c.r - 0.419 * c.g - 0.081 * c.b + 0.5;
+  float a = smoothstep(0.28, 0.31, cb) * (1.0 - smoothstep(0.49, 0.52, cb));
+  float b = smoothstep(0.50, 0.53, cr) * (1.0 - smoothstep(0.68, 0.71, cr));
+  return a * b;
+}
+
+vec3 bilateral(vec3 center) {
+  vec3 sum = center;
+  float wsum = 1.0;
+  for (int i = 0; i < 12; i++) {
+    float ang = float(i) * 2.39996;
+    float d = sqrt((float(i) + 0.5) / 12.0);
+    vec2 off = vec2(cos(ang), sin(ang)) * d * uRadius * uTexel;
+    vec3 s = texture2D(uTex, vUv + off).rgb;
+    vec3 df = s - center;
+    float w = exp(-dot(df, df) * uSigma) * (1.0 - d * 0.4);
+    sum += s * w;
+    wsum += w;
+  }
+  return sum / wsum;
+}
+
+void main() {
+  vec3 c = texture2D(uTex, vUv).rgb;
+
+  if (uBeautyOn > 0.5) {
+    vec3 sm = bilateral(c);
+    float mask = skinMask(sm);
+    vec3 detail = c - sm;
+    c = mix(c, sm, clamp(mask * uSmooth * 0.95, 0.0, 0.95));
+    c += detail * uSharpen * 1.4 * (1.0 - mask * 0.8);
+    c = mix(c, pow(max(c, vec3(0.0)), vec3(0.78)), uWhiten * mask);
+    c += vec3(0.045, 0.002, 0.010) * uRosy * mask;
+  }
+
+  c += uBright;
+  c = (c - 0.5) * uContrast + 0.5;
+  float l = dot(c, vec3(0.299, 0.587, 0.114));
+  c = mix(vec3(l), c, uSat);
+  c.r += uWarm * 0.06;
+  c.b -= uWarm * 0.06;
+  c.g -= uTint * 0.04;
+  c.r += uTint * 0.02;
+  c.b += uTint * 0.02;
+  c = c * (1.0 - uFade) + vec3(0.10) * uFade;
+
+  float lum = dot(c, vec3(0.299, 0.587, 0.114));
+  vec3 sh = mix(c, c * (uShadow * 2.0), uToneAmt * (1.0 - smoothstep(0.2, 0.65, lum)));
+  c = mix(sh, sh * (uHigh * 2.0), uToneAmt * smoothstep(0.35, 0.85, lum));
+
+  float dist = distance(vPos, vec2(0.5));
+  c *= 1.0 - uVig * smoothstep(0.35, 0.85, dist);
+
+  gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+}
+"""
     }
 }
