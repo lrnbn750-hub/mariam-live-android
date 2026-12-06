@@ -597,12 +597,16 @@ module.exports = function registerPublicLiveRoutes(app, db, authenticateToken) {
          JOIN users ua ON ua.id=m.host_a_id JOIN users ub ON ub.id=m.host_b_id
          LEFT JOIN user_profiles pa ON pa.user_id=ua.id
          LEFT JOIN user_profiles pb ON pb.user_id=ub.id
-         WHERE (m.host_a_id=$1 OR m.host_b_id=$1)
+         WHERE ((m.host_a_id=$1 OR m.host_b_id=$1)
+             OR ($2<>'' AND (m.stream_a_id=$2 OR m.stream_b_id=$2)
+                 AND EXISTS (SELECT 1 FROM live_stream_viewers v
+                             WHERE v.stream_id=$2 AND v.user_id=$1
+                               AND v.last_seen_at>NOW()-INTERVAL '45 seconds')))
            AND (m.status IN ('pending','countdown','active')
              OR (m.status IN ('completed','rejected','expired','cancelled')
                  AND m.completed_at>NOW()-INTERVAL '2 minutes'))
          ORDER BY m.created_at DESC LIMIT 1`,
-        [req.userId]
+        [req.userId, text(req.query.stream_id, 64)]
       );
       return res.json({ match: result.rows[0] || null });
     } catch (error) {
