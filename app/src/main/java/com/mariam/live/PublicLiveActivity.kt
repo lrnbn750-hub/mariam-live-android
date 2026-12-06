@@ -1539,7 +1539,8 @@ class PublicLiveActivity : ComponentActivity() {
 
     private suspend fun connect(serverUrl: String, token: String, host: Boolean) {
         isHost = host
-        // LiveKit and the outgoing processor share one EGL context.
+        // Initialize WebRTC before creating the EGL context used by both components.
+        LiveKit.init(applicationContext)
         val sharedEgl = EglBase.create()
         liveVideoEglBase = sharedEgl
         val liveRoom = LiveKit.create(
