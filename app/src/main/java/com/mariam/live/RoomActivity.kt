@@ -997,8 +997,7 @@ class RoomActivity : Activity() {
   when(event.actionMasked){
    MotionEvent.ACTION_DOWN->{
     dismissComposerFromOutsideTap(event.rawX,event.rawY)
-    swipeDownX=event.rawX
-    swipeDownY=event.rawY
+    swipeDownX=event.rawX    swipeDownY=event.rawY
     // Room switching is allowed only when the gesture starts above the chat panel.
     // A touch that starts on a comment is always owned by the chat ScrollView.
     val chatTop=if(::chatPanel.isInitialized){
@@ -1455,6 +1454,22 @@ class RoomActivity : Activity() {
     setOnClickListener{sendRoomMessage()}
    }
    composer.addView(sendButton,LinearLayout.LayoutParams(-2,dp(38)))
+   val messagesButton=FrameLayout(this@RoomActivity).apply{
+    background=ctrlBg()
+    isClickable=true;isFocusable=true
+    contentDescription="الرسائل"
+    addView(TextView(this@RoomActivity).apply{text="✉";textSize=17f;gravity=Gravity.CENTER;setTextColor(Color.WHITE);includeFontPadding=false},FrameLayout.LayoutParams(-1,-1))
+    val dot=View(this@RoomActivity).apply{
+     background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.rgb(255,59,48));setStroke(dp(1),Color.WHITE)}
+     visibility=View.GONE
+    }
+    dmUnreadDot=dot
+    addView(dot,FrameLayout.LayoutParams(dp(10),dp(10),Gravity.TOP or Gravity.END).apply{topMargin=dp(4);marginEnd=dp(4)})
+    setOnClickListener{showRoomMessagesSheet()}
+   }
+   roomMessagesButton=messagesButton
+   composer.addView(messagesButton,LinearLayout.LayoutParams(dp(36),dp(36)).apply{marginStart=dp(2)})
+   startDmWatch()
    roomToolsButton=ImageView(this@RoomActivity).apply{
     setImageDrawable(VectorIcon("grid",Color.WHITE,dp(20)))
     scaleType=ImageView.ScaleType.CENTER_INSIDE
@@ -1486,9 +1501,8 @@ class RoomActivity : Activity() {
   cameraControl.visibility=View.GONE
   roomGiftButton.visibility=View.GONE
   roomToolsButton.visibility=View.GONE
+  roomMessagesButton?.visibility=View.GONE
   controlsSpacer.visibility=View.GONE
-  // Keep the private-messages shortcut visible while typing.
-  roomMessagesButton?.visibility=View.VISIBLE
   chatInput.visibility=View.VISIBLE
   sendButton.visibility=View.VISIBLE
   chatInput.requestFocus()
@@ -1508,6 +1522,7 @@ class RoomActivity : Activity() {
   cameraControl.visibility=if(roomMode=="camera" && isSeated && canPublishVideo)View.VISIBLE else View.GONE
   roomGiftButton.visibility=View.VISIBLE
   roomToolsButton.visibility=View.VISIBLE
+  roomMessagesButton?.visibility=View.VISIBLE
   controlsSpacer.visibility=View.VISIBLE
   val imm=getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
   imm.hideSoftInputFromWindow(chatInput.windowToken,0)
@@ -1528,11 +1543,11 @@ class RoomActivity : Activity() {
   chatInput.visibility=View.GONE
   sendButton.visibility=View.GONE
   chatIcon.visibility=View.VISIBLE
-  roomMessagesButton?.visibility=View.VISIBLE
   micControl.visibility=if(isSeated)View.VISIBLE else View.GONE
   cameraControl.visibility=if(roomMode=="camera" && isSeated && canPublishVideo)View.VISIBLE else View.GONE
   roomGiftButton.visibility=View.VISIBLE
   roomToolsButton.visibility=View.VISIBLE
+  roomMessagesButton?.visibility=View.VISIBLE
   controlsSpacer.visibility=View.VISIBLE
   val imm=getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
   imm.hideSoftInputFromWindow(chatInput.windowToken,0)
@@ -1981,8 +1996,7 @@ class RoomActivity : Activity() {
  private fun loadSeats(){
   if(roomId.isBlank())return
   if(seatsInFlight){seatsPending=true;return}
-  seatsInFlight=true
-  scope.launch{
+  seatsInFlight=true  scope.launch{
    try{
     val r=withContext(Dispatchers.IO){AuthApi.get("/api/voice-rooms/$roomId/seats",authToken)}
     if(r.status==403 || r.status==404){
@@ -2981,8 +2995,7 @@ class RoomActivity : Activity() {
   if(screenShareActive){
    try{room.localParticipant.setScreenShareEnabled(false)}catch(e:Exception){
     android.util.Log.w("BAK_SCREEN_SHARE","screen share stop during room exit failed",e)
-   }
-  }
+   }  }
   screenShareActive=false
   try{
    withContext(Dispatchers.IO){
@@ -3524,14 +3537,6 @@ class RoomActivity : Activity() {
   comboView=null;comboRing=null;comboCountText=null;comboGift=null;comboCount=0
   v?.animate()?.alpha(0f)?.scaleX(0.6f)?.scaleY(0.6f)?.setDuration(200)?.withEndAction{(v.parent as? android.view.ViewGroup)?.removeView(v)}?.start()
  }
- private fun releaseGiftLottieView(view:LottieAnimationView){
-  try{
-   view.cancelAnimation()
-   (view.parent as? ViewGroup)?.removeView(view)
-   view.setImageDrawable(null)
-  }catch(_:Exception){}
- }
-
  /** Poll the authenticated room gift feed and animate only newly committed events. */
  private fun startRoomGiftWatch(){
   giftPoll?.cancel()
@@ -3989,8 +3994,7 @@ private suspend fun loadSvipPublicProfile(userId:String){
      root.addView(ScrollView(this@RoomActivity).apply{overScrollMode=View.OVER_SCROLL_NEVER;addView(list)},LinearLayout.LayoutParams(-1,dp(340)))
      root.addView(label("إغلاق",13f,Color.WHITE,true).apply{
       background=glassBg(40,20,60);setPadding(0,dp(10),0,dp(10));setOnClickListener{dialog.dismiss()}
-     },LinearLayout.LayoutParams(-1,dp(42)).apply{topMargin=dp(8)})
-     presentSheet(dialog,root)
+     },LinearLayout.LayoutParams(-1,dp(42)).apply{topMargin=dp(8)})     presentSheet(dialog,root)
     }catch(e:Exception){Toast.makeText(this@RoomActivity,e.message?:"تعذر تحميل قائمة القيود",Toast.LENGTH_LONG).show()}
    }
   }
@@ -4632,10 +4636,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
     if(conversationId.isBlank()){
      throw Exception("الخادم لم يُرجع رقم المحادثة")
     }
-    startActivity(Intent(this@RoomActivity,DirectChatActivity::class.java)
-     .putExtra("conversation_id",conversationId)
-     .putExtra("other_name",name)
-     .putExtra("other_user_id",userId))
+    showRoomMessagesSheet(conversationId,name,userId)
    }catch(e:Exception){
     Toast.makeText(this@RoomActivity,e.message?:"تعذر فتح المحادثة",Toast.LENGTH_LONG).show()
    }
@@ -4691,6 +4692,255 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
    }
   }
  }
+ // ===================== In-room private messages =====================
+ // A half-screen sheet (conversations list -> chat). The user never leaves the room and voice keeps running.
+ private var dmDialog:android.app.Dialog?=null
+ private var dmWatchJob:Job?=null
+ private var dmUnreadDot:View?=null
+ private var roomMessagesButton:View?=null
+ private fun dmPrefs()=getSharedPreferences("MariamLive",MODE_PRIVATE)
+ private fun dmSignature(item:JSONObject):String=item.optString("id").ifBlank{item.optString("conversation_id")}+"|"+item.optString("last_message")
+ private fun dmOtherOf(item:JSONObject):JSONObject?{
+  val members=item.optJSONArray("members")?:return null
+  var other:JSONObject?=null
+  var hasMe=false
+  for(i in 0 until members.length()){
+   val m=members.optJSONObject(i)?:continue
+   val uid=m.optString("user_id")
+   if(uid==currentUserId)hasMe=true else if(uid.isNotBlank())other=m
+  }
+  return if(hasMe)other else null
+ }
+ private suspend fun dmFetchConversations():List<JSONObject>?{
+  val result=withContext(Dispatchers.IO){AuthApi.get("/api/messages/conversations",authToken)}
+  if(result.status !in 200..299)return null
+  val rows=result.body.optJSONArray("conversations")?:return emptyList()
+  val out=ArrayList<JSONObject>()
+  for(i in 0 until rows.length()){
+   val item=rows.optJSONObject(i)?:continue
+   if(item.optString("type")!="direct")continue
+   if(dmOtherOf(item)==null)continue
+   out.add(item)
+  }
+  return out
+ }
+ private fun dmSeen():Set<String> = dmPrefs().getStringSet("room_dm_seen",null)?.toSet()?:emptySet()
+ private fun dmSaveSeen(rows:List<JSONObject>){
+  dmPrefs().edit().putStringSet("room_dm_seen",rows.map{dmSignature(it)}.toSet()).apply()
+ }
+ /** Red dot on the envelope when a conversation changed since the sheet was last closed. */
+ private fun startDmWatch(){
+  dmWatchJob?.cancel()
+  dmWatchJob=scope.launch{
+   while(isActive && !leaving){
+    try{
+     val rows=dmFetchConversations()
+     if(rows!=null && dmDialog==null){
+      if(!dmPrefs().contains("room_dm_seen")){
+       dmSaveSeen(rows)
+      }else{
+       val seen=dmSeen()
+       val unread=rows.any{val last=it.optString("last_message");last.isNotBlank() && last!="null" && dmSignature(it) !in seen}
+       dmUnreadDot?.visibility=if(unread)View.VISIBLE else View.GONE
+      }
+     }
+    }catch(e:CancellationException){throw e}catch(_:Exception){}
+    delay(20000)
+   }
+  }
+ }
+ private fun dmMarkSeen(){
+  scope.launch{
+   try{
+    val rows=dmFetchConversations()?:return@launch
+    dmSaveSeen(rows)
+    dmUnreadDot?.visibility=View.GONE
+   }catch(e:CancellationException){throw e}catch(_:Exception){}
+  }
+ }
+ private fun showRoomMessagesSheet(openId:String="",openName:String="",openUserId:String=""){
+  dmDialog?.dismiss()
+  val ink=Color.rgb(28,30,36)
+  val muted=Color.rgb(132,136,144)
+  val brand=Color.rgb(255,64,129)
+  val dialog=android.app.Dialog(this)
+  dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+  dmDialog=dialog
+  val root=FrameLayout(this).apply{
+   background=GradientDrawable().apply{setColor(Color.rgb(250,250,252));val r=dp(24).toFloat();cornerRadii=floatArrayOf(r,r,r,r,0f,0f,0f,0f)}
+  }
+  val page=FrameLayout(this)
+  root.addView(page,FrameLayout.LayoutParams(-1,-1))
+  var pageJob:Job?=null
+  var showList:()->Unit={}
+  var showChat:(String,String,String)->Unit={_,_,_->}
+  fun handleBar():View=View(this).apply{background=GradientDrawable().apply{cornerRadius=dp(3).toFloat();setColor(Color.argb(60,0,0,0))}}
+  fun sheetHeader(title:String,onBack:(()->Unit)?):LinearLayout{
+   val bar=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_RTL;setPadding(dp(14),dp(6),dp(14),dp(6))}
+   if(onBack!=null)bar.addView(TextView(this).apply{text="→";textSize=22f;setTextColor(ink);gravity=Gravity.CENTER;isClickable=true;setOnClickListener{onBack()}},LinearLayout.LayoutParams(dp(36),dp(36)))
+   bar.addView(label(title,17f,ink,true).apply{maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END;gravity=Gravity.CENTER_VERTICAL or Gravity.START},LinearLayout.LayoutParams(0,dp(36),1f).apply{marginStart=dp(6)})
+   bar.addView(TextView(this).apply{text="✕";textSize=17f;setTextColor(muted);gravity=Gravity.CENTER;isClickable=true;setOnClickListener{dialog.dismiss()}},LinearLayout.LayoutParams(dp(36),dp(36)))
+   return bar
+  }
+  showList={
+   pageJob?.cancel()
+   page.removeAllViews()
+   val col=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
+   col.addView(handleBar(),LinearLayout.LayoutParams(dp(38),dp(4)).apply{gravity=Gravity.CENTER_HORIZONTAL;topMargin=dp(8)})
+   col.addView(sheetHeader("الرسائل",null),LinearLayout.LayoutParams(-1,-2))
+   val box=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(12),dp(2),dp(12),dp(12))}
+   col.addView(ScrollView(this).apply{isVerticalScrollBarEnabled=false;addView(box)},LinearLayout.LayoutParams(-1,0,1f))
+   page.addView(col,FrameLayout.LayoutParams(-1,-1))
+   box.addView(label("جارٍ التحميل...",13f,muted).apply{setPadding(0,dp(30),0,0)},LinearLayout.LayoutParams(-1,-2))
+   pageJob=scope.launch{
+    val rows=try{dmFetchConversations()}catch(e:CancellationException){throw e}catch(_:Exception){null}
+    box.removeAllViews()
+    if(rows==null){
+     box.addView(label("تعذر تحميل الرسائل",13f,muted).apply{setPadding(0,dp(30),0,0)},LinearLayout.LayoutParams(-1,-2))
+     return@launch
+    }
+    if(rows.isEmpty()){
+     box.addView(label("💬  لا توجد محادثات بعد\nافتح ملف أي عضو واضغط مراسلة",13f,muted).apply{setPadding(0,dp(30),0,0)},LinearLayout.LayoutParams(-1,-2))
+     return@launch
+    }
+    rows.forEach{item->
+     val other=dmOtherOf(item)?:return@forEach
+     val name=other.optString("display_name").takeIf{it.isNotBlank()&&it!="null"}?:other.optString("username","مستخدم")
+     val preview=item.optString("last_message").takeIf{it.isNotBlank()&&it!="null"}?:"ابدأ المحادثة"
+     val convId=item.optString("id").ifBlank{item.optString("conversation_id")}
+     val userId=other.optString("user_id")
+     val row=LinearLayout(this@RoomActivity).apply{
+      orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_RTL
+      setPadding(dp(10),dp(9),dp(10),dp(9));isClickable=true
+      background=GradientDrawable().apply{cornerRadius=dp(16).toFloat();setColor(Color.WHITE)}
+      setOnClickListener{if(convId.isNotBlank())showChat(convId,name,userId)}
+     }
+     val avatarFrame=FrameLayout(this@RoomActivity)
+     avatarFrame.addView(TextView(this@RoomActivity).apply{
+      text=name.take(1).uppercase();textSize=18f;typeface=android.graphics.Typeface.DEFAULT_BOLD;gravity=Gravity.CENTER;setTextColor(Color.WHITE)
+      background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(brand)}
+     },FrameLayout.LayoutParams(-1,-1))
+     val img=ImageView(this@RoomActivity).apply{
+      scaleType=ImageView.ScaleType.CENTER_CROP
+      background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.TRANSPARENT)}
+      clipToOutline=true
+     }
+     avatarFrame.addView(img,FrameLayout.LayoutParams(-1,-1))
+     val avatarUrl=other.optString("avatar_url")
+     if(avatarUrl.startsWith("https://"))loadAvatarInto(img,avatarUrl)
+     row.addView(avatarFrame,LinearLayout.LayoutParams(dp(46),dp(46)))
+     val details=LinearLayout(this@RoomActivity).apply{orientation=LinearLayout.VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_RTL;setPadding(dp(12),0,0,0)}
+     details.addView(TextView(this@RoomActivity).apply{text=name;textSize=14.5f;typeface=android.graphics.Typeface.DEFAULT_BOLD;setTextColor(ink);maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END})
+     details.addView(TextView(this@RoomActivity).apply{text=preview;textSize=12f;setTextColor(muted);maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END},LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(3)})
+     row.addView(details,LinearLayout.LayoutParams(0,-2,1f))
+     box.addView(row,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(8)})
+    }
+   }
+  }
+  showChat={convId,name,_->
+   pageJob?.cancel()
+   page.removeAllViews()
+   val col=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
+   col.addView(handleBar(),LinearLayout.LayoutParams(dp(38),dp(4)).apply{gravity=Gravity.CENTER_HORIZONTAL;topMargin=dp(8)})
+   col.addView(sheetHeader(name){showList()},LinearLayout.LayoutParams(-1,-2))
+   val msgs=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(12),dp(4),dp(12),dp(8))}
+   val sv=ScrollView(this).apply{isVerticalScrollBarEnabled=false;addView(msgs)}
+   col.addView(sv,LinearLayout.LayoutParams(-1,0,1f))
+   val inputRow=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_LTR;setPadding(dp(10),dp(6),dp(10),dp(10))}
+   val sendBtn=TextView(this).apply{
+    text="➤";textSize=16f;gravity=Gravity.CENTER;setTextColor(Color.WHITE);isClickable=true
+    background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(brand)}
+   }
+   val input=EditText(this).apply{
+    hint="اكتب رسالة...";textSize=14f;setTextColor(ink);setHintTextColor(muted);maxLines=4
+    setPadding(dp(14),dp(8),dp(14),dp(8))
+    background=GradientDrawable().apply{cornerRadius=dp(20).toFloat();setColor(Color.rgb(238,239,243))}
+    inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+   }
+   inputRow.addView(sendBtn,LinearLayout.LayoutParams(dp(40),dp(40)).apply{marginEnd=dp(8)})
+   inputRow.addView(input,LinearLayout.LayoutParams(0,-2,1f))
+   col.addView(inputRow,LinearLayout.LayoutParams(-1,-2))
+   page.addView(col,FrameLayout.LayoutParams(-1,-1))
+   fun addBubble(text:String,mine:Boolean):View{
+    val tv=TextView(this).apply{
+     this.text=text;textSize=14.5f;setTextColor(if(mine)Color.WHITE else ink)
+     setPadding(dp(13),dp(8),dp(13),dp(8));maxWidth=(resources.displayMetrics.widthPixels*0.74f).toInt()
+     background=GradientDrawable().apply{cornerRadius=dp(18).toFloat();setColor(if(mine)brand else Color.rgb(236,238,242))}
+    }
+    val line=LinearLayout(this).apply{layoutDirection=View.LAYOUT_DIRECTION_LTR;gravity=if(mine)Gravity.END else Gravity.START;addView(tv)}
+    msgs.addView(line,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(5)})
+    return line
+   }
+   var lastSig=""
+   fun render(rows:JSONArray){
+    msgs.removeAllViews()
+    for(i in 0 until rows.length()){
+     val m=rows.optJSONObject(i)?:continue
+     addBubble(m.optString("content"),m.optString("sender_id")==currentUserId)
+    }
+    sv.post{sv.fullScroll(View.FOCUS_DOWN)}
+   }
+   pageJob=scope.launch{
+    while(isActive){
+     try{
+      val result=withContext(Dispatchers.IO){AuthApi.get("/api/messages/$convId",authToken)}
+      if(result.status in 200..299){
+       val rows=result.body.optJSONArray("messages")?:JSONArray()
+       val sig=rows.toString()
+       if(sig!=lastSig){lastSig=sig;render(rows)}
+      }
+     }catch(e:CancellationException){throw e}catch(_:Exception){}
+     delay(3000)
+    }
+   }
+   var sending=false
+   sendBtn.setOnClickListener{
+    val text=input.text.toString().trim()
+    if(text.isBlank() || sending)return@setOnClickListener
+    if(text.length>5000){Toast.makeText(this,"الرسالة طويلة جداً",Toast.LENGTH_SHORT).show();return@setOnClickListener}
+    val temp=addBubble(text,true)
+    sv.post{sv.fullScroll(View.FOCUS_DOWN)}
+    input.setText("")
+    sending=true
+    scope.launch{
+     try{
+      val r=withContext(Dispatchers.IO){AuthApi.post("/api/messages/$convId",JSONObject().put("content",text),authToken)}
+      sending=false
+      if(r.status in 200..299){
+       val res=withContext(Dispatchers.IO){AuthApi.get("/api/messages/$convId",authToken)}
+       if(res.status in 200..299){val rows=res.body.optJSONArray("messages")?:JSONArray();lastSig=rows.toString();render(rows)}
+      }else{
+       msgs.removeView(temp)
+       if(input.text.isNullOrBlank())input.setText(text)
+       Toast.makeText(this@RoomActivity,r.body.optString("error","تعذر إرسال الرسالة"),Toast.LENGTH_SHORT).show()
+      }
+     }catch(e:CancellationException){throw e}
+     catch(_:Exception){
+      sending=false
+      msgs.removeView(temp)
+      if(input.text.isNullOrBlank())input.setText(text)
+      Toast.makeText(this@RoomActivity,"تعذر الاتصال بالخادم",Toast.LENGTH_SHORT).show()
+     }
+    }
+   }
+  }
+  dialog.setContentView(root)
+  dialog.setOnDismissListener{
+   pageJob?.cancel()
+   if(dmDialog===dialog)dmDialog=null
+   dmMarkSeen()
+  }
+  if(openId.isNotBlank())showChat(openId,openName,openUserId) else showList()
+  dialog.show()
+  dialog.window?.apply{
+   setBackgroundDrawableResource(android.R.color.transparent)
+   setLayout(-1,(resources.displayMetrics.heightPixels*0.5f).toInt())
+   setGravity(Gravity.BOTTOM)
+   setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+   addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+   attributes=attributes.apply{dimAmount=0.4f}
+  }
+ }
  private fun showRoomTools(){
   val dialog=android.app.Dialog(this)
   val root=whiteSheetRoot()
@@ -4743,8 +4993,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
    cell.addView(box,LinearLayout.LayoutParams(dp(58),dp(58)))
    cell.addView(label(t.title,10.5f,Color.rgb(52,56,64),false).apply{
     maxLines=2;setPadding(dp(2),dp(6),dp(2),0)
-   },LinearLayout.LayoutParams(-1,-2))
-   rowLayout!!.addView(cell,LinearLayout.LayoutParams(0,-2,1f))
+   },LinearLayout.LayoutParams(-1,-2))   rowLayout!!.addView(cell,LinearLayout.LayoutParams(0,-2,1f))
   }
   val remainder=tools.size%columns
   if(remainder!=0)repeat(columns-remainder){rowLayout!!.addView(View(this),LinearLayout.LayoutParams(0,1,1f))}
@@ -5743,8 +5992,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
     bottom.addView(text(if(myIndex>=0)(myIndex+1).toString() else "+999",14f,soft,true),LinearLayout.LayoutParams(px(52),-1))
     bottom.addView(makeAvatar(myItem,Color.TRANSPARENT,0),LinearLayout.LayoutParams(px(44),px(44)))
     bottom.addView(text(myItem?.let{ownerTitle(it)}?:ownerNameView.text.toString(),14.5f,ink,true).apply{
-     gravity=Gravity.CENTER_VERTICAL or Gravity.RIGHT;maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END
-    },LinearLayout.LayoutParams(0,-1,1f).apply{marginStart=px(10);marginEnd=px(10)})
+     gravity=Gravity.CENTER_VERTICAL or Gravity.RIGHT;maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END    },LinearLayout.LayoutParams(0,-1,1f).apply{marginStart=px(10);marginEnd=px(10)})
     bottom.addView(pointsRow(if(myItem!=null)myItem.optLong("trend_points") else trendPoints,14f),LinearLayout.LayoutParams(-2,-1))
     root.addView(bottom,LinearLayout.LayoutParams(-1,px(66)))
     dialog.setContentView(root)
@@ -5775,6 +6023,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   seatRefreshJob?.cancel()
   giftPoll?.cancel()
   giftPlayerInstance?.release();giftPlayerInstance=null
+  dmWatchJob?.cancel();dmDialog?.dismiss();dmDialog=null
   // Navigation or Activity recreation must never be treated as an explicit room leave.
   // Keep the LiveKit session and server membership independent from this screen lifecycle.
   scope.cancel()
@@ -6743,7 +6992,6 @@ class GiftAnimationPlayer(
                 timeoutRef[0] = Runnable { finish() }
                 ui.postDelayed(timeoutRef[0]!!, MAX_PLAY_MS)
                 cont.invokeOnCancellation { ui.post { finish() } }
-
                 host.addView(view, FrameLayout.LayoutParams(w, h, Gravity.CENTER))
                 activeView = view
                 activeEntity = entity
