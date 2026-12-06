@@ -588,7 +588,9 @@ module.exports = function registerPublicLiveRoutes(app, db, authenticateToken) {
         `SELECT m.*,sa.livekit_room_name AS room_a,sb.livekit_room_name AS room_b,
                 sa.title AS title_a,sb.title AS title_b,
                 COALESCE(pa.display_name,ua.username) AS name_a,
-                COALESCE(pb.display_name,ub.username) AS name_b
+                COALESCE(pb.display_name,ub.username) AS name_b,
+                (EXTRACT(EPOCH FROM m.starts_at)*1000)::bigint AS starts_at_ms,
+                (EXTRACT(EPOCH FROM m.ends_at)*1000)::bigint AS ends_at_ms
          FROM live_pk_matches m
          JOIN live_streams sa ON sa.id=m.stream_a_id
          JOIN live_streams sb ON sb.id=m.stream_b_id
@@ -596,7 +598,9 @@ module.exports = function registerPublicLiveRoutes(app, db, authenticateToken) {
          LEFT JOIN user_profiles pa ON pa.user_id=ua.id
          LEFT JOIN user_profiles pb ON pb.user_id=ub.id
          WHERE (m.host_a_id=$1 OR m.host_b_id=$1)
-           AND m.status IN ('pending','countdown','active')
+           AND (m.status IN ('pending','countdown','active')
+             OR (m.status IN ('completed','rejected','expired','cancelled')
+                 AND m.completed_at>NOW()-INTERVAL '2 minutes'))
          ORDER BY m.created_at DESC LIMIT 1`,
         [req.userId]
       );
