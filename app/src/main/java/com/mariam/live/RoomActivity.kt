@@ -14,6 +14,7 @@ import android.graphics.*
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.ColorDrawable
 import android.graphics.PorterDuff
 import android.widget.ImageView
 import com.airbnb.lottie.LottieAnimationView
@@ -632,7 +633,7 @@ class RoomActivity : Activity() {
    roomRoot.setOnApplyWindowInsetsListener{_,insets->
     val imeVisible=insets.isVisible(android.view.WindowInsets.Type.ime())
     val imeBottom=insets.getInsets(android.view.WindowInsets.Type.ime()).bottom
-    roomComposer.translationY=if(imeVisible) -imeBottom.toFloat() else 0f
+    (roomComposerPanel?:roomComposer).translationY=if(imeVisible) -imeBottom.toFloat() else 0f
     // Restore immersive room mode after the keyboard has fully closed.
     if(!imeVisible) roomRoot.post { if(!isFinishing && !pipModeActive) hidePhoneNavigation() }
     insets
@@ -996,8 +997,7 @@ class RoomActivity : Activity() {
   val screenHeight=resources.displayMetrics.heightPixels.toFloat()
   when(event.actionMasked){
    MotionEvent.ACTION_DOWN->{
-    dismissComposerFromOutsideTap(event.rawX,event.rawY)
-    swipeDownX=event.rawX
+    dismissComposerFromOutsideTap(event.rawX,event.rawY)    swipeDownX=event.rawX
     swipeDownY=event.rawY
     // Room switching is allowed only when the gesture starts above the chat panel.
     // A touch that starts on a comment is always owned by the chat ScrollView.
@@ -1316,27 +1316,21 @@ class RoomActivity : Activity() {
     orientation=LinearLayout.HORIZONTAL
     gravity=Gravity.CENTER_VERTICAL
     layoutDirection=View.LAYOUT_DIRECTION_LTR
-    setPadding(dp(12),0,dp(12),0)
-    setBackgroundColor(Color.WHITE)
+    setPadding(dp(12),dp(4),dp(12),0)
+    background=composerPanelBg()
     visibility=View.GONE
-    fun tool(symbol:String,description:String,onClick:()->Unit)=TextView(this@RoomActivity).apply{
-     text=symbol
-     textSize=23f
-     gravity=Gravity.CENTER
-     includeFontPadding=false
-     setTextColor(Color.rgb(190,193,196))
+    fun tool(kind:String,description:String,onClick:()->Unit)=ComposerIconView(this@RoomActivity,kind).apply{
      contentDescription=description
-     isClickable=true
-     isFocusable=true
+     isClickable=true;isFocusable=true
      setOnClickListener{onClick()}
     }
-    addView(tool("▣","إرفاق صورة"){},LinearLayout.LayoutParams(0,dp(40),1f))
-    addView(tool("✉","فتح المحادثات الخاصة"){showRoomMessagesSheet()},LinearLayout.LayoutParams(0,dp(40),1f))
-    addView(tool("T","تنسيق النص"){},LinearLayout.LayoutParams(0,dp(40),1f))
-    addView(tool("♡","القلوب والتفاعلات"){},LinearLayout.LayoutParams(0,dp(40),1f))
+    addView(tool("image","إرفاق صورة"){},LinearLayout.LayoutParams(0,dp(42),1f))
+    // Envelope -> private chats. The keyboard is closed first so the sheet opens cleanly.
+    addView(tool("mail","فتح المحادثات الخاصة"){collapseRoomComposer();showRoomMessagesSheet()},LinearLayout.LayoutParams(0,dp(42),1f))
+    addView(tool("textfx","تنسيق النص"){},LinearLayout.LayoutParams(0,dp(42),1f))
+    addView(tool("heart","القلوب والتفاعلات"){},LinearLayout.LayoutParams(0,dp(42),1f))
    }
    roomMessagesToolbar=messagesToolbar
-   addView(messagesToolbar,LinearLayout.LayoutParams(-1,dp(42)))
    val composer=LinearLayout(this@RoomActivity).apply{
     orientation=0
     gravity=Gravity.CENTER_VERTICAL
@@ -1363,7 +1357,7 @@ class RoomActivity : Activity() {
    }
    composer.addView(cameraControl,LinearLayout.LayoutParams(dp(36),dp(36)).apply{marginEnd=dp(5)})
    chatInput=EditText(this@RoomActivity).apply{
-    hint="اكتب تعليقاً...";textSize=14f;maxLines=1;setSingleLine(true)
+    hint="الدردشة مع الجميع";textSize=14f;maxLines=1;setSingleLine(true)
     imeOptions=EditorInfo.IME_ACTION_SEND
     inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
     gravity=Gravity.CENTER_VERTICAL or Gravity.END
@@ -1371,13 +1365,12 @@ class RoomActivity : Activity() {
      val enterPressed=event?.keyCode==android.view.KeyEvent.KEYCODE_ENTER && event.action==android.view.KeyEvent.ACTION_DOWN
      if(actionId==EditorInfo.IME_ACTION_SEND || enterPressed){sendRoomMessage();true}else false
     }
-    setTextColor(Color.WHITE);setHintTextColor(Color.argb(150,255,255,255))
-    setPadding(dp(14),0,dp(14),0)
-    background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,intArrayOf(Color.argb(215,44,44,44),Color.argb(215,21,21,21))).apply{
-     cornerRadius=dp(24).toFloat()
-     setStroke(dp(1),Color.argb(150,255,92,170))
-    }
-    minHeight=dp(38)
+    setTextColor(Color.rgb(28,30,36));setHintTextColor(Color.rgb(176,178,186))
+    setPadding(dp(12),0,dp(18),0)
+    background=GradientDrawable().apply{cornerRadius=dp(26).toFloat();setColor(Color.rgb(242,243,247))}
+    val smiley=ComposerSmileyDrawable(dp(26));smiley.setBounds(0,0,dp(26),dp(26))
+    setCompoundDrawables(smiley,null,null,null);compoundDrawablePadding=dp(8)
+    minHeight=dp(42)
     includeFontPadding=false
    }
    chatInput.visibility=View.GONE
@@ -1471,16 +1464,21 @@ class RoomActivity : Activity() {
     setOnClickListener{expandRoomComposer()}
    }
    composer.addView(controlsSpacer,LinearLayout.LayoutParams(0,dp(36),1f).apply{marginEnd=dp(5)})
-   composer.addView(chatInput,LinearLayout.LayoutParams(0,dp(40),1f).apply{marginEnd=dp(6)})
+   val planeDrawable=ComposerPlaneDrawable()
    sendButton=TextView(this@RoomActivity).apply{
-    text="إرسال";textSize=12f;gravity=Gravity.CENTER
-    typeface=android.graphics.Typeface.DEFAULT_BOLD
-    setTextColor(Color.WHITE);setPadding(dp(16),0,dp(16),0)
-    background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,intArrayOf(Color.rgb(255,64,140),Color.rgb(255,140,60))).apply{cornerRadius=dp(19).toFloat()}
+    background=planeDrawable
+    contentDescription="إرسال"
+    isClickable=true;isFocusable=true
     visibility=View.GONE
     setOnClickListener{sendRoomMessage()}
    }
-   composer.addView(sendButton,LinearLayout.LayoutParams(-2,dp(38)))
+   chatInput.addTextChangedListener(object:android.text.TextWatcher{
+    override fun beforeTextChanged(t:CharSequence?,a:Int,b:Int,c:Int){}
+    override fun onTextChanged(t:CharSequence?,a:Int,b:Int,c:Int){planeDrawable.active=!t.isNullOrBlank()}
+    override fun afterTextChanged(e:android.text.Editable?){}
+   })
+   composer.addView(sendButton,LinearLayout.LayoutParams(dp(40),dp(40)).apply{marginEnd=dp(8)})
+   composer.addView(chatInput,LinearLayout.LayoutParams(0,dp(44),1f))
    val messagesButton=FrameLayout(this@RoomActivity).apply{
     background=ctrlBg()
     isClickable=true;isFocusable=true
@@ -1509,10 +1507,31 @@ class RoomActivity : Activity() {
    }
    composer.addView(roomToolsButton,LinearLayout.LayoutParams(dp(36),dp(36)).apply{marginStart=dp(2)})
    // chatIcon stays as an object (visibility toggles use it) but the pill above replaces it visually.
-   addView(composer,LinearLayout.LayoutParams(-1,dp(46)).apply{topMargin=dp(2);bottomMargin=dp(0)})
+   val composerPanel=LinearLayout(this@RoomActivity).apply{orientation=LinearLayout.VERTICAL}
+   roomComposerPanel=composerPanel
+   composerPanel.addView(messagesToolbar,LinearLayout.LayoutParams(-1,-2))
+   composerPanel.addView(composer,LinearLayout.LayoutParams(-1,dp(46)))
+   addView(composerPanel,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(2)})
 
   }
 
+ private fun composerPanelBg():Drawable=GradientDrawable().apply{
+  val r=dp(24).toFloat();setColor(Color.WHITE);cornerRadii=floatArrayOf(r,r,r,r,0f,0f,0f,0f)
+ }
+ /** White full-width sheet (toolbar + input + stickers) while typing, exactly like the reference screenshot. */
+ private fun setComposerPanelExpanded(e:Boolean){
+  val panel=roomComposerPanel?:return
+  roomMessagesToolbar?.visibility=if(e)View.VISIBLE else View.GONE
+  var p=panel.parent
+  while(p is ViewGroup){p.clipChildren=false;p.clipToPadding=false;p=p.parent}
+  (panel.layoutParams as LinearLayout.LayoutParams).apply{
+   leftMargin=if(e)-dp(12) else 0;rightMargin=if(e)-dp(12) else 0;bottomMargin=if(e)-dp(10) else 0
+  }
+  (roomComposer.layoutParams as LinearLayout.LayoutParams).height=dp(if(e)56 else 46)
+  roomComposer.setPadding(if(e)dp(12) else 0,0,if(e)dp(12) else 0,0)
+  roomComposer.background=if(e)ColorDrawable(Color.WHITE) else null
+  panel.requestLayout()
+ }
  private fun expandRoomComposer(){
   if(composerExpanded){
    chatInput.requestFocus()
@@ -1529,7 +1548,7 @@ class RoomActivity : Activity() {
   roomGiftButton.visibility=View.GONE
   roomToolsButton.visibility=View.GONE
   roomMessagesButton?.visibility=View.GONE
-  roomMessagesToolbar?.visibility=View.VISIBLE
+  setComposerPanelExpanded(true)
   controlsSpacer.visibility=View.GONE
   chatInput.visibility=View.VISIBLE
   sendButton.visibility=View.VISIBLE
@@ -1551,7 +1570,7 @@ class RoomActivity : Activity() {
   roomGiftButton.visibility=View.VISIBLE
   roomToolsButton.visibility=View.VISIBLE
   roomMessagesButton?.visibility=View.VISIBLE
-  roomMessagesToolbar?.visibility=View.GONE
+  setComposerPanelExpanded(false)
   controlsSpacer.visibility=View.VISIBLE
   val imm=getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
   imm.hideSoftInputFromWindow(chatInput.windowToken,0)
@@ -1566,7 +1585,7 @@ class RoomActivity : Activity() {
    val p=IntArray(2);view.getLocationOnScreen(p)
    return rawX>=p[0] && rawX<=p[0]+view.width && rawY>=p[1] && rawY<=p[1]+view.height
   }
-  if(contains(chatInput) || (::sendButton.isInitialized && contains(sendButton)))return
+  if(roomComposerPanel?.let{contains(it)}==true)return
   composerExpanded=false
   chatInput.clearFocus()
   chatInput.visibility=View.GONE
@@ -1577,7 +1596,7 @@ class RoomActivity : Activity() {
   roomGiftButton.visibility=View.VISIBLE
   roomToolsButton.visibility=View.VISIBLE
   roomMessagesButton?.visibility=View.VISIBLE
-  roomMessagesToolbar?.visibility=View.GONE
+  setComposerPanelExpanded(false)
   controlsSpacer.visibility=View.VISIBLE
   val imm=getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
   imm.hideSoftInputFromWindow(chatInput.windowToken,0)
@@ -1977,8 +1996,7 @@ class RoomActivity : Activity() {
   val prefs=getSharedPreferences("MariamLive",MODE_PRIVATE)
   val key=authToken.takeLast(16)
   fun refreshChatIdentity(){
-   if(roomDataStarted){lastRenderedChatSignature="";loadRoomMessages()}
-  }
+   if(roomDataStarted){lastRenderedChatSignature="";loadRoomMessages()}  }
   scope.launch{
    val r=withContext(Dispatchers.IO){runCatching{AuthApi.get("/api/auth/me",authToken)}.getOrNull()}
    if(r!=null && r.status in 200..299){
@@ -2977,8 +2995,7 @@ class RoomActivity : Activity() {
     @Suppress("DEPRECATION")
     startActivityForResult(captureIntent,screenShareRequestCode)
    }catch(e:Exception){
-    releaseScreenShareLease()
-    Toast.makeText(this@RoomActivity,e.message?: "تعذر طلب مشاركة الشاشة",Toast.LENGTH_LONG).show()
+    releaseScreenShareLease()    Toast.makeText(this@RoomActivity,e.message?: "تعذر طلب مشاركة الشاشة",Toast.LENGTH_LONG).show()
    }
   }
  }
@@ -3977,8 +3994,7 @@ private suspend fun loadSvipPublicProfile(userId:String){
    scope.launch{
     try{
      val result=withContext(Dispatchers.IO){
-      if(currentlyActive)AuthApi.delete("/api/voice-rooms/$roomId/moderation/$userId/$actionType",authToken)
-      else AuthApi.post("/api/voice-rooms/$roomId/moderation",JSONObject().put("userId",userId).put("actionType",actionType),authToken)
+      if(currentlyActive)AuthApi.delete("/api/voice-rooms/$roomId/moderation/$userId/$actionType",authToken)      else AuthApi.post("/api/voice-rooms/$roomId/moderation",JSONObject().put("userId",userId).put("actionType",actionType),authToken)
      }
      if(result.status !in 200..299)throw Exception(result.body.optString("error","تعذر تنفيذ الإجراء"))
      val message=when(actionType){
@@ -4739,6 +4755,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
  private var dmUnreadDot:View?=null
  private var roomMessagesButton:View?=null
  private var roomMessagesToolbar:View?=null
+ private var roomComposerPanel:LinearLayout?=null
  private fun dmPrefs()=getSharedPreferences("MariamLive",MODE_PRIVATE)
  private fun dmSignature(item:JSONObject):String=item.optString("id").ifBlank{item.optString("conversation_id")}+"|"+item.optString("last_message")
  private fun dmOtherOf(item:JSONObject):JSONObject?{
@@ -4976,8 +4993,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   dialog.window?.apply{
    setBackgroundDrawableResource(android.R.color.transparent)
    setLayout(-1,(resources.displayMetrics.heightPixels*0.5f).toInt())
-   setGravity(Gravity.BOTTOM)
-   setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+   setGravity(Gravity.BOTTOM)   setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
    addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
    attributes=attributes.apply{dimAmount=0.4f}
   }
@@ -5976,8 +5992,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
      val item=items.getOrNull(index)
      val card=LinearLayout(this@RoomActivity).apply{
       orientation=LinearLayout.VERTICAL
-      gravity=Gravity.CENTER_HORIZONTAL
-      setPadding(px(4),px(14),px(4),px(10))
+      gravity=Gravity.CENTER_HORIZONTAL      setPadding(px(4),px(14),px(4),px(10))
       background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(topColors[index],bottomColors[index])).apply{cornerRadius=px(16).toFloat()}
      }
      if(item!=null){
@@ -6976,8 +6991,7 @@ class GiftAnimationPlayer(
 
     // ------------------------------------------------------------------ decode + play
 
-    private suspend fun decode(file: File, key: String): SVGAVideoEntity =
-        suspendCancellableCoroutine { cont ->
+    private suspend fun decode(file: File, key: String): SVGAVideoEntity =        suspendCancellableCoroutine { cont ->
             try {
                 val stream = BufferedInputStream(FileInputStream(file))
                 SVGAParser(appContext).decodeFromInputStream(
@@ -7448,4 +7462,89 @@ object GiftThumbs {
         while (bounds.outWidth / (sample * 2) >= 256 && bounds.outHeight / (sample * 2) >= 256) sample *= 2
         return BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
     }
+}
+
+/** Gray line icons for the composer toolbar: image, envelope, text-effects "T", heart. */
+private class ComposerIconView(context:android.content.Context,private val kind:String):View(context){
+ private val gray=Color.rgb(188,191,196)
+ private val fill=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=gray;style=Paint.Style.FILL}
+ private val line=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=gray;style=Paint.Style.STROKE;strokeCap=Paint.Cap.ROUND}
+ private val knock=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=Color.WHITE;style=Paint.Style.FILL}
+ override fun onDraw(c:Canvas){
+  super.onDraw(c)
+  val d=resources.displayMetrics.density
+  c.save();c.translate(width/2f,height/2f);c.scale(d,d)
+  line.strokeWidth=2.2f
+  when(kind){
+   "image"->{ // rounded photo with a sun and hills
+    c.drawRoundRect(RectF(-14f,-10f,14f,10f),4f,4f,fill)
+    c.drawCircle(-6f,-3f,2.6f,knock)
+    val hill=Path().apply{moveTo(-14f,10f);lineTo(-4f,0f);lineTo(2f,6f);lineTo(7f,2f);lineTo(14f,9f);lineTo(14f,10f);close()}
+    c.drawPath(hill,knock)
+   }
+   "mail"->{ // envelope
+    c.drawRoundRect(RectF(-14f,-9f,14f,9f),3.5f,3.5f,fill)
+    val flap=Path().apply{moveTo(-12f,-7f);lineTo(0f,2.5f);lineTo(12f,-7f)}
+    line.color=Color.WHITE;line.strokeWidth=2f;c.drawPath(flap,line);line.color=gray
+   }
+   "textfx"->{ // speed lines + rounded "T" tag
+    c.drawRoundRect(RectF(-4f,-9f,15f,9f),7f,7f,fill)
+    val tp=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=Color.WHITE;textSize=15f;typeface=Typeface.DEFAULT_BOLD;textAlign=Paint.Align.CENTER}
+    c.drawText("T",5.5f,5.2f,tp)
+    c.drawLine(-14f,-6f,-8f,-6f,line);c.drawLine(-12f,0f,-8f,0f,line);c.drawLine(-14f,6f,-8f,6f,line)
+   }
+   "heart"->{
+    val h=Path().apply{
+     moveTo(0f,11f)
+     cubicTo(-18f,-1f,-12f,-14f,-5f,-11f)
+     cubicTo(-2f,-10f,0f,-7f,0f,-6f)
+     cubicTo(0f,-7f,2f,-10f,5f,-11f)
+     cubicTo(12f,-14f,18f,-1f,0f,11f);close()
+    }
+    c.drawPath(h,fill)
+   }
+  }
+  c.restore()
+ }
+}
+
+/** Grey smiley shown at the left edge of the input pill. */
+private class ComposerSmileyDrawable(private val size:Int):Drawable(){
+ private val p=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=Color.rgb(176,178,186);style=Paint.Style.FILL}
+ private val k=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=Color.rgb(242,243,247);style=Paint.Style.STROKE;strokeCap=Paint.Cap.ROUND}
+ override fun draw(c:Canvas){
+  val s=size/32f
+  c.save();c.scale(s,s)
+  c.drawCircle(16f,16f,14f,p)
+  val f=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=Color.rgb(242,243,247)}
+  c.drawCircle(11f,13f,2.2f,f);c.drawCircle(21f,13f,2.2f,f)
+  k.strokeWidth=2.4f
+  c.drawArc(RectF(9f,10f,23f,24f),25f,130f,false,k)
+  c.restore()
+ }
+ override fun getIntrinsicWidth()=size
+ override fun getIntrinsicHeight()=size
+ override fun setAlpha(a:Int){}
+ override fun setColorFilter(cf:ColorFilter?){}
+ @Suppress("OVERRIDE_DEPRECATION") override fun getOpacity()=PixelFormat.TRANSLUCENT
+}
+
+/** Paper-plane "send" arrow pointing left (RTL). Grey when empty, green when there is text. */
+private class ComposerPlaneDrawable:Drawable(){
+ private val p=Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.FILL;strokeJoin=Paint.Join.ROUND;pathEffect=CornerPathEffect(3f)}
+ var active=false
+  set(v){field=v;invalidateSelf()}
+ override fun draw(c:Canvas){
+  val b=bounds;val s=minOf(b.width(),b.height())/40f
+  p.color=if(active)Color.rgb(83,126,94) else Color.rgb(188,191,196)
+  c.save();c.translate(b.exactCenterX(),b.exactCenterY());c.scale(s,s)
+  val path=Path().apply{
+   moveTo(-16f,0f);lineTo(14f,-12f);lineTo(8f,0f);lineTo(14f,12f);close()
+  }
+  c.drawPath(path,p)
+  c.restore()
+ }
+ override fun setAlpha(a:Int){}
+ override fun setColorFilter(cf:ColorFilter?){}
+ @Suppress("OVERRIDE_DEPRECATION") override fun getOpacity()=PixelFormat.TRANSLUCENT
 }
