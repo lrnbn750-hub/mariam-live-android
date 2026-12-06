@@ -1311,6 +1311,32 @@ class RoomActivity : Activity() {
    })
    addView(welcomeCard,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(4)})
    addView(chatScroll,LinearLayout.LayoutParams(-1,0,1f).apply{topMargin=dp(2)})
+   // Composer accessory strip: camera, private messages (envelope), text effects, and reactions.
+   val messagesToolbar=LinearLayout(this@RoomActivity).apply{
+    orientation=LinearLayout.HORIZONTAL
+    gravity=Gravity.CENTER_VERTICAL
+    layoutDirection=View.LAYOUT_DIRECTION_LTR
+    setPadding(dp(12),0,dp(12),0)
+    setBackgroundColor(Color.WHITE)
+    visibility=View.GONE
+    fun tool(symbol:String,description:String,onClick:()->Unit)=TextView(this@RoomActivity).apply{
+     text=symbol
+     textSize=23f
+     gravity=Gravity.CENTER
+     includeFontPadding=false
+     setTextColor(Color.rgb(190,193,196))
+     contentDescription=description
+     isClickable=true
+     isFocusable=true
+     setOnClickListener{onClick()}
+    }
+    addView(tool("▣","إرفاق صورة"){},LinearLayout.LayoutParams(0,dp(40),1f))
+    addView(tool("✉","فتح المحادثات الخاصة"){showRoomMessagesSheet()},LinearLayout.LayoutParams(0,dp(40),1f))
+    addView(tool("T","تنسيق النص"){},LinearLayout.LayoutParams(0,dp(40),1f))
+    addView(tool("♡","القلوب والتفاعلات"){},LinearLayout.LayoutParams(0,dp(40),1f))
+   }
+   roomMessagesToolbar=messagesToolbar
+   addView(messagesToolbar,LinearLayout.LayoutParams(-1,dp(42)))
    val composer=LinearLayout(this@RoomActivity).apply{
     orientation=0
     gravity=Gravity.CENTER_VERTICAL
@@ -1503,6 +1529,7 @@ class RoomActivity : Activity() {
   roomGiftButton.visibility=View.GONE
   roomToolsButton.visibility=View.GONE
   roomMessagesButton?.visibility=View.GONE
+  roomMessagesToolbar?.visibility=View.VISIBLE
   controlsSpacer.visibility=View.GONE
   chatInput.visibility=View.VISIBLE
   sendButton.visibility=View.VISIBLE
@@ -1524,6 +1551,7 @@ class RoomActivity : Activity() {
   roomGiftButton.visibility=View.VISIBLE
   roomToolsButton.visibility=View.VISIBLE
   roomMessagesButton?.visibility=View.VISIBLE
+  roomMessagesToolbar?.visibility=View.GONE
   controlsSpacer.visibility=View.VISIBLE
   val imm=getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
   imm.hideSoftInputFromWindow(chatInput.windowToken,0)
@@ -1549,6 +1577,7 @@ class RoomActivity : Activity() {
   roomGiftButton.visibility=View.VISIBLE
   roomToolsButton.visibility=View.VISIBLE
   roomMessagesButton?.visibility=View.VISIBLE
+  roomMessagesToolbar?.visibility=View.GONE
   controlsSpacer.visibility=View.VISIBLE
   val imm=getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
   imm.hideSoftInputFromWindow(chatInput.windowToken,0)
@@ -4709,6 +4738,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
  private var dmWatchJob:Job?=null
  private var dmUnreadDot:View?=null
  private var roomMessagesButton:View?=null
+ private var roomMessagesToolbar:View?=null
  private fun dmPrefs()=getSharedPreferences("MariamLive",MODE_PRIVATE)
  private fun dmSignature(item:JSONObject):String=item.optString("id").ifBlank{item.optString("conversation_id")}+"|"+item.optString("last_message")
  private fun dmOtherOf(item:JSONObject):JSONObject?{
