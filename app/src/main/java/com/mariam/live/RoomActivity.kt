@@ -1317,25 +1317,6 @@ class RoomActivity : Activity() {
     layoutDirection=View.LAYOUT_DIRECTION_LTR
    }
    roomComposer=composer
-   // Separate envelope shortcut row shown above the text field while the keyboard is open.
-   val messagesToolbar=FrameLayout(this@RoomActivity).apply{
-    setBackgroundColor(Color.WHITE)
-    visibility=View.GONE
-    val envelope=TextView(this@RoomActivity).apply{
-     text="✉"
-     textSize=25f
-     gravity=Gravity.CENTER
-     includeFontPadding=false
-     setTextColor(Color.rgb(190,193,196))
-     contentDescription="فتح المحادثات الخاصة"
-     isClickable=true
-     isFocusable=true
-     setOnClickListener{showRoomMessagesSheet()}
-    }
-    addView(envelope,FrameLayout.LayoutParams(dp(48),dp(40),Gravity.END or Gravity.CENTER_VERTICAL).apply{marginEnd=dp(22)})
-   }
-   roomMessagesToolbar=messagesToolbar
-   addView(messagesToolbar,LinearLayout.LayoutParams(-1,dp(42)))
    micControl=ImageView(this@RoomActivity).apply{
     setImageDrawable(VectorIcon("mic",Color.WHITE,dp(18)))
     scaleType=ImageView.ScaleType.CENTER_INSIDE
@@ -1522,7 +1503,6 @@ class RoomActivity : Activity() {
   roomGiftButton.visibility=View.GONE
   roomToolsButton.visibility=View.GONE
   roomMessagesButton?.visibility=View.GONE
-  roomMessagesToolbar?.visibility=View.VISIBLE
   controlsSpacer.visibility=View.GONE
   chatInput.visibility=View.VISIBLE
   sendButton.visibility=View.VISIBLE
@@ -1544,7 +1524,6 @@ class RoomActivity : Activity() {
   roomGiftButton.visibility=View.VISIBLE
   roomToolsButton.visibility=View.VISIBLE
   roomMessagesButton?.visibility=View.VISIBLE
-  roomMessagesToolbar?.visibility=View.GONE
   controlsSpacer.visibility=View.VISIBLE
   val imm=getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
   imm.hideSoftInputFromWindow(chatInput.windowToken,0)
@@ -4730,7 +4709,6 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
  private var dmWatchJob:Job?=null
  private var dmUnreadDot:View?=null
  private var roomMessagesButton:View?=null
- private var roomMessagesToolbar:View?=null
  private fun dmPrefs()=getSharedPreferences("MariamLive",MODE_PRIVATE)
  private fun dmSignature(item:JSONObject):String=item.optString("id").ifBlank{item.optString("conversation_id")}+"|"+item.optString("last_message")
  private fun dmOtherOf(item:JSONObject):JSONObject?{
