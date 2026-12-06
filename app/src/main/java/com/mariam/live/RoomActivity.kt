@@ -1487,6 +1487,8 @@ class RoomActivity : Activity() {
   roomGiftButton.visibility=View.GONE
   roomToolsButton.visibility=View.GONE
   controlsSpacer.visibility=View.GONE
+  // Keep the private-messages shortcut visible while typing.
+  roomMessagesButton?.visibility=View.VISIBLE
   chatInput.visibility=View.VISIBLE
   sendButton.visibility=View.VISIBLE
   chatInput.requestFocus()
@@ -1526,6 +1528,7 @@ class RoomActivity : Activity() {
   chatInput.visibility=View.GONE
   sendButton.visibility=View.GONE
   chatIcon.visibility=View.VISIBLE
+  roomMessagesButton?.visibility=View.VISIBLE
   micControl.visibility=if(isSeated)View.VISIBLE else View.GONE
   cameraControl.visibility=if(roomMode=="camera" && isSeated && canPublishVideo)View.VISIBLE else View.GONE
   roomGiftButton.visibility=View.VISIBLE
