@@ -115,6 +115,9 @@ class PublicLiveActivity : ComponentActivity() {
     private val giftRepository = GiftRepository()
     private var lastPublicGiftEventId = 0L
     private var publicGiftFeedInitialized = false
+    private var pkPollingJob: Job? = null
+    private var pkMatchId = ""
+    private var pkPanel: LinearLayout? = null
 
     // ---- live screen views ----
     private lateinit var viewerCountLabel: TextView
@@ -1173,7 +1176,7 @@ class PublicLiveActivity : ComponentActivity() {
                     text = "PK"; textSize = 24f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD_ITALIC)
                     setTextColor(0xFFFFC107.toInt()); setShadowLayer(4f, 0f, 2f, 0xFF7A3E00.toInt()); gravity = Gravity.CENTER
                 }, FrameLayout.LayoutParams(-2, -1, Gravity.CENTER))
-                setOnClickListener { comingSoon() }
+                setOnClickListener { if (pkMatchId.isBlank()) choosePKOpponent() else refreshPKState() }
             }, LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(8) })
             l.addView(iconButton(Ic.LINK, 46, 30) { comingSoon() }, LinearLayout.LayoutParams(dp(46), dp(46)))
             barFrame.addView(l, FrameLayout.LayoutParams(-2, -2, Gravity.LEFT or Gravity.CENTER_VERTICAL))
@@ -1863,6 +1866,7 @@ class PublicLiveActivity : ComponentActivity() {
         status.visibility = View.GONE
         startLivePolling()
         startPublicGiftWatch()
+        startPKPolling()
     }
 
     private fun onLikesChanged(likes: Int) {
@@ -1881,6 +1885,174 @@ class PublicLiveActivity : ComponentActivity() {
         n % 10 == 2 -> "$n nd"
         n % 10 == 3 -> "$n rd"
         else -> "$n th"
+    }
+
+    // ================= PK challenge =================
+    private fun startPKPolling() {
+        pkPollingJob?.cancel()
+        pkPollingJob = scope.launch {
+            while (isActive && connected && streamId.isNotBlank() && !leaving) {
+                try {
+                    val response = withContext(Dispatchers.IO) {
+                        AuthApi.get("/api/public-live/pk/current", authToken)
+                    }
+                    if (response.status in 200..299) {
+                        val match = response.body.optJSONObject("match")
+                        if (match == null) {
+                            pkMatchId = ""
+                            removePKPanel()
+                        } else {
+                            pkMatchId = match.optString("id")
+                            val status = match.optString("status")
+                            if (status == "countdown" || status == "active") {
+                                val detail = withContext(Dispatchers.IO) {
+                                    AuthApi.get("/api/public-live/pk/$pkMatchId?stream_id=$streamId", authToken)
+                                }
+                                if (detail.status in 200..299) renderPKPanel(detail.body.optJSONObject("match") ?: match)
+                            } else renderPKPanel(match)
+                        }
+                    }
+                } catch (_: CancellationException) { return@launch }
+                catch (_: Exception) { }
+                delay(1500)
+            }
+        }
+    }
+
+    private fun removePKPanel() {
+        pkPanel?.let { panel -> (panel.parent as? android.view.ViewGroup)?.removeView(panel) }
+        pkPanel = null
+    }
+
+    private fun renderPKPanel(match: JSONObject) {
+        val layer = overlay ?: return
+        if (isFinishing || isDestroyed) return
+        removePKPanel()
+        val state = match.optString("status")
+        val a = match.optLong("score_a")
+        val b = match.optLong("score_b")
+        val mineA = match.optString("host_a_id") == hostUserId
+        val opponent = if (mineA) match.optString("name_b", "المنافس") else match.optString("name_a", "المنافس")
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = pillBg(0xE6201825.toInt(), 18)
+            elevation = dp(12).toFloat()
+        }
+        val title = when (state) {
+            "pending" -> "دعوة PK من $opponent"
+            "countdown" -> "استعد للتحدّي"
+            "active" -> "PK مباشر • $opponent"
+            "completed" -> "انتهى التحدّي"
+            "rejected" -> "تم رفض دعوة PK"
+            "expired" -> "انتهت صلاحية الدعوة"
+            "cancelled" -> "تم إلغاء التحدّي"
+            else -> "تحدّي PK"
+        }
+        panel.addView(label(title, 15f, GOLD).apply { typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER })
+        if (state == "active" || state == "countdown" || state == "completed") {
+            panel.addView(label("$a   :   $b", 24f, Color.WHITE).apply {
+                gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
+            })
+            val endMs = match.optLong("ends_at_ms", 0L)
+            val startMs = match.optLong("starts_at_ms", 0L)
+            val remaining = if (state == "countdown") ((startMs - System.currentTimeMillis()).coerceAtLeast(0) / 1000)
+                else if (state == "active") ((endMs - System.currentTimeMillis()).coerceAtLeast(0) / 1000) else 0
+            val timeText = if (state == "completed") "00:00" else String.format("%02d:%02d", remaining / 60, remaining % 60)
+            panel.addView(label(timeText, 28f, if (remaining <= 30 && state == "active") PINK else Color.WHITE).apply {
+                gravity = Gravity.CENTER; typeface = Typeface.MONOSPACE
+            })
+            if (state == "completed") {
+                val winner = match.optString("winner_user_id")
+                val result = when {
+                    winner.isBlank() || winner == "null" -> "تعادل"
+                    winner == match.optString("host_a_id") -> match.optString("name_a", "الطرف الأول") + " فاز"
+                    else -> match.optString("name_b", "الطرف الثاني") + " فاز"
+                }
+                panel.addView(label(result, 16f, GOLD).apply { gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD })
+            }
+        }
+        if (state == "pending" && match.optString("host_b_id") == hostUserId) {
+            val actions = LinearLayout(this).apply { gravity = Gravity.CENTER }
+            actions.addView(actionButton("قبول") { answerPK(match.optString("id"), true) }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(6) })
+            actions.addView(actionButton("رفض") { answerPK(match.optString("id"), false) }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginStart = dp(6) })
+            panel.addView(actions)
+        } else if (state == "pending") {
+            panel.addView(label("بانتظار قبول الطرف الثاني", 12f, Color.LTGRAY).apply { gravity = Gravity.CENTER })
+        }
+        layer.addView(panel, FrameLayout.LayoutParams(-1, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+            leftMargin = dp(52); rightMargin = dp(52); topMargin = dp(118)
+        })
+        pkPanel = panel
+    }
+
+    private fun choosePKOpponent() {
+        if (!isHost || streamId.isBlank()) return
+        scope.launch {
+            try {
+                val response = withContext(Dispatchers.IO) { AuthApi.get("/api/public-live/streams", authToken) }
+                if (response.status !in 200..299) throw Exception(response.body.optString("error", "تعذر تحميل البثوث"))
+                val streams = response.body.optJSONArray("streams") ?: JSONArray()
+                val ids = ArrayList<String>()
+                val labels = ArrayList<String>()
+                for (i in 0 until streams.length()) {
+                    val item = streams.optJSONObject(i) ?: continue
+                    val id = item.optString("id")
+                    if (id.isBlank() || id == streamId) continue
+                    ids.add(id)
+                    labels.add(item.optString("host_name", "مستخدم") + " • " + item.optString("title", "بث مباشر"))
+                }
+                if (ids.isEmpty()) {
+                    Toast.makeText(this@PublicLiveActivity, "لا توجد بثوث أخرى متاحة للتحدّي", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+                AlertDialog.Builder(this@PublicLiveActivity)
+                    .setTitle("اختر منافس PK")
+                    .setItems(labels.toTypedArray()) { _, which -> sendPKInvite(ids[which]) }
+                    .setNegativeButton("إلغاء", null).show()
+            } catch (e: Exception) {
+                Toast.makeText(this@PublicLiveActivity, e.message ?: "تعذر تحميل البثوث", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun sendPKInvite(targetStreamId: String) {
+        scope.launch {
+            try {
+                val response = withContext(Dispatchers.IO) {
+                    AuthApi.post("/api/public-live/pk/invite",
+                        JSONObject().put("target_stream_id", targetStreamId), authToken)
+                }
+                if (response.status !in 200..299) throw Exception(response.body.optString("error", "تعذر إرسال الدعوة"))
+                val match = response.body.optJSONObject("match")
+                pkMatchId = match?.optString("id").orEmpty()
+                Toast.makeText(this@PublicLiveActivity, "تم إرسال دعوة PK، تنتظر 30 ثانية لقبولها", Toast.LENGTH_LONG).show()
+            } catch (e: Exception) {
+                Toast.makeText(this@PublicLiveActivity, e.message ?: "تعذر إرسال دعوة PK", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun answerPK(id: String, accept: Boolean) {
+        scope.launch {
+            try {
+                val action = if (accept) "accept" else "reject"
+                val response = withContext(Dispatchers.IO) {
+                    AuthApi.post("/api/public-live/pk/$id/$action", JSONObject(), authToken)
+                }
+                if (response.status !in 200..299) throw Exception(response.body.optString("error", "تعذر تنفيذ الطلب"))
+                Toast.makeText(this@PublicLiveActivity, if (accept) "تم قبول التحدّي" else "تم رفض الدعوة", Toast.LENGTH_SHORT).show()
+                pkMatchId = id
+            } catch (e: Exception) {
+                Toast.makeText(this@PublicLiveActivity, e.message ?: "تعذر تنفيذ الطلب", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun refreshPKState() {
+        if (pkMatchId.isBlank()) choosePKOpponent()
+        else Toast.makeText(this, "حالة تحدّي PK تتحدث تلقائياً", Toast.LENGTH_SHORT).show()
     }
 
     private fun startLivePolling() {
@@ -2142,6 +2314,7 @@ class PublicLiveActivity : ComponentActivity() {
         livePollingJob?.cancel()
         heartbeatJob?.cancel()
         giftPollingJob?.cancel()
+        pkPollingJob?.cancel()
         scope.launch {
             val id = streamId
             try {
@@ -2196,6 +2369,7 @@ class PublicLiveActivity : ComponentActivity() {
         livePollingJob?.cancel()
         heartbeatJob?.cancel()
         giftPollingJob?.cancel()
+        pkPollingJob?.cancel()
         clearVideo(); scope.cancel()
         if (connected) try { room?.disconnect() } catch (_: Exception) {}
         releaseHostVideoPipeline()
