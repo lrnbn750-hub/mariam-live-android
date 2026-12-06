@@ -840,6 +840,30 @@ module.exports = function registerPublicLiveRoutes(app, db, authenticateToken) {
         [recipientId,diamonds.toString(),eventKey+":recipient",req.userId,
           JSON.stringify({stream_id:streamId,gift_id:giftId,quantity,creator_earnings_usd_cents:creatorCents.toString(),platform_share_usd_cents:platformCents.toString()})]
       );
+      // Credit PK points only while a match is actively running.
+      // Gift coin value is the PK score, credited to the live host who received it.
+      const pkMatch = await client.query(
+        `SELECT id,host_a_id,host_b_id
+         FROM live_pk_matches
+         WHERE status='active' AND ends_at>NOW()
+           AND ((stream_a_id=$1 AND host_a_id=$2) OR (stream_b_id=$1 AND host_b_id=$2))
+         ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
+        [streamId, recipientId]
+      );
+      if (pkMatch.rows.length) {
+        const match = pkMatch.rows[0];
+        const scoreColumn = String(match.host_a_id) === recipientId ? "score_a" : "score_b";
+        await client.query(
+          `UPDATE live_pk_matches SET ${scoreColumn}=${scoreColumn}+$2 WHERE id=$1 AND status='active' AND ends_at>NOW()`,
+          [match.id, totalCoins.toString()]
+        );
+        await client.query(
+          `INSERT INTO live_pk_gift_contributions(match_id,gift_event_id,credited_host_id,points)
+           VALUES($1,$2,$3,$4)`,
+          [match.id, event.rows[0].id, recipientId, totalCoins.toString()]
+        );
+      }
+
       await client.query("COMMIT");
       return res.status(201).json({
         message:"Gift sent",event:event.rows[0],total_coins:totalCoins.toString(),
