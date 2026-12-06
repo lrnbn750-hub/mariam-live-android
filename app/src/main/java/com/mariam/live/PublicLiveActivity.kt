@@ -997,8 +997,7 @@ class PublicLiveActivity : ComponentActivity() {
     // =====================================================================
     //                        LIVE SCREEN (host + viewer)
     // =====================================================================
-    private fun buildLiveScreen() {        root.removeAllViews()
-        root.setPadding(0, 0, 0, 0)
+    private fun buildLiveScreen() {        root.removeAllViews()        root.setPadding(0, 0, 0, 0)
         root.setBackgroundColor(Color.BLACK)
         entryQueue.clear(); bannerShowing = false; firstPollDone = false
         seenIds.clear(); lastLikes = -1; lastMessagesKey = ""
@@ -1996,9 +1995,9 @@ class PublicLiveActivity : ComponentActivity() {
         val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         header.addView(label("إرسال هدية إلى $hostName", 15f, Color.WHITE).apply { typeface = Typeface.DEFAULT_BOLD }, LinearLayout.LayoutParams(0, dp(42), 1f))
         header.addView(label("🪙 " + (coins?.toString() ?: "—"), 12f, GOLD).apply { typeface = Typeface.DEFAULT_BOLD })
-        content.addView(header)        val scroll = ScrollView(this)
-        val grid = GridLayout(this).apply { columnCount = 3; useDefaultMargins = false }
-        gifts.forEach { gift ->
+        content.addView(header)
+        val scroll = ScrollView(this)
+        val grid = GridLayout(this).apply { columnCount = 3; useDefaultMargins = false }        gifts.forEach { gift ->
             val tile = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(5), dp(8), dp(5), dp(8)); background = pillBg(0x33FFFFFF, 12); isClickable = true; isFocusable = true }
             val art = ImageView(this).apply {
                 val res = publicGiftArtwork(gift.id)
