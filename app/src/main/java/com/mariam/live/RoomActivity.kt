@@ -4730,6 +4730,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
  private var dmWatchJob:Job?=null
  private var dmUnreadDot:View?=null
  private var roomMessagesButton:View?=null
+ private var roomMessagesToolbar:View?=null
  private fun dmPrefs()=getSharedPreferences("MariamLive",MODE_PRIVATE)
  private fun dmSignature(item:JSONObject):String=item.optString("id").ifBlank{item.optString("conversation_id")}+"|"+item.optString("last_message")
  private fun dmOtherOf(item:JSONObject):JSONObject?{
