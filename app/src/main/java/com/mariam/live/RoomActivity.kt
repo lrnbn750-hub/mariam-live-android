@@ -1325,9 +1325,10 @@ class RoomActivity : Activity() {
      isClickable=true;isFocusable=true
      setOnClickListener{onClick()}
     }
-    // Compact right-aligned row, matching the reference: image, inbox, text, heart.
+    // Compact right-aligned row: image, private messages, and text effects.
     val item=LinearLayout.LayoutParams(dp(48),dp(42))
     addView(tool("image","إرفاق صورة"){},item)
+    addView(tool("mail","فتح المحادثات الخاصة"){showRoomMessagesSheet()},item)
     addView(tool("textfx","تنسيق النص"){},item)
    }
    roomMessagesToolbar=messagesToolbar
@@ -1479,21 +1480,7 @@ class RoomActivity : Activity() {
    })
    composer.addView(sendButton,LinearLayout.LayoutParams(dp(40),dp(40)).apply{marginEnd=dp(8)})
    composer.addView(chatInput,LinearLayout.LayoutParams(0,dp(44),1f))
-   val messagesButton=FrameLayout(this@RoomActivity).apply{
-    background=ctrlBg()
-    isClickable=true;isFocusable=true
-    contentDescription="الرسائل"
-    addView(TextView(this@RoomActivity).apply{text="✉";textSize=17f;gravity=Gravity.CENTER;setTextColor(Color.WHITE);includeFontPadding=false},FrameLayout.LayoutParams(-1,-1))
-    val dot=View(this@RoomActivity).apply{
-     background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.rgb(255,59,48));setStroke(dp(1),Color.WHITE)}
-     visibility=View.GONE
-    }
-    dmUnreadDot=dot
-    addView(dot,FrameLayout.LayoutParams(dp(10),dp(10),Gravity.TOP or Gravity.END).apply{topMargin=dp(4);marginEnd=dp(4)})
-    setOnClickListener{showRoomMessagesSheet()}
-   }
-   roomMessagesButton=messagesButton
-   composer.addView(messagesButton,LinearLayout.LayoutParams(dp(36),dp(36)).apply{marginStart=dp(2)})
+   // Private conversations are opened from the accessory toolbar above, not beside the greeting field.
    startDmWatch()
    roomToolsButton=ImageView(this@RoomActivity).apply{
     setImageDrawable(VectorIcon("grid",Color.WHITE,dp(20)))
