@@ -33,6 +33,7 @@ on:
       - feature/bak-live-wealth-level-redesign
       - feature/bak-live-youtube-watch-together-original
       - feature/bak-live-dynamic-gifts-2026-12-04
+      - feature/profile-modern-level-svip-badges
       - fix/vip-display-youtube-base
 
 permissions:
