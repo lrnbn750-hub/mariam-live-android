@@ -85,6 +85,9 @@ class PublicLiveActivity : ComponentActivity() {
     private var useFrontCamera = true
     private var micMuted = false
     private var cameraDisabled = false
+    private var beautyEnabledBeforeLive = true
+    private var beautyStrengthBeforeLive = 0.45f
+    private var beautyFilterBeforeLive = 1 // 0 natural, 1 warm, 2 cool, 3 rose
     private var leaving = false
     private var livePollingJob: Job? = null
     private var heartbeatJob: Job? = null
@@ -526,6 +529,9 @@ class PublicLiveActivity : ComponentActivity() {
         cameraPreview = PreviewView(this).apply {
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
             scaleType = PreviewView.ScaleType.FILL_CENTER
+            // CameraX mirrors the front preview for selfie-style viewing; cancel that
+            // transform so the host sees the same left/right orientation as viewers.
+            scaleX = if (useFrontCamera) -1f else 1f
         }
         frame.addView(cameraPreview, FrameLayout.LayoutParams(-1, -1))
         frame.addView(View(this).apply {
@@ -537,7 +543,9 @@ class PublicLiveActivity : ComponentActivity() {
         topBar.addView(iconButton(Ic.CLOSE, 44, 24, GLASS) { finish() },
             FrameLayout.LayoutParams(dp(44), dp(44), Gravity.LEFT or Gravity.CENTER_VERTICAL).apply { leftMargin = dp(12) })
         topBar.addView(iconButton(Ic.FLIP, 44, 24, GLASS) {
-            useFrontCamera = !useFrontCamera; startCameraPreview()
+            useFrontCamera = !useFrontCamera
+            cameraPreview?.scaleX = if (useFrontCamera) -1f else 1f
+            startCameraPreview()
         }, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.RIGHT or Gravity.CENTER_VERTICAL).apply { rightMargin = dp(12) })
         frame.addView(topBar, FrameLayout.LayoutParams(-1, dp(64), Gravity.TOP))
 
@@ -550,6 +558,10 @@ class PublicLiveActivity : ComponentActivity() {
             ellipsize = TextUtils.TruncateAt.END
             setPadding(dp(18), 0, dp(18), 0); background = pillBg(GLASS, 20)
         }, LinearLayout.LayoutParams(-2, dp(40)).apply { bottomMargin = dp(14) })
+        bottom.addView(actionButton("✨  التجميل والفلاتر") { showPreLiveBeautySettings() }.apply {
+            textSize = 15f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
+            background = pillBg(0xB3222630.toInt(), 24)
+        }, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(10) })
         bottom.addView(actionButton("بدء البث المباشر") { startHost() }.apply {
             textSize = 18f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
             background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
@@ -1506,6 +1518,62 @@ class PublicLiveActivity : ComponentActivity() {
         dialog.show()
     }
 
+    private fun showPreLiveBeautySettings() {
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(8))
+        }
+        val enabledBox = CheckBox(this).apply {
+            text = "تفعيل التجميل أثناء البث"
+            setTextColor(Color.DKGRAY)
+            isChecked = beautyEnabledBeforeLive
+        }
+        val strengthTitle = label("قوة تنعيم البشرة: ${(beautyStrengthBeforeLive * 100).toInt()}%", 14f, Color.DKGRAY)
+        val strength = SeekBar(this).apply {
+            max = 100
+            progress = (beautyStrengthBeforeLive * 100).toInt()
+        }
+        strength.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                strengthTitle.text = "قوة تنعيم البشرة: $progress%"
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+        val filterTitle = label("اختيار الفلتر", 14f, Color.DKGRAY).apply {
+            setPadding(0, dp(12), 0, dp(4))
+        }
+        val filters = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
+        val filterNames = listOf("طبيعي", "دافئ", "بارد", "وردي")
+        filterNames.forEachIndexed { index, name ->
+            filters.addView(RadioButton(this).apply {
+                id = View.generateViewId()
+                text = name
+                setTextColor(Color.DKGRAY)
+                tag = index
+                isChecked = beautyFilterBeforeLive == index
+            })
+        }
+        content.addView(enabledBox)
+        content.addView(strengthTitle)
+        content.addView(strength)
+        content.addView(filterTitle)
+        content.addView(filters)
+        AlertDialog.Builder(this)
+            .setTitle("التجميل والفلاتر")
+            .setView(content)
+            .setPositiveButton("حفظ الإعدادات") { _, _ ->
+                beautyEnabledBeforeLive = enabledBox.isChecked
+                beautyStrengthBeforeLive = strength.progress / 100f
+                beautyFilterBeforeLive = (0 until filters.childCount)
+                    .map { filters.getChildAt(it) as RadioButton }
+                    .firstOrNull { it.isChecked }?.tag as? Int ?: 0
+                Toast.makeText(this, "تم حفظ إعدادات التجميل للبث", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
     // ================= Networking / LiveKit =================
     private fun joinStream(id: String, name: String = "") {
         scope.launch {
@@ -1565,7 +1633,12 @@ class PublicLiveActivity : ComponentActivity() {
         if (host) {
             liveRoom.localParticipant.setMicrophoneEnabled(true)
             // Publish one custom camera track; never create a second default camera.
-            val processor = GpuSoftFocusVideoProcessor(sharedEgl, initialStrength = 0.65f)
+            val processor = GpuSoftFocusVideoProcessor(
+                sharedEgl,
+                initialStrength = beautyStrengthBeforeLive,
+                initialFilter = beautyFilterBeforeLive,
+            )
+            processor.enabled = beautyEnabledBeforeLive
             beautyProcessor = processor
             val cameraTrack = liveRoom.localParticipant.createVideoTrack(
                 name = "BAK-LIVE-CAMERA",
@@ -1848,7 +1921,7 @@ class PublicLiveActivity : ComponentActivity() {
         val view = TextureViewRenderer(this)
         liveRoom.initVideoRenderer(view)
         view.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FILL)
-        view.setMirror(mirror)
+        view.setMirror(false)
         track.addRenderer(view)
         renderer = view; rendererTrack = track
         video.addView(view, FrameLayout.LayoutParams(-1, -1))
