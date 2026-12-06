@@ -4446,7 +4446,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
    setOnClickListener{reportRoomMember(uid,name,dialog)}
   }
   header.addView(reportChip,FrameLayout.LayoutParams(-2,dp(30),Gravity.END or Gravity.TOP))
-  card.addView(header,LinearLayout.LayoutParams(-1,dp(32)))
+  card.addView(header,LinearLayout.LayoutParams(-1,dp(26)))
   val avatar=ImageView(this).apply{
    scaleType=ImageView.ScaleType.CENTER_CROP
    background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.WHITE);setStroke(dp(3),Color.WHITE)}
@@ -4477,7 +4477,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
     Toast.makeText(this@RoomActivity,"تعذر فتح الملف الشخصي",Toast.LENGTH_SHORT).show()
    }
   }
-  root.addView(avatar,FrameLayout.LayoutParams(dp(88),dp(88),Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+  root.addView(avatar,FrameLayout.LayoutParams(dp(82),dp(82),Gravity.TOP or Gravity.CENTER_HORIZONTAL))
   if(member.optInt("svip_level",svipLevelsByUser[uid]?:0)==1){
    root.addView(ImageView(this).apply{
     setImageResource(R.drawable.svip1_gold_avatar_frame)
@@ -4485,13 +4485,13 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
     isClickable=false
     isFocusable=false
     contentDescription="إطار SVIP 1"
-   },FrameLayout.LayoutParams(dp(106),dp(106),Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+   },FrameLayout.LayoutParams(dp(98),dp(98),Gravity.TOP or Gravity.CENTER_HORIZONTAL))
   }
   val nameLabel=label(name,18f,Color.rgb(28,29,33),true).apply{gravity=Gravity.CENTER;maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END}
   val accountLabel=label("ID: $account",12f,Color.rgb(137,140,146)).apply{gravity=Gravity.CENTER;includeFontPadding=false}
-  card.addView(View(this),LinearLayout.LayoutParams(1,dp(30)))
-  card.addView(nameLabel,LinearLayout.LayoutParams(-1,dp(30)))
-  card.addView(accountLabel,LinearLayout.LayoutParams(-1,dp(24)))
+  card.addView(View(this),LinearLayout.LayoutParams(1,dp(8)))
+  card.addView(nameLabel,LinearLayout.LayoutParams(-1,dp(28)))
+  card.addView(accountLabel,LinearLayout.LayoutParams(-1,dp(20)))
   val svipLevel=member.optInt("svip_level",0).coerceIn(0,7)
   val levelColors=memberLevelColors(level)
   val badges=LinearLayout(this).apply{gravity=Gravity.CENTER;layoutDirection=View.LAYOUT_DIRECTION_LTR}
