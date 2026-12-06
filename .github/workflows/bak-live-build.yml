@@ -34,6 +34,7 @@ on:
       - feature/bak-live-youtube-watch-together-original
       - feature/bak-live-dynamic-gifts-2026-12-04
       - feature/profile-modern-level-svip-badges
+      - feature/public-live-beauty-gpu-pipeline
       - fix/vip-display-youtube-base
 
 permissions:
