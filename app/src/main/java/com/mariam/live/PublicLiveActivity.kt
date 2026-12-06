@@ -528,7 +528,7 @@ class PublicLiveActivity : ComponentActivity() {
         val frame = FrameLayout(this)
         cameraPreview = PreviewView(this).apply {
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-            scaleType = PreviewView.ScaleType.FILL_CENTER
+            scaleType = PreviewView.ScaleType.FIT_CENTER
             // CameraX mirrors the front preview for selfie-style viewing; cancel that
             // transform so the host sees the same left/right orientation as viewers.
             scaleX = if (useFrontCamera) -1f else 1f
@@ -1934,7 +1934,7 @@ class PublicLiveActivity : ComponentActivity() {
         clearVideo()
         val view = TextureViewRenderer(this)
         liveRoom.initVideoRenderer(view)
-        view.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FILL)
+        view.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
         view.setMirror(false)
         track.addRenderer(view)
         renderer = view; rendererTrack = track
