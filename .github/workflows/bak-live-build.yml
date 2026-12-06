@@ -90,3 +90,5 @@ jobs:
 # Rebuild after wiring the shared-EGL processed camera track.
 
 # Rebuild after explicit WebRTC initialization before EGL allocation.
+
+# Rebuild after front-camera orientation and live beauty/filter controls.
