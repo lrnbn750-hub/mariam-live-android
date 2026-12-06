@@ -4088,10 +4088,15 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
     if(response.status !in 200..299)throw Exception(response.body.optString("error","تعذر تحديث بيانات الملف"))
     val full=response.body.optJSONObject("user")?:response.body.optJSONObject("profile")?:response.body
     val merged=JSONObject(member.toString())
-    val keys=listOf("user_id","display_name","username","public_id","account_id","avatar_url","profile_image","total_xp","level","bio","svip_level","svip_chat_bubble_asset_url","svip_entry_effect_asset_url","fans_count","fans","followers_count","followersCount","following_count","following","follow_count","followings_count","diamonds_sent","total_diamonds_sent","sent_diamonds","total_sent","diamonds_received","total_diamonds_received","received_diamonds","total_received")
+    val keys=listOf("user_id","display_name","username","public_id","account_id","avatar_url","profile_image","total_xp","level","bio","svip_level","svip_chat_bubble_asset_url","svip_entry_effect_asset_url","fans_count","fans","followers_count","followersCount","following_count","following","follow_count","followings_count","diamonds_sent","total_diamonds_sent","sent_diamonds","total_sent","diamonds_received","total_diamonds_received","received_diamonds","total_received","family_name","familyName","family","family_id","familyId","family_info")
     for(key in keys)if(full.has(key)&&full.opt(key)!=JSONObject.NULL)merged.put(key,full.opt(key))
     val nested=full.optJSONObject("stats")?:full.optJSONObject("statistics")?:full.optJSONObject("profile_stats")
     if(nested!=null)for(key in keys)if(nested.has(key)&&nested.opt(key)!=JSONObject.NULL)merged.put(key,nested.opt(key))
+    val familyObject=full.optJSONObject("family")?:full.optJSONObject("family_info")?:nested?.optJSONObject("family")?:nested?.optJSONObject("family_info")
+    if(familyObject!=null){
+     val familyName=familyObject.optString("name").takeIf{it.isNotBlank()&&it!="null"}?:familyObject.optString("family_name").takeIf{it.isNotBlank()&&it!="null"}
+     if(familyName!=null)merged.put("family_name",familyName)
+    }
     // Some room member snapshots omit SVIP fields; fall back to the cached seat membership.
     val profileSvip=merged.optInt("svip_level",0).coerceIn(0,7)
     val cachedSvip=svipLevelsByUser[uid]?:0
@@ -4492,7 +4497,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   val badges=LinearLayout(this).apply{gravity=Gravity.CENTER;layoutDirection=View.LAYOUT_DIRECTION_LTR}
   val levelBadge=LinearLayout(this).apply{
    orientation=0;gravity=Gravity.CENTER
-   setPadding(dp(16),dp(7),dp(16),dp(7))
+   setPadding(dp(12),dp(5),dp(12),dp(5))
    background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(levelColors[0],levelColors[1],levelColors[2])).apply{
     cornerRadius=dp(18).toFloat()
     setStroke(dp(1),levelColors[3])
@@ -4501,14 +4506,14 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
     setImageResource(R.drawable.ic_profile_level)
     setColorFilter(levelColors[4],PorterDuff.Mode.SRC_IN)
    }
-   addView(levelIcon,LinearLayout.LayoutParams(dp(18),dp(18)).apply{marginEnd=dp(7)})
-   addView(label(if(roomLevelOverride!=null) "Lv.$level" else "LV $level",14f,levelColors[4],true))
+   addView(levelIcon,LinearLayout.LayoutParams(dp(15),dp(15)).apply{marginEnd=dp(5)})
+   addView(label(if(roomLevelOverride!=null) "Lv.$level" else "LV $level",12.5f,levelColors[4],true))
    if(roomLevelOverride!=null) contentDescription="مستوى الغرفة $level"
   }
   badges.addView(levelBadge)
   if(svipLevel in 1..7){
    // Same badge as chat and seats: metal pill + round "S" emblem, colour by SVIP tier.
-   badges.addView(svipBadge(svipLevel,13f,32,false),LinearLayout.LayoutParams(-2,dp(32)).apply{marginStart=dp(8)})
+   badges.addView(svipBadge(svipLevel,11f,27,false),LinearLayout.LayoutParams(-2,dp(27)).apply{marginStart=dp(6)})
   }
   card.addView(badges,LinearLayout.LayoutParams(-1,dp(42)).apply{topMargin=dp(2);bottomMargin=dp(10)})
   val stats=LinearLayout(this).apply{
@@ -4520,8 +4525,8 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
    }
    fun metric(value:String,title:String){
     val col=LinearLayout(this@RoomActivity).apply{orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER;setPadding(dp(4),0,dp(4),0)}
-    col.addView(label(value,17f,Color.rgb(27,29,34),true),LinearLayout.LayoutParams(-2,dp(27)))
-    col.addView(label(title,10f,Color.rgb(151,153,158)),LinearLayout.LayoutParams(-2,dp(21)))
+    col.addView(label(value,19f,Color.rgb(27,29,34),true).apply{typeface=android.graphics.Typeface.create("sans-serif-condensed",android.graphics.Typeface.BOLD);includeFontPadding=false},LinearLayout.LayoutParams(-2,dp(29)))
+    col.addView(label(title,10.5f,Color.rgb(151,153,158)).apply{typeface=android.graphics.Typeface.create("sans-serif",android.graphics.Typeface.NORMAL);includeFontPadding=false},LinearLayout.LayoutParams(-2,dp(20)))
     stats.addView(col,LinearLayout.LayoutParams(0,dp(52),1f))
    }
    // Match the full profile statistics order exactly (left to right).
@@ -4529,7 +4534,14 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
    metric(compactProfileCount(received),"ألماس مستلم")
    metric(compactProfileCount(followers),"متابعون")
    metric(compactProfileCount(fans),"معجبين")
-   card.addView(stats,LinearLayout.LayoutParams(-1,dp(58)).apply{topMargin=dp(6);bottomMargin=dp(14)})
+   card.addView(stats,LinearLayout.LayoutParams(-1,dp(58)).apply{topMargin=dp(6);bottomMargin=dp(4)})
+   val familyName=member.optString("family_name").takeIf{it.isNotBlank()&&it!="null"}?:member.optString("familyName").takeIf{it.isNotBlank()&&it!="null"}?:member.optJSONObject("family")?.optString("name")?.takeIf{it.isNotBlank()&&it!="null"}?:member.optJSONObject("family_info")?.optString("name")?.takeIf{it.isNotBlank()&&it!="null"}
+   if(familyName!=null){
+    val familyTag=LinearLayout(this).apply{gravity=Gravity.CENTER;orientation=LinearLayout.HORIZONTAL;layoutDirection=View.LAYOUT_DIRECTION_RTL;setPadding(dp(12),dp(4),dp(12),dp(4));background=GradientDrawable().apply{setColor(Color.rgb(230,248,243));cornerRadius=dp(14).toFloat();setStroke(dp(1),Color.rgb(185,230,216))}}
+    familyTag.addView(ImageView(this@RoomActivity).apply{setImageResource(R.drawable.ic_profile_family_color);scaleType=ImageView.ScaleType.FIT_CENTER},LinearLayout.LayoutParams(dp(15),dp(15)).apply{marginStart=dp(5)})
+    familyTag.addView(label(familyName,11.5f,Color.rgb(35,145,111),true).apply{maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END})
+    card.addView(familyTag,LinearLayout.LayoutParams(-2,dp(27)).apply{gravity=Gravity.CENTER_HORIZONTAL;bottomMargin=dp(10)})
+   }else{card.addView(View(this),LinearLayout.LayoutParams(1,dp(8)))}
    val actions=LinearLayout(this).apply{gravity=Gravity.CENTER;layoutDirection=View.LAYOUT_DIRECTION_LTR}
   fun actionButton(title:String,color:Int,textColor:Int=Color.WHITE,click:(TextView)->Unit):TextView{
    return label(title,14f,textColor,true).apply{
