@@ -1315,8 +1315,8 @@ class RoomActivity : Activity() {
    // Composer accessory strip: camera, private messages (envelope), text effects, and reactions.
    val messagesToolbar=LinearLayout(this@RoomActivity).apply{
     orientation=LinearLayout.HORIZONTAL
-    gravity=Gravity.CENTER_VERTICAL or Gravity.END
-    layoutDirection=View.LAYOUT_DIRECTION_RTL
+    gravity=Gravity.CENTER_VERTICAL or Gravity.RIGHT
+    layoutDirection=View.LAYOUT_DIRECTION_LTR
     setPadding(dp(20),dp(4),dp(20),0)
     background=composerPanelBg()
     visibility=View.GONE
@@ -1523,8 +1523,14 @@ class RoomActivity : Activity() {
  private fun setComposerPanelExpanded(e:Boolean){
   roomMessagesToolbar?.visibility=if(e)View.VISIBLE else View.GONE
   // Apply visibility even if the optional white panel has not been attached yet.
-  if(::micControl.isInitialized)micControl.visibility=if(e)View.GONE else if(isSeated)View.VISIBLE else View.GONE
-  if(::roomGiftButton.isInitialized)roomGiftButton.visibility=if(e)View.GONE else View.VISIBLE
+  if(::micControl.isInitialized){micControl.clearAnimation();micControl.visibility=if(e)View.GONE else if(isSeated)View.VISIBLE else View.GONE}
+  if(::roomGiftButton.isInitialized){
+   roomGiftButton.clearAnimation()
+   roomGiftButton.animate().cancel()
+   roomGiftButton.isEnabled=!e
+   roomGiftButton.alpha=if(e)0f else 1f
+   roomGiftButton.visibility=if(e)View.GONE else View.VISIBLE
+  }
   if(::cameraControl.isInitialized)cameraControl.visibility=if(e)View.GONE else if(roomMode=="camera" && isSeated && canPublishVideo)View.VISIBLE else View.GONE
   val panel=roomComposerPanel?:return
   var p=panel.parent
@@ -1548,9 +1554,10 @@ class RoomActivity : Activity() {
   // Keep immersive mode while typing; the IME inset listener moves the composer.
   window.setSoftInputMode(if(Build.VERSION.SDK_INT>=30) android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING else android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
   chatIcon.visibility=View.GONE
-  micControl.visibility=View.GONE
+  micControl.clearAnimation();micControl.visibility=View.GONE
   cameraControl.visibility=View.GONE
-  roomGiftButton.visibility=View.GONE
+  roomGiftButton.clearAnimation();roomGiftButton.animate().cancel()
+  roomGiftButton.isEnabled=false;roomGiftButton.alpha=0f;roomGiftButton.visibility=View.GONE
   roomToolsButton.visibility=View.GONE
   roomMessagesButton?.visibility=View.GONE
   setComposerPanelExpanded(true)
@@ -1572,7 +1579,7 @@ class RoomActivity : Activity() {
   chatIcon.visibility=View.VISIBLE
   micControl.visibility=if(isSeated)View.VISIBLE else View.GONE
   cameraControl.visibility=if(roomMode=="camera" && isSeated && canPublishVideo)View.VISIBLE else View.GONE
-  roomGiftButton.visibility=View.VISIBLE
+  roomGiftButton.isEnabled=true;roomGiftButton.alpha=1f;roomGiftButton.visibility=View.VISIBLE
   roomToolsButton.visibility=View.VISIBLE
   roomMessagesButton?.visibility=View.VISIBLE
   setComposerPanelExpanded(false)
@@ -1598,7 +1605,7 @@ class RoomActivity : Activity() {
   chatIcon.visibility=View.VISIBLE
   micControl.visibility=if(isSeated)View.VISIBLE else View.GONE
   cameraControl.visibility=if(roomMode=="camera" && isSeated && canPublishVideo)View.VISIBLE else View.GONE
-  roomGiftButton.visibility=View.VISIBLE
+  roomGiftButton.isEnabled=true;roomGiftButton.alpha=1f;roomGiftButton.visibility=View.VISIBLE
   roomToolsButton.visibility=View.VISIBLE
   roomMessagesButton?.visibility=View.VISIBLE
   setComposerPanelExpanded(false)
@@ -2175,7 +2182,7 @@ class RoomActivity : Activity() {
     }
     mic.visibility=View.GONE
     if(::micControl.isInitialized){micControl.visibility=if(composerExpanded)View.GONE else if(isSeated)View.VISIBLE else View.GONE;refreshMicControl()}
-    if(::roomGiftButton.isInitialized)roomGiftButton.visibility=if(composerExpanded)View.GONE else View.VISIBLE
+    if(::roomGiftButton.isInitialized){roomGiftButton.clearAnimation();roomGiftButton.isEnabled=!composerExpanded;roomGiftButton.alpha=if(composerExpanded)0f else 1f;roomGiftButton.visibility=if(composerExpanded)View.GONE else View.VISIBLE}
     if(::cameraControl.isInitialized)cameraControl.visibility=if(!composerExpanded && roomMode=="camera" && isSeated && canPublishVideo)View.VISIBLE else View.GONE
     musicButton.visibility=if(isOwner && connected)View.VISIBLE else View.GONE
     if(seatsNeedRedraw){
