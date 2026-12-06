@@ -29,6 +29,7 @@ import java.util.concurrent.atomic.AtomicReference
 class GpuSoftFocusVideoProcessor(
     eglBase: EglBase,
     initialStrength: Float = 0.0f,
+    initialFilter: Int = 0,
 ) : NoDropVideoProcessor() {
 
     private val targetSink = AtomicReference<VideoSink?>()
@@ -38,7 +39,7 @@ class GpuSoftFocusVideoProcessor(
         eglBase.eglBaseContext,
     )
     private val outputSurface = Surface(helper.surfaceTexture)
-    private val drawer = SoftFocusGlDrawer(initialStrength)
+    private val drawer = SoftFocusGlDrawer(initialStrength, initialFilter)
     private val renderer = EglRenderer("BAKLive-GpuSoftFocus").apply {
         init(eglBase.eglBaseContext, EglBase.CONFIG_PLAIN, drawer)
         createEglSurface(outputSurface)
@@ -51,6 +52,12 @@ class GpuSoftFocusVideoProcessor(
         get() = drawer.strength
         set(value) {
             drawer.strength = value.coerceIn(0f, 1f)
+        }
+
+    var filterMode: Int
+        get() = drawer.filterMode
+        set(value) {
+            drawer.filterMode = value.coerceIn(0, 3)
         }
 
     override fun setSink(sink: VideoSink?) {
@@ -104,9 +111,11 @@ class GpuSoftFocusVideoProcessor(
         targetSink.set(null)
     }
 
-    private class SoftFocusGlDrawer(initialStrength: Float) : RendererCommon.GlDrawer {
+    private class SoftFocusGlDrawer(initialStrength: Float, initialFilter: Int = 0) : RendererCommon.GlDrawer {
         @Volatile
         var strength: Float = initialStrength.coerceIn(0f, 1f)
+        @Volatile
+        var filterMode: Int = initialFilter.coerceIn(0, 3)
 
         private val fallback = GlRectDrawer()
         private var shader: GlShader? = null
@@ -116,6 +125,7 @@ class GpuSoftFocusVideoProcessor(
         private var textureLocation = -1
         private var texelLocation = -1
         private var amountLocation = -1
+        private var filterLocation = -1
 
         private val vertices: FloatBuffer = directBuffer(
             floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f),
@@ -150,6 +160,7 @@ class GpuSoftFocusVideoProcessor(
             GLES20.glUniformMatrix4fv(matrixLocation, 1, false, texMatrix, 0)
             GLES20.glUniform2f(texelLocation, 1f / frameWidth.coerceAtLeast(1), 1f / frameHeight.coerceAtLeast(1))
             GLES20.glUniform1f(amountLocation, strength)
+            GLES20.glUniform1i(filterLocation, filterMode)
 
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
             GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, oesTextureId)
@@ -203,6 +214,7 @@ class GpuSoftFocusVideoProcessor(
                 uniform samplerExternalOES camera;
                 uniform vec2 texel;
                 uniform float amount;
+                uniform int filterMode;
                 void main() {
                     vec4 center = texture2D(camera, uv);
                     vec3 blur = center.rgb * 0.28;
@@ -214,7 +226,21 @@ class GpuSoftFocusVideoProcessor(
                     blur += texture2D(camera, uv - texel).rgb * 0.06;
                     blur += texture2D(camera, uv + vec2(texel.x, -texel.y)).rgb * 0.06;
                     blur += texture2D(camera, uv + vec2(-texel.x, texel.y)).rgb * 0.06;
-                    gl_FragColor = vec4(mix(center.rgb, blur, amount * 0.42), center.a);
+                    vec3 color = mix(center.rgb, blur, amount * 0.42);
+                    if (filterMode == 1) {
+                        color.r *= 1.045;
+                        color.g *= 1.010;
+                        color.b *= 0.965;
+                    } else if (filterMode == 2) {
+                        color.r *= 0.965;
+                        color.g *= 1.005;
+                        color.b *= 1.045;
+                    } else if (filterMode == 3) {
+                        color.r *= 1.035;
+                        color.g *= 0.985;
+                        color.b *= 1.015;
+                    }
+                    gl_FragColor = vec4(clamp(color, 0.0, 1.0), center.a);
                 }
             """.trimIndent()
             val compiled = GlShader(vertex, fragment)
@@ -225,6 +251,7 @@ class GpuSoftFocusVideoProcessor(
             textureLocation = compiled.getUniformLocation("camera")
             texelLocation = compiled.getUniformLocation("texel")
             amountLocation = compiled.getUniformLocation("amount")
+            filterLocation = compiled.getUniformLocation("filterMode")
         }
 
         override fun release() {
