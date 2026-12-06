@@ -1315,9 +1315,9 @@ class RoomActivity : Activity() {
    // Composer accessory strip: camera, private messages (envelope), text effects, and reactions.
    val messagesToolbar=LinearLayout(this@RoomActivity).apply{
     orientation=LinearLayout.HORIZONTAL
-    gravity=Gravity.CENTER_VERTICAL
-    layoutDirection=View.LAYOUT_DIRECTION_LTR
-    setPadding(dp(12),dp(4),dp(12),0)
+    gravity=Gravity.CENTER_VERTICAL or Gravity.END
+    layoutDirection=View.LAYOUT_DIRECTION_RTL
+    setPadding(dp(20),dp(4),dp(20),0)
     background=composerPanelBg()
     visibility=View.GONE
     fun tool(kind:String,description:String,onClick:()->Unit)=ComposerIconView(this@RoomActivity,kind).apply{
@@ -1325,10 +1325,12 @@ class RoomActivity : Activity() {
      isClickable=true;isFocusable=true
      setOnClickListener{onClick()}
     }
-    addView(tool("image","إرفاق صورة"){},LinearLayout.LayoutParams(0,dp(42),1f))
-    // Envelope -> private chats. The keyboard is closed first so the sheet opens cleanly.
-    addView(tool("mail","فتح المحادثات الخاصة"){collapseRoomComposer();showRoomMessagesSheet()},LinearLayout.LayoutParams(0,dp(42),1f))
-    addView(tool("textfx","تنسيق النص"){},LinearLayout.LayoutParams(0,dp(42),1f))
+    // Compact right-aligned row, matching the reference: image, inbox, text, heart.
+    val item=LinearLayout.LayoutParams(dp(54),dp(42))
+    addView(tool("image","إرفاق صورة"){},item)
+    addView(tool("mail","فتح المحادثات الخاصة"){collapseRoomComposer();showRoomMessagesSheet()},item)
+    addView(tool("textfx","تنسيق النص"){},item)
+    addView(tool("heart","التفاعلات"){},item)
    }
    roomMessagesToolbar=messagesToolbar
    val composer=LinearLayout(this@RoomActivity).apply{
@@ -1523,7 +1525,7 @@ class RoomActivity : Activity() {
   val panel=roomComposerPanel?:return
   roomMessagesToolbar?.visibility=if(e)View.VISIBLE else View.GONE
   // Keep the expanded keyboard composer clean: hide room mic and gift controls.
-  if(::micControl.isInitialized)micControl.visibility=if(e)View.GONE else View.VISIBLE
+  if(::micControl.isInitialized)micControl.visibility=if(e)View.GONE else if(isSeated)View.VISIBLE else View.GONE
   if(::roomGiftButton.isInitialized)roomGiftButton.visibility=if(e)View.GONE else View.VISIBLE
   if(::cameraControl.isInitialized)cameraControl.visibility=if(e)View.GONE else if(roomMode=="camera" && isSeated && canPublishVideo)View.VISIBLE else View.GONE
   var p=panel.parent
@@ -5374,6 +5376,8 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
 
  private fun refreshMicControl(){
   if(!::micControl.isInitialized)return
+  // Never let asynchronous room-state refreshes resurrect the mic while typing.
+  micControl.visibility=if(composerExpanded)View.GONE else if(isSeated)View.VISIBLE else View.GONE
   micControl.setImageDrawable(VectorIcon(if(microphoneEnabled)"mic" else "mic_off",Color.WHITE,dp(18)))
   micControl.background=if(microphoneEnabled)ctrlBg() else ctrlBg(danger=true)
   micControl.contentDescription=if(microphoneEnabled)"إيقاف المايك" else "تشغيل المايك"
