@@ -215,30 +215,54 @@ class GpuSoftFocusVideoProcessor(
                 uniform vec2 texel;
                 uniform float amount;
                 uniform int filterMode;
+                float luminance(vec3 c) {
+                    return dot(c, vec3(0.299, 0.587, 0.114));
+                }
                 void main() {
                     vec4 center = texture2D(camera, uv);
-                    vec3 blur = center.rgb * 0.28;
-                    blur += texture2D(camera, uv + vec2(texel.x, 0.0)).rgb * 0.12;
-                    blur += texture2D(camera, uv - vec2(texel.x, 0.0)).rgb * 0.12;
-                    blur += texture2D(camera, uv + vec2(0.0, texel.y)).rgb * 0.12;
-                    blur += texture2D(camera, uv - vec2(0.0, texel.y)).rgb * 0.12;
-                    blur += texture2D(camera, uv + texel).rgb * 0.06;
-                    blur += texture2D(camera, uv - texel).rgb * 0.06;
-                    blur += texture2D(camera, uv + vec2(texel.x, -texel.y)).rgb * 0.06;
-                    blur += texture2D(camera, uv + vec2(-texel.x, texel.y)).rgb * 0.06;
-                    vec3 color = mix(center.rgb, blur, amount * 0.42);
+                    float centerLum = luminance(center.rgb);
+                    vec3 sum = center.rgb * 0.36;
+                    float total = 0.36;
+
+                    vec2 offsets[8];
+                    offsets[0] = vec2(texel.x, 0.0);
+                    offsets[1] = vec2(-texel.x, 0.0);
+                    offsets[2] = vec2(0.0, texel.y);
+                    offsets[3] = vec2(0.0, -texel.y);
+                    offsets[4] = vec2(texel.x, texel.y);
+                    offsets[5] = vec2(-texel.x, -texel.y);
+                    offsets[6] = vec2(texel.x, -texel.y);
+                    offsets[7] = vec2(-texel.x, texel.y);
+
+                    for (int i = 0; i < 8; i++) {
+                        vec3 sampleColor = texture2D(camera, uv + offsets[i]).rgb;
+                        float difference = abs(luminance(sampleColor) - centerLum);
+                        float edgeWeight = 1.0 - smoothstep(0.025, 0.16, difference);
+                        float spatialWeight = (i < 4) ? 0.10 : 0.06;
+                        float weight = spatialWeight * edgeWeight;
+                        sum += sampleColor * weight;
+                        total += weight;
+                    }
+
+                    vec3 smoothSkin = sum / max(total, 0.001);
+                    // Keep eyes, eyebrows, lips and other strong edges sharper.
+                    float skinLike = 1.0 - smoothstep(0.035, 0.20,
+                        abs(centerLum - luminance(smoothSkin)));
+                    float blendAmount = amount * 0.58 * mix(0.45, 1.0, skinLike);
+                    vec3 color = mix(center.rgb, smoothSkin, blendAmount);
+
                     if (filterMode == 1) {
-                        color.r *= 1.045;
-                        color.g *= 1.010;
-                        color.b *= 0.965;
-                    } else if (filterMode == 2) {
-                        color.r *= 0.965;
-                        color.g *= 1.005;
-                        color.b *= 1.045;
-                    } else if (filterMode == 3) {
                         color.r *= 1.035;
-                        color.g *= 0.985;
-                        color.b *= 1.015;
+                        color.g *= 1.012;
+                        color.b *= 0.985;
+                    } else if (filterMode == 2) {
+                        color.r *= 0.985;
+                        color.g *= 1.005;
+                        color.b *= 1.025;
+                    } else if (filterMode == 3) {
+                        color.r *= 1.025;
+                        color.g *= 0.995;
+                        color.b *= 1.010;
                     }
                     gl_FragColor = vec4(clamp(color, 0.0, 1.0), center.a);
                 }
