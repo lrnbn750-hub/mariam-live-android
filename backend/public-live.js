@@ -584,6 +584,7 @@ module.exports = function registerPublicLiveRoutes(app, db, authenticateToken) {
   // Return the authenticated host's current PK (invitation or running match).
   app.get("/api/public-live/pk/current", authenticateToken, async (req, res) => {
     try {
+      await db.query("UPDATE live_pk_matches SET status='expired',completed_at=NOW() WHERE status='pending' AND invited_at<=NOW()-INTERVAL '30 seconds'");
       const result = await db.query(
         `SELECT m.*,sa.livekit_room_name AS room_a,sb.livekit_room_name AS room_b,
                 sa.title AS title_a,sb.title AS title_b,
@@ -697,7 +698,9 @@ module.exports = function registerPublicLiveRoutes(app, db, authenticateToken) {
         [matchId]
       );
       const match = await db.query(
-        `SELECT m.*,sa.livekit_room_name AS room_a,sb.livekit_room_name AS room_b
+        `SELECT m.*,sa.livekit_room_name AS room_a,sb.livekit_room_name AS room_b,
+                (EXTRACT(EPOCH FROM m.starts_at)*1000)::bigint AS starts_at_ms,
+                (EXTRACT(EPOCH FROM m.ends_at)*1000)::bigint AS ends_at_ms
          FROM live_pk_matches m
          JOIN live_streams sa ON sa.id=m.stream_a_id
          JOIN live_streams sb ON sb.id=m.stream_b_id
