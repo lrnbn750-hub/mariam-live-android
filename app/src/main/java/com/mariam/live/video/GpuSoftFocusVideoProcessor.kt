@@ -80,7 +80,7 @@ class GpuSoftFocusVideoProcessor(
 
     override fun onFrameCaptured(frame: VideoFrame) {
         if (isDisposed.get()) return
-        if (!enabled || strength <= 0f) {
+        if (!enabled || (strength <= 0f && filterMode == 0)) {
             targetSink.get()?.onFrame(frame)
             return
         }
