@@ -1370,6 +1370,19 @@ class PublicLiveActivity : ComponentActivity() {
         Toast.makeText(this, if (processor.enabled) "تم تشغيل تنعيم الصورة" else "تم إيقاف تنعيم الصورة", Toast.LENGTH_SHORT).show()
     }
 
+    private fun showLiveFilterDialog() {
+        val processor = beautyProcessor ?: return
+        val names = arrayOf("طبيعي", "دافئ", "بارد", "وردي")
+        AlertDialog.Builder(this)
+            .setTitle("فلتر البث")
+            .setSingleChoiceItems(names, processor.filterMode) { dialog, which ->
+                processor.filterMode = which
+                dialog.dismiss()
+            }
+            .setNegativeButton("إغلاق", null)
+            .show()
+    }
+
     private fun showBeautyStrengthDialog() {
         val processor = beautyProcessor ?: return
         val content = LinearLayout(this).apply {
@@ -1501,8 +1514,9 @@ class PublicLiveActivity : ComponentActivity() {
         if (isHost) {
             row(if (micMuted) "تشغيل المايك" else "إيقاف المايك") { toggleMic() }
             row(if (cameraDisabled) "تشغيل الكاميرا" else "إيقاف الكاميرا") { toggleCamera() }
-            row(if (beautyProcessor?.enabled == true) "إيقاف تنعيم الصورة" else "تشغيل تنعيم الصورة") { toggleBeautyFilter() }
-            row("قوة تنعيم الصورة") { showBeautyStrengthDialog() }
+            row(if (beautyProcessor?.enabled == true) "إيقاف التجميل" else "تشغيل التجميل") { toggleBeautyFilter() }
+            row("قوة تنعيم البشرة") { showBeautyStrengthDialog() }
+            row("تغيير فلتر اللون") { showLiveFilterDialog() }
             row("إدارة المشاهدين") { showPublicModerationTargets() }
             row("إنهاء البث", 0xFFFF5252.toInt()) { onClosePressed() }
         } else {
