@@ -4515,7 +4515,6 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
    // Same badge as chat and seats: metal pill + round "S" emblem, colour by SVIP tier.
    badges.addView(svipBadge(svipLevel,11f,27,false),LinearLayout.LayoutParams(-2,dp(27)).apply{marginStart=dp(6)})
   }
-  card.addView(badges,LinearLayout.LayoutParams(-1,dp(42)).apply{topMargin=dp(2);bottomMargin=dp(10)})
   val stats=LinearLayout(this).apply{
     orientation=LinearLayout.HORIZONTAL
     gravity=Gravity.CENTER
@@ -4535,6 +4534,8 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
    metric(compactProfileCount(followers),"متابعون")
    metric(compactProfileCount(fans),"معجبين")
    card.addView(stats,LinearLayout.LayoutParams(-1,dp(58)).apply{topMargin=dp(6);bottomMargin=dp(4)})
+   // Profile badges sit directly below the four account statistics, as requested.
+   card.addView(badges,LinearLayout.LayoutParams(-1,dp(36)).apply{topMargin=dp(2);bottomMargin=dp(6)})
    val familyName=member.optString("family_name").takeIf{it.isNotBlank()&&it!="null"}?:member.optString("familyName").takeIf{it.isNotBlank()&&it!="null"}?:member.optJSONObject("family")?.optString("name")?.takeIf{it.isNotBlank()&&it!="null"}?:member.optJSONObject("family_info")?.optString("name")?.takeIf{it.isNotBlank()&&it!="null"}
    if(familyName!=null){
     val familyTag=LinearLayout(this).apply{gravity=Gravity.CENTER;orientation=LinearLayout.HORIZONTAL;layoutDirection=View.LAYOUT_DIRECTION_RTL;setPadding(dp(12),dp(4),dp(12),dp(4));background=GradientDrawable().apply{setColor(Color.rgb(230,248,243));cornerRadius=dp(14).toFloat();setStroke(dp(1),Color.rgb(185,230,216))}}
