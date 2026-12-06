@@ -4533,9 +4533,9 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
    metric(compactProfileCount(received),"ألماس مستلم")
    metric(compactProfileCount(followers),"متابعون")
    metric(compactProfileCount(fans),"معجبين")
-   // Match the reference profile hierarchy: badges first, then the four statistics.
-   card.addView(badges,LinearLayout.LayoutParams(-1,dp(32)).apply{topMargin=dp(5);bottomMargin=dp(5)})
-   card.addView(stats,LinearLayout.LayoutParams(-1,dp(58)).apply{topMargin=dp(2);bottomMargin=dp(4)})
+   // Match the reference profile hierarchy: four statistics first, then level and SVIP badges.
+   card.addView(stats,LinearLayout.LayoutParams(-1,dp(58)).apply{topMargin=dp(7);bottomMargin=dp(4)})
+   card.addView(badges,LinearLayout.LayoutParams(-1,dp(32)).apply{topMargin=dp(3);bottomMargin=dp(5)})
    val familyName=member.optString("family_name").takeIf{it.isNotBlank()&&it!="null"}?:member.optString("familyName").takeIf{it.isNotBlank()&&it!="null"}?:member.optJSONObject("family")?.optString("name")?.takeIf{it.isNotBlank()&&it!="null"}?:member.optJSONObject("family_info")?.optString("name")?.takeIf{it.isNotBlank()&&it!="null"}
    if(familyName!=null){
     val familyTag=LinearLayout(this).apply{gravity=Gravity.CENTER;orientation=LinearLayout.HORIZONTAL;layoutDirection=View.LAYOUT_DIRECTION_RTL;setPadding(dp(12),dp(4),dp(12),dp(4));background=GradientDrawable().apply{setColor(Color.rgb(230,248,243));cornerRadius=dp(14).toFloat();setStroke(dp(1),Color.rgb(185,230,216))}}
