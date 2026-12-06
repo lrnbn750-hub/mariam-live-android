@@ -997,7 +997,8 @@ class RoomActivity : Activity() {
   when(event.actionMasked){
    MotionEvent.ACTION_DOWN->{
     dismissComposerFromOutsideTap(event.rawX,event.rawY)
-    swipeDownX=event.rawX    swipeDownY=event.rawY
+    swipeDownX=event.rawX
+    swipeDownY=event.rawY
     // Room switching is allowed only when the gesture starts above the chat panel.
     // A touch that starts on a comment is always owned by the chat ScrollView.
     val chatTop=if(::chatPanel.isInitialized){
@@ -1996,7 +1997,8 @@ class RoomActivity : Activity() {
  private fun loadSeats(){
   if(roomId.isBlank())return
   if(seatsInFlight){seatsPending=true;return}
-  seatsInFlight=true  scope.launch{
+  seatsInFlight=true
+  scope.launch{
    try{
     val r=withContext(Dispatchers.IO){AuthApi.get("/api/voice-rooms/$roomId/seats",authToken)}
     if(r.status==403 || r.status==404){
@@ -3537,6 +3539,14 @@ class RoomActivity : Activity() {
   comboView=null;comboRing=null;comboCountText=null;comboGift=null;comboCount=0
   v?.animate()?.alpha(0f)?.scaleX(0.6f)?.scaleY(0.6f)?.setDuration(200)?.withEndAction{(v.parent as? android.view.ViewGroup)?.removeView(v)}?.start()
  }
+ private fun releaseGiftLottieView(view:LottieAnimationView){
+  try{
+   view.cancelAnimation()
+   (view.parent as? ViewGroup)?.removeView(view)
+   view.setImageDrawable(null)
+  }catch(_:Exception){}
+ }
+
  /** Poll the authenticated room gift feed and animate only newly committed events. */
  private fun startRoomGiftWatch(){
   giftPoll?.cancel()
@@ -3994,7 +4004,8 @@ private suspend fun loadSvipPublicProfile(userId:String){
      root.addView(ScrollView(this@RoomActivity).apply{overScrollMode=View.OVER_SCROLL_NEVER;addView(list)},LinearLayout.LayoutParams(-1,dp(340)))
      root.addView(label("إغلاق",13f,Color.WHITE,true).apply{
       background=glassBg(40,20,60);setPadding(0,dp(10),0,dp(10));setOnClickListener{dialog.dismiss()}
-     },LinearLayout.LayoutParams(-1,dp(42)).apply{topMargin=dp(8)})     presentSheet(dialog,root)
+     },LinearLayout.LayoutParams(-1,dp(42)).apply{topMargin=dp(8)})
+     presentSheet(dialog,root)
     }catch(e:Exception){Toast.makeText(this@RoomActivity,e.message?:"تعذر تحميل قائمة القيود",Toast.LENGTH_LONG).show()}
    }
   }
@@ -4993,7 +5004,8 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
    cell.addView(box,LinearLayout.LayoutParams(dp(58),dp(58)))
    cell.addView(label(t.title,10.5f,Color.rgb(52,56,64),false).apply{
     maxLines=2;setPadding(dp(2),dp(6),dp(2),0)
-   },LinearLayout.LayoutParams(-1,-2))   rowLayout!!.addView(cell,LinearLayout.LayoutParams(0,-2,1f))
+   },LinearLayout.LayoutParams(-1,-2))
+   rowLayout!!.addView(cell,LinearLayout.LayoutParams(0,-2,1f))
   }
   val remainder=tools.size%columns
   if(remainder!=0)repeat(columns-remainder){rowLayout!!.addView(View(this),LinearLayout.LayoutParams(0,1,1f))}
