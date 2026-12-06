@@ -1326,11 +1326,10 @@ class RoomActivity : Activity() {
      setOnClickListener{onClick()}
     }
     // Compact right-aligned row, matching the reference: image, inbox, text, heart.
-    val item=LinearLayout.LayoutParams(dp(54),dp(42))
+    val item=LinearLayout.LayoutParams(dp(48),dp(42))
     addView(tool("image","إرفاق صورة"){},item)
     addView(tool("mail","فتح المحادثات الخاصة"){collapseRoomComposer();showRoomMessagesSheet()},item)
     addView(tool("textfx","تنسيق النص"){},item)
-    addView(tool("heart","التفاعلات"){},item)
    }
    roomMessagesToolbar=messagesToolbar
    val composer=LinearLayout(this@RoomActivity).apply{
@@ -1522,12 +1521,12 @@ class RoomActivity : Activity() {
  }
  /** White full-width sheet (toolbar + input + stickers) while typing, exactly like the reference screenshot. */
  private fun setComposerPanelExpanded(e:Boolean){
-  val panel=roomComposerPanel?:return
   roomMessagesToolbar?.visibility=if(e)View.VISIBLE else View.GONE
-  // Keep the expanded keyboard composer clean: hide room mic and gift controls.
+  // Apply visibility even if the optional white panel has not been attached yet.
   if(::micControl.isInitialized)micControl.visibility=if(e)View.GONE else if(isSeated)View.VISIBLE else View.GONE
   if(::roomGiftButton.isInitialized)roomGiftButton.visibility=if(e)View.GONE else View.VISIBLE
   if(::cameraControl.isInitialized)cameraControl.visibility=if(e)View.GONE else if(roomMode=="camera" && isSeated && canPublishVideo)View.VISIBLE else View.GONE
+  val panel=roomComposerPanel?:return
   var p=panel.parent
   while(p is ViewGroup){p.clipChildren=false;p.clipToPadding=false;p=p.parent}
   (panel.layoutParams as LinearLayout.LayoutParams).apply{
@@ -1571,7 +1570,7 @@ class RoomActivity : Activity() {
   chatInput.visibility=View.GONE
   sendButton.visibility=View.GONE
   chatIcon.visibility=View.VISIBLE
-  micControl.visibility=View.VISIBLE
+  micControl.visibility=if(isSeated)View.VISIBLE else View.GONE
   cameraControl.visibility=if(roomMode=="camera" && isSeated && canPublishVideo)View.VISIBLE else View.GONE
   roomGiftButton.visibility=View.VISIBLE
   roomToolsButton.visibility=View.VISIBLE
@@ -2175,8 +2174,9 @@ class RoomActivity : Activity() {
      }
     }
     mic.visibility=View.GONE
-    if(::micControl.isInitialized){micControl.visibility=if(isSeated)View.VISIBLE else View.GONE;refreshMicControl()}
-    if(::cameraControl.isInitialized)cameraControl.visibility=if(roomMode=="camera" && isSeated && canPublishVideo)View.VISIBLE else View.GONE
+    if(::micControl.isInitialized){micControl.visibility=if(composerExpanded)View.GONE else if(isSeated)View.VISIBLE else View.GONE;refreshMicControl()}
+    if(::roomGiftButton.isInitialized)roomGiftButton.visibility=if(composerExpanded)View.GONE else View.VISIBLE
+    if(::cameraControl.isInitialized)cameraControl.visibility=if(!composerExpanded && roomMode=="camera" && isSeated && canPublishVideo)View.VISIBLE else View.GONE
     musicButton.visibility=if(isOwner && connected)View.VISIBLE else View.GONE
     if(seatsNeedRedraw){
      lastSeatRenderSignature=seatRenderSignature
