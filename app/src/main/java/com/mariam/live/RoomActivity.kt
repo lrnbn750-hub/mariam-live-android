@@ -4477,7 +4477,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
     Toast.makeText(this@RoomActivity,"تعذر فتح الملف الشخصي",Toast.LENGTH_SHORT).show()
    }
   }
-  root.addView(avatar,FrameLayout.LayoutParams(dp(104),dp(104),Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+  root.addView(avatar,FrameLayout.LayoutParams(dp(88),dp(88),Gravity.TOP or Gravity.CENTER_HORIZONTAL))
   if(member.optInt("svip_level",svipLevelsByUser[uid]?:0)==1){
    root.addView(ImageView(this).apply{
     setImageResource(R.drawable.svip1_gold_avatar_frame)
@@ -4485,13 +4485,13 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
     isClickable=false
     isFocusable=false
     contentDescription="إطار SVIP 1"
-   },FrameLayout.LayoutParams(dp(124),dp(124),Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+   },FrameLayout.LayoutParams(dp(106),dp(106),Gravity.TOP or Gravity.CENTER_HORIZONTAL))
   }
-  val nameLabel=label(name,21f,Color.rgb(28,29,33),true).apply{gravity=Gravity.CENTER}
-  val accountLabel=label("ID: $account",13f,Color.rgb(137,140,146)).apply{gravity=Gravity.CENTER}
-  card.addView(View(this),LinearLayout.LayoutParams(1,dp(48)))
-  card.addView(nameLabel,LinearLayout.LayoutParams(-1,dp(36)))
-  card.addView(accountLabel,LinearLayout.LayoutParams(-1,dp(28)))
+  val nameLabel=label(name,18f,Color.rgb(28,29,33),true).apply{gravity=Gravity.CENTER;maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END}
+  val accountLabel=label("ID: $account",12f,Color.rgb(137,140,146)).apply{gravity=Gravity.CENTER;includeFontPadding=false}
+  card.addView(View(this),LinearLayout.LayoutParams(1,dp(30)))
+  card.addView(nameLabel,LinearLayout.LayoutParams(-1,dp(30)))
+  card.addView(accountLabel,LinearLayout.LayoutParams(-1,dp(24)))
   val svipLevel=member.optInt("svip_level",0).coerceIn(0,7)
   val levelColors=memberLevelColors(level)
   val badges=LinearLayout(this).apply{gravity=Gravity.CENTER;layoutDirection=View.LAYOUT_DIRECTION_LTR}
@@ -4533,9 +4533,9 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
    metric(compactProfileCount(received),"ألماس مستلم")
    metric(compactProfileCount(followers),"متابعون")
    metric(compactProfileCount(fans),"معجبين")
-   card.addView(stats,LinearLayout.LayoutParams(-1,dp(58)).apply{topMargin=dp(6);bottomMargin=dp(4)})
-   // Profile badges sit directly below the four account statistics, as requested.
-   card.addView(badges,LinearLayout.LayoutParams(-1,dp(36)).apply{topMargin=dp(2);bottomMargin=dp(6)})
+   // Match the reference profile hierarchy: badges first, then the four statistics.
+   card.addView(badges,LinearLayout.LayoutParams(-1,dp(32)).apply{topMargin=dp(5);bottomMargin=dp(5)})
+   card.addView(stats,LinearLayout.LayoutParams(-1,dp(58)).apply{topMargin=dp(2);bottomMargin=dp(4)})
    val familyName=member.optString("family_name").takeIf{it.isNotBlank()&&it!="null"}?:member.optString("familyName").takeIf{it.isNotBlank()&&it!="null"}?:member.optJSONObject("family")?.optString("name")?.takeIf{it.isNotBlank()&&it!="null"}?:member.optJSONObject("family_info")?.optString("name")?.takeIf{it.isNotBlank()&&it!="null"}
    if(familyName!=null){
     val familyTag=LinearLayout(this).apply{gravity=Gravity.CENTER;orientation=LinearLayout.HORIZONTAL;layoutDirection=View.LAYOUT_DIRECTION_RTL;setPadding(dp(12),dp(4),dp(12),dp(4));background=GradientDrawable().apply{setColor(Color.rgb(230,248,243));cornerRadius=dp(14).toFloat();setStroke(dp(1),Color.rgb(185,230,216))}}
