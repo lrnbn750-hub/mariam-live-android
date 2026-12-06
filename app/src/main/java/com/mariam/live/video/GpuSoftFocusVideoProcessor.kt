@@ -47,7 +47,6 @@ class GpuSoftFocusVideoProcessor(
     @Volatile
     var enabled: Boolean = false
 
-    @Volatile
     var strength: Float
         get() = drawer.strength
         set(value) {
