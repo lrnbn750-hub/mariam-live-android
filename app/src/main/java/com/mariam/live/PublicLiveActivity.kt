@@ -1970,7 +1970,7 @@ class PublicLiveActivity : ComponentActivity() {
         if (state == "active" || state == "countdown" || state == "completed") {
             val timer = label(timeText, 23f, if (remaining <= 30 && state == "active") PINK else Color.WHITE).apply {
                 gravity = Gravity.CENTER
-                typeface = Typeface.MONOSPACE or Typeface.BOLD
+                typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
                 setPadding(0, dp(2), 0, dp(5))
             }
             panel.addView(timer)
