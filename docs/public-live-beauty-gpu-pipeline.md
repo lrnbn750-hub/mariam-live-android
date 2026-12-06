@@ -47,3 +47,18 @@ The SDK source at tag `v2.30.0` exposes `LocalParticipant.createVideoTrack(..., 
 ## Decision after follow-up inspection
 
 Do not add a speculative Kotlin VideoProcessor or wire GPUPixel raw callbacks into the publisher. The next implementation prerequisite is a native EGL/OpenGL bridge that accepts the incoming WebRTC OES/RGB texture plus transform matrix, runs the beauty filters on the same/shared GL context, and returns a reference-counted WebRTC-compatible texture buffer without per-frame RGBA readback. If that bridge cannot be implemented and tested against the pinned LiveKit WebRTC fork, select a beauty engine that exposes a documented WebRTC texture processor instead of weakening the live path with CPU copies.
+## LiveKit v2.30.0 API verification — publishing lifecycle
+
+Source checked directly at LiveKit Android tag v2.30.0:
+
+- `LocalParticipant.createVideoTrack(name, options, videoProcessor)` creates a camera-backed `LocalVideoTrack` and attaches the processor.
+- `LocalParticipant.publishVideoTrack(track)` is the explicit publication API. The documented warning is important: publish the custom camera track before calling `setCameraEnabled`, or LiveKit may create a competing default camera capturer.
+- `LocalVideoTrack.start()` and `startCapture()` are separate lifecycle operations; `stopCapture()`, `stop()`, and `dispose()` must be handled on leave/failure. The processor also needs deterministic cleanup.
+- `VideoProcessor` is a `VideoSink`/processor pipeline with `onCapturerStarted`, `onCapturerStopped`, `onFrameCaptured`, and `setSink`. `ChainVideoProcessor` shows the intended sink-forwarding pattern.
+- LiveKit's `VirtualBackgroundVideoProcessor` proves the SDK's GPU route can use the SDK's `EglBase`, `SurfaceTextureHelper`, `EglRenderer`, and a sink to send processed frames back into the publishing pipeline. It also shows frame retain/release and serialized processing are essential.
+
+## Consequence for BAK LIVE integration
+
+The host connection currently connects, enables microphone, then calls `setCameraEnabled(true)` and reads the default publication. A safe custom-track migration must replace that camera-enable block as one atomic lifecycle: create the custom track with processor, start it, publish it, then attach the same track to the host renderer. The camera toggle must mute/unmute that publication rather than invoking the default camera path. Leave/error handling must stop capture and dispose processor/track. Viewer behavior remains subscription to the same published CAMERA source.
+
+Do not implement this migration until the native GPU processor can be compiled and exercised. The inspected LiveKit background processor uses an intermediate `SurfaceTexture`/EGL render route and demonstrates the correct SDK primitives, but it does not provide beauty filters or prove GPUPixel interop. A GPU processor implementation still needs to preserve input transform, frame rotation/timestamp, and reference-count ownership.
