@@ -1894,7 +1894,7 @@ class PublicLiveActivity : ComponentActivity() {
             while (isActive && connected && streamId.isNotBlank() && !leaving) {
                 try {
                     val response = withContext(Dispatchers.IO) {
-                        AuthApi.get("/api/public-live/pk/current", authToken)
+                        AuthApi.get("/api/public-live/pk/current?stream_id=$streamId", authToken)
                     }
                     if (response.status in 200..299) {
                         val match = response.body.optJSONObject("match")
