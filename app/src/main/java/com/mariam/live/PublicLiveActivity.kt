@@ -1928,61 +1928,147 @@ class PublicLiveActivity : ComponentActivity() {
         val layer = overlay ?: return
         if (isFinishing || isDestroyed) return
         removePKPanel()
+
         val state = match.optString("status")
-        val a = match.optLong("score_a")
-        val b = match.optLong("score_b")
-        val mineA = match.optString("host_a_id") == hostUserId
-        val opponent = if (mineA) match.optString("name_b", "المنافس") else match.optString("name_a", "المنافس")
+        val scoreA = match.optLong("score_a").coerceAtLeast(0L)
+        val scoreB = match.optLong("score_b").coerceAtLeast(0L)
+        val nameA = match.optString("name_a").takeIf { it.isNotBlank() && it != "null" } ?: "المتسابق الأول"
+        val nameB = match.optString("name_b").takeIf { it.isNotBlank() && it != "null" } ?: "المتسابق الثاني"
+        val endMs = match.optLong("ends_at_ms", 0L)
+        val startMs = match.optLong("starts_at_ms", 0L)
+        val remaining = when (state) {
+            "countdown" -> ((startMs - System.currentTimeMillis()).coerceAtLeast(0) / 1000)
+            "active" -> ((endMs - System.currentTimeMillis()).coerceAtLeast(0) / 1000)
+            else -> 0L
+        }
+        val timeText = if (state == "completed") "00:00"
+            else String.format("%02d:%02d", remaining / 60, remaining % 60)
+
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(dp(14), dp(10), dp(14), dp(10))
-            background = pillBg(0xE6201825.toInt(), 18)
-            elevation = dp(12).toFloat()
+            setPadding(dp(12), dp(9), dp(12), dp(10))
+            background = pillBg(0xE91A1025.toInt(), 18)
+            elevation = dp(14).toFloat()
         }
+
         val title = when (state) {
-            "pending" -> "دعوة PK من $opponent"
+            "pending" -> "دعوة تحدّي PK"
             "countdown" -> "استعد للتحدّي"
-            "active" -> "PK مباشر • $opponent"
+            "active" -> "PK مباشر"
             "completed" -> "انتهى التحدّي"
             "rejected" -> "تم رفض دعوة PK"
             "expired" -> "انتهت صلاحية الدعوة"
             "cancelled" -> "تم إلغاء التحدّي"
             else -> "تحدّي PK"
         }
-        panel.addView(label(title, 15f, GOLD).apply { typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER })
+        panel.addView(label(title, 14f, GOLD).apply {
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+        })
+
         if (state == "active" || state == "countdown" || state == "completed") {
-            panel.addView(label("$a   :   $b", 24f, Color.WHITE).apply {
-                gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
+            val timer = label(timeText, 23f, if (remaining <= 30 && state == "active") PINK else Color.WHITE).apply {
+                gravity = Gravity.CENTER
+                typeface = Typeface.MONOSPACE or Typeface.BOLD
+                setPadding(0, dp(2), 0, dp(5))
+            }
+            panel.addView(timer)
+
+            val scoreRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val leftScore = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+            }
+            leftScore.addView(label(nameA, 12f, 0xFFFFA4D0.toInt()).apply {
+                gravity = Gravity.CENTER
+                maxLines = 1
             })
-            val endMs = match.optLong("ends_at_ms", 0L)
-            val startMs = match.optLong("starts_at_ms", 0L)
-            val remaining = if (state == "countdown") ((startMs - System.currentTimeMillis()).coerceAtLeast(0) / 1000)
-                else if (state == "active") ((endMs - System.currentTimeMillis()).coerceAtLeast(0) / 1000) else 0
-            val timeText = if (state == "completed") "00:00" else String.format("%02d:%02d", remaining / 60, remaining % 60)
-            panel.addView(label(timeText, 28f, if (remaining <= 30 && state == "active") PINK else Color.WHITE).apply {
-                gravity = Gravity.CENTER; typeface = Typeface.MONOSPACE
+            leftScore.addView(label("%,d".format(scoreA), 20f, Color.WHITE).apply {
+                gravity = Gravity.CENTER
+                typeface = Typeface.DEFAULT_BOLD
             })
+            val rightScore = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+            }
+            rightScore.addView(label(nameB, 12f, 0xFF78E9FF.toInt()).apply {
+                gravity = Gravity.CENTER
+                maxLines = 1
+            })
+            rightScore.addView(label("%,d".format(scoreB), 20f, Color.WHITE).apply {
+                gravity = Gravity.CENTER
+                typeface = Typeface.DEFAULT_BOLD
+            })
+            scoreRow.addView(leftScore, LinearLayout.LayoutParams(0, -2, 1f))
+            scoreRow.addView(label("VS", 11f, GOLD).apply {
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+            }, LinearLayout.LayoutParams(dp(34), -2))
+            scoreRow.addView(rightScore, LinearLayout.LayoutParams(0, -2, 1f))
+            panel.addView(scoreRow)
+
+            val total = (scoreA + scoreB).coerceAtLeast(1L)
+            val leftFraction = (scoreA.toDouble() / total.toDouble()).toFloat().coerceIn(0f, 1f)
+            val progress = FrameLayout(this).apply {
+                background = pillBg(0x55FFFFFF, 5)
+                clipToOutline = true
+            }
+            val leftFill = View(this).apply {
+                background = pillBg(0xFFFF3D91.toInt(), 5)
+            }
+            val rightFill = View(this).apply {
+                background = pillBg(0xFF00CFE8.toInt(), 5)
+            }
+            progress.addView(leftFill, FrameLayout.LayoutParams(0, -1, Gravity.LEFT))
+            progress.addView(rightFill, FrameLayout.LayoutParams(0, -1, Gravity.RIGHT))
+            panel.addView(progress, LinearLayout.LayoutParams(-1, dp(9)).apply {
+                topMargin = dp(7)
+            })
+            progress.post {
+                if (progress.width > 0) {
+                    val leftWidth = (progress.width * leftFraction).toInt()
+                    leftFill.layoutParams = FrameLayout.LayoutParams(leftWidth, -1, Gravity.LEFT)
+                    rightFill.layoutParams = FrameLayout.LayoutParams(progress.width - leftWidth, -1, Gravity.RIGHT)
+                }
+            }
+
             if (state == "completed") {
                 val winner = match.optString("winner_user_id")
                 val result = when {
                     winner.isBlank() || winner == "null" -> "تعادل"
-                    winner == match.optString("host_a_id") -> match.optString("name_a", "الطرف الأول") + " فاز"
-                    else -> match.optString("name_b", "الطرف الثاني") + " فاز"
+                    winner == match.optString("host_a_id") -> "$nameA فاز بالتحدّي"
+                    else -> "$nameB فاز بالتحدّي"
                 }
-                panel.addView(label(result, 16f, GOLD).apply { gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD })
+                panel.addView(label(result, 15f, GOLD).apply {
+                    gravity = Gravity.CENTER
+                    typeface = Typeface.DEFAULT_BOLD
+                    setPadding(0, dp(7), 0, 0)
+                })
             }
         }
+
         if (state == "pending" && match.optString("host_b_id") == hostUserId) {
             val actions = LinearLayout(this).apply { gravity = Gravity.CENTER }
-            actions.addView(actionButton("قبول") { answerPK(match.optString("id"), true) }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(6) })
-            actions.addView(actionButton("رفض") { answerPK(match.optString("id"), false) }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginStart = dp(6) })
+            actions.addView(actionButton("قبول") { answerPK(match.optString("id"), true) },
+                LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(6) })
+            actions.addView(actionButton("رفض") { answerPK(match.optString("id"), false) },
+                LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginStart = dp(6) })
             panel.addView(actions)
         } else if (state == "pending") {
-            panel.addView(label("بانتظار قبول الطرف الثاني", 12f, Color.LTGRAY).apply { gravity = Gravity.CENTER })
+            panel.addView(label("بانتظار قبول الطرف الثاني", 12f, Color.LTGRAY).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, dp(5), 0, 0)
+            })
         }
+
         layer.addView(panel, FrameLayout.LayoutParams(-1, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
-            leftMargin = dp(52); rightMargin = dp(52); topMargin = dp(118)
+            leftMargin = dp(12)
+            rightMargin = dp(12)
+            topMargin = dp(104)
         })
         pkPanel = panel
     }
