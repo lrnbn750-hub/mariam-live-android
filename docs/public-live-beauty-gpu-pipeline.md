@@ -35,3 +35,15 @@ The SDK source at tag `v2.30.0` exposes `LocalParticipant.createVideoTrack(..., 
 - Do not replace the current camera publisher until the custom track is proven to publish and clean up correctly.
 - Do not advertise beauty controls as functional until remote viewers confirm the effect.
 - Keep this work isolated on `feature/public-live-beauty-gpu-pipeline` until Android CI and device validation pass.
+## Follow-up source inspection (2026-12-06)
+
+- The app's current connect() path is confirmed to call setCameraEnabled(true) and then obtain the default camera publication. A custom processor cannot be attached to that already-created default track; the host path must explicitly create, start, and publish a processed camera track instead.
+- LiveKit's Android processor model forwards VideoFrame objects through a VideoSink. A frame buffer may be a TextureBuffer (OES/RGB texture) or I420. Texture buffers carry both a texture id and a sampling transform matrix; any GPU processor must honor both and preserve rotation/timestamp and reference-count ownership.
+- LiveKit's own virtual-background processor demonstrates a supported GPU output pattern using a shared EglBase context, SurfaceTextureHelper, an EGL renderer and a sink receiving processed frames. This is a useful integration reference, not a drop-in beauty processor.
+- GPUPixel's documented raw-data input accepts RGBA/BGRA only. Its raw-data output returns RGBA/I420 bytes. The public input/output documentation explicitly requires converting YUV to RGBA before raw input. That route is not a zero-copy WebRTC texture path.
+- Therefore, the current GPUPixel Android raw callback adapter is not approved for live publishing: it would require texture readback / CPU pixel transfer or a separate native GL interop implementation. No such direct TextureBuffer/OES input and WebRTC-compatible texture output adapter has been verified in the inspected Android port.
+- The PublicLiveActivity host and viewer renderers are separate consumers of the same published track. Once a custom track exists, local preview should render that track (rather than a second CameraX preview) so the host sees the same processed frames as remote viewers. The current setMirror(true) is a renderer presentation choice and should not be mistaken for a change to outgoing frame pixels.
+
+## Decision after follow-up inspection
+
+Do not add a speculative Kotlin VideoProcessor or wire GPUPixel raw callbacks into the publisher. The next implementation prerequisite is a native EGL/OpenGL bridge that accepts the incoming WebRTC OES/RGB texture plus transform matrix, runs the beauty filters on the same/shared GL context, and returns a reference-counted WebRTC-compatible texture buffer without per-frame RGBA readback. If that bridge cannot be implemented and tested against the pinned LiveKit WebRTC fork, select a beauty engine that exposes a documented WebRTC texture processor instead of weakening the live path with CPU copies.
