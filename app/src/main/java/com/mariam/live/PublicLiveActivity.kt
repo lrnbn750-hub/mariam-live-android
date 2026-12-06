@@ -38,14 +38,18 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import io.livekit.android.LiveKit
+import io.livekit.android.LiveKitOverrides
 import io.livekit.android.events.RoomEvent
 import io.livekit.android.events.collect
 import io.livekit.android.renderer.TextureViewRenderer
 import io.livekit.android.room.Room
 import io.livekit.android.room.track.Track
+import io.livekit.android.room.track.LocalVideoTrack
 import io.livekit.android.room.track.VideoTrack
 import kotlinx.coroutines.*
 import livekit.org.webrtc.RendererCommon
+import livekit.org.webrtc.EglBase
+import com.mariam.live.video.GpuSoftFocusVideoProcessor
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -59,6 +63,9 @@ class PublicLiveActivity : ComponentActivity() {
     private lateinit var categorySpinner: Spinner
     private lateinit var announcementSwitch: Switch
     private var room: Room? = null
+    private var liveVideoEglBase: EglBase? = null
+    private var beautyProcessor: GpuSoftFocusVideoProcessor? = null
+    private var hostCameraTrack: LocalVideoTrack? = null
     private var renderer: TextureViewRenderer? = null
     private var rendererTrack: VideoTrack? = null
     private var streamId = ""
@@ -1342,6 +1349,39 @@ class PublicLiveActivity : ComponentActivity() {
         }
     }
 
+    private fun toggleBeautyFilter() {
+        val processor = beautyProcessor ?: run {
+            Toast.makeText(this, "فلتر الكاميرا متاح للمضيف فقط", Toast.LENGTH_SHORT).show()
+            return
+        }
+        processor.enabled = !processor.enabled
+        Toast.makeText(this, if (processor.enabled) "تم تشغيل تنعيم الصورة" else "تم إيقاف تنعيم الصورة", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun showBeautyStrengthDialog() {
+        val processor = beautyProcessor ?: return
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(12), dp(22), dp(8))
+        }
+        val valueLabel = label("القوة: ${(processor.strength * 100).toInt()}%", 14f, Color.DKGRAY)
+        val slider = SeekBar(this).apply {
+            max = 100
+            progress = (processor.strength * 100).toInt()
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    processor.strength = progress / 100f
+                    valueLabel.text = "القوة: $progress%"
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            })
+        }
+        content.addView(valueLabel)
+        content.addView(slider)
+        AlertDialog.Builder(this).setTitle("تنعيم الصورة").setView(content).setPositiveButton("تم", null).show()
+    }
+
     private fun toggleComposer() {
         val row = composerRow ?: return
         if (row.visibility == View.VISIBLE) { hideComposer(); return }
@@ -1449,6 +1489,8 @@ class PublicLiveActivity : ComponentActivity() {
         if (isHost) {
             row(if (micMuted) "تشغيل المايك" else "إيقاف المايك") { toggleMic() }
             row(if (cameraDisabled) "تشغيل الكاميرا" else "إيقاف الكاميرا") { toggleCamera() }
+            row(if (beautyProcessor?.enabled == true) "إيقاف تنعيم الصورة" else "تشغيل تنعيم الصورة") { toggleBeautyFilter() }
+            row("قوة تنعيم الصورة") { showBeautyStrengthDialog() }
             row("إدارة المشاهدين") { showPublicModerationTargets() }
             row("إنهاء البث", 0xFFFF5252.toInt()) { onClosePressed() }
         } else {
@@ -1497,7 +1539,13 @@ class PublicLiveActivity : ComponentActivity() {
 
     private suspend fun connect(serverUrl: String, token: String, host: Boolean) {
         isHost = host
-        val liveRoom = LiveKit.create(applicationContext)
+        // LiveKit and the outgoing processor share one EGL context.
+        val sharedEgl = EglBase.create()
+        liveVideoEglBase = sharedEgl
+        val liveRoom = LiveKit.create(
+            applicationContext,
+            overrides = LiveKitOverrides(eglBase = sharedEgl),
+        )
         room = liveRoom
         scope.launch {
             liveRoom.events.collect { event ->
@@ -1515,9 +1563,27 @@ class PublicLiveActivity : ComponentActivity() {
         connected = true
         if (host) {
             liveRoom.localParticipant.setMicrophoneEnabled(true)
-            liveRoom.localParticipant.setCameraEnabled(true)
-            val localTrack = liveRoom.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track as? VideoTrack
-            if (localTrack != null) showVideo(localTrack, true)
+            // Publish one custom camera track; never create a second default camera.
+            val processor = GpuSoftFocusVideoProcessor(sharedEgl, initialStrength = 0.65f)
+            beautyProcessor = processor
+            val cameraTrack = liveRoom.localParticipant.createVideoTrack(
+                name = "BAK-LIVE-CAMERA",
+                videoProcessor = processor,
+            )
+            hostCameraTrack = cameraTrack
+            cameraTrack.start()
+            cameraTrack.startCapture()
+            val published = liveRoom.localParticipant.publishVideoTrack(cameraTrack)
+            if (!published) {
+                cameraTrack.stopCapture()
+                cameraTrack.stop()
+                cameraTrack.dispose()
+                hostCameraTrack = null
+                processor.dispose()
+                beautyProcessor = null
+                throw IllegalStateException("تعذر نشر كاميرا البث")
+            }
+            showVideo(cameraTrack, true)
         }
         status.visibility = View.GONE
         startLivePolling()
@@ -1811,10 +1877,22 @@ class PublicLiveActivity : ComponentActivity() {
                 }
             } catch (_: Exception) {}
             try { room?.disconnect() } catch (_: Exception) {}
+            releaseHostVideoPipeline()
             connected = false
             streamId = ""
             finish()
         }
+    }
+
+    private fun releaseHostVideoPipeline() {
+        try { hostCameraTrack?.stopCapture() } catch (_: Exception) {}
+        try { hostCameraTrack?.stop() } catch (_: Exception) {}
+        try { hostCameraTrack?.dispose() } catch (_: Exception) {}
+        hostCameraTrack = null
+        try { beautyProcessor?.dispose() } catch (_: Exception) {}
+        beautyProcessor = null
+        try { liveVideoEglBase?.release() } catch (_: Exception) {}
+        liveVideoEglBase = null
     }
 
     @Deprecated("Deprecated in Android")
@@ -1845,6 +1923,7 @@ class PublicLiveActivity : ComponentActivity() {
         giftPollingJob?.cancel()
         clearVideo(); cameraProvider?.unbindAll(); scope.cancel()
         if (connected) try { room?.disconnect() } catch (_: Exception) {}
+        releaseHostVideoPipeline()
         super.onDestroy()
     }
 }
