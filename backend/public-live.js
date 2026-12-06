@@ -581,6 +581,32 @@ module.exports = function registerPublicLiveRoutes(app, db, authenticateToken) {
     }
   });
 
+  // Return the authenticated host's current PK (invitation or running match).
+  app.get("/api/public-live/pk/current", authenticateToken, async (req, res) => {
+    try {
+      const result = await db.query(
+        `SELECT m.*,sa.livekit_room_name AS room_a,sb.livekit_room_name AS room_b,
+                sa.title AS title_a,sb.title AS title_b,
+                COALESCE(pa.display_name,ua.username) AS name_a,
+                COALESCE(pb.display_name,ub.username) AS name_b
+         FROM live_pk_matches m
+         JOIN live_streams sa ON sa.id=m.stream_a_id
+         JOIN live_streams sb ON sb.id=m.stream_b_id
+         JOIN users ua ON ua.id=m.host_a_id JOIN users ub ON ub.id=m.host_b_id
+         LEFT JOIN user_profiles pa ON pa.user_id=ua.id
+         LEFT JOIN user_profiles pb ON pb.user_id=ub.id
+         WHERE (m.host_a_id=$1 OR m.host_b_id=$1)
+           AND m.status IN ('pending','countdown','active')
+         ORDER BY m.created_at DESC LIMIT 1`,
+        [req.userId]
+      );
+      return res.json({ match: result.rows[0] || null });
+    } catch (error) {
+      console.error("Current PK:", error.message);
+      return fail(res, 500, "Could not load current PK");
+    }
+  });
+
   // PK invitation: each host keeps their original public stream. Viewers subscribe
   // to both room names while the matchup is active; no voice room is involved.
   app.post("/api/public-live/pk/invite", authenticateToken, async (req, res) => {
