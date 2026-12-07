@@ -681,6 +681,49 @@ module.exports = function registerPublicLiveRoutes(app, db, authenticateToken) {
     }
   });
 
+  app.post("/api/public-live/pk/:matchId/cancel", authenticateToken, async (req, res) => {
+    const matchId = req.params.matchId;
+    if (!validId(matchId)) return fail(res, 400, "Invalid PK ID");
+    try {
+      const result = await db.query(
+        `UPDATE live_pk_matches
+         SET status='cancelled',completed_at=NOW()
+         WHERE id=$1 AND host_a_id=$2 AND status='pending'
+         RETURNING id,status,completed_at`,
+        [matchId, req.userId]
+      );
+      if (!result.rows.length) return fail(res, 404, "Pending PK invitation not found");
+      return res.json({ ok: true, match: result.rows[0] });
+    } catch (error) {
+      console.error("Cancel PK invite:", error.message);
+      return fail(res, 500, "Could not cancel PK invitation");
+    }
+  });
+
+  app.post("/api/public-live/pk/:matchId/end", authenticateToken, async (req, res) => {
+    const matchId = req.params.matchId;
+    if (!validId(matchId)) return fail(res, 400, "Invalid PK ID");
+    try {
+      const result = await db.query(
+        `UPDATE live_pk_matches
+         SET status='completed',completed_at=NOW(),
+             winner_user_id=CASE
+               WHEN score_a>score_b THEN host_a_id
+               WHEN score_b>score_a THEN host_b_id
+               ELSE NULL END
+         WHERE id=$1 AND (host_a_id=$2 OR host_b_id=$2)
+           AND status IN ('countdown','active')
+         RETURNING id,status,score_a,score_b,winner_user_id,completed_at`,
+        [matchId, req.userId]
+      );
+      if (!result.rows.length) return fail(res, 404, "Active PK match not found or not owned by this user");
+      return res.json({ ok: true, match: result.rows[0] });
+    } catch (error) {
+      console.error("End PK:", error.message);
+      return fail(res, 500, "Could not end PK");
+    }
+  });
+
   // Issue read-only LiveKit credentials for both rooms in an accepted PK match.
   app.post("/api/public-live/pk/:matchId/join", authenticateToken, async (req, res) => {
     const matchId = req.params.matchId;
