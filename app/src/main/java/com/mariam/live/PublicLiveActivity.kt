@@ -122,7 +122,6 @@ class PublicLiveActivity : ComponentActivity() {
     private var publicGiftFeedInitialized = false
     private var pkPollingJob: Job? = null
     private var pkMatchId = ""
-    private var pkPanel: LinearLayout? = null
 
     // ---- live screen views ----
     private lateinit var viewerCountLabel: TextView
@@ -1187,7 +1186,7 @@ class PublicLiveActivity : ComponentActivity() {
                     text = "PK"; textSize = 24f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD_ITALIC)
                     setTextColor(0xFFFFC107.toInt()); setShadowLayer(4f, 0f, 2f, 0xFF7A3E00.toInt()); gravity = Gravity.CENTER
                 }, FrameLayout.LayoutParams(-2, -1, Gravity.CENTER))
-                setOnClickListener { if (pkMatchId.isBlank()) choosePKOpponent() else refreshPKState() }
+                setOnClickListener { onPKButton() }
             }, LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(8) })
             l.addView(iconButton(Ic.LINK, 46, 30) { comingSoon() }, LinearLayout.LayoutParams(dp(46), dp(46)))
             barFrame.addView(l, FrameLayout.LayoutParams(-2, -2, Gravity.LEFT or Gravity.CENTER_VERTICAL))
@@ -1898,9 +1897,29 @@ class PublicLiveActivity : ComponentActivity() {
         else -> "$n th"
     }
 
-    // ================= PK challenge =================
+    // =====================================================================
+    //                     PK CHALLENGE  (v2 - professional)
+    //  invite -> accept -> 3..2..1 -> 5:00 split screen + score bar -> result
+    // =====================================================================
+    private val PK_INVITE_TIMEOUT_MS = 30_000L
+    private val PK_DURATION_SECONDS = 300          // 5 minutes
+    private var pkHud: PKHud? = null
+    private var pkClockOffsetMs = 0L               // server clock - device clock
+    private var pkDismissedFor = ""                // match id whose result/notice was already closed
+    private var pkLastMatch: JSONObject? = null
+    private var pkAudioTrack: io.livekit.android.room.track.RemoteAudioTrack? = null
+    private var pkOpponentMuted = false
+    private var pkTickJob: Job? = null
+
+    private fun pkNow() = System.currentTimeMillis() + pkClockOffsetMs
+    private fun pkTopPx() = maxOf((resources.displayMetrics.heightPixels * 0.175f).toInt(), dp(150))
+    private fun pkHeightPx() = (resources.displayMetrics.heightPixels * 0.375f).toInt()
+    private fun pkClean(v: String?): String? = v?.takeIf { it.isNotBlank() && it != "null" }
+
+    // ---------------------------------------------------------------- polling
     private fun startPKPolling() {
         pkPollingJob?.cancel()
+        pkTickJob?.cancel()
         pkPollingJob = scope.launch {
             while (isActive && connected && streamId.isNotBlank() && !leaving) {
                 try {
@@ -1908,37 +1927,67 @@ class PublicLiveActivity : ComponentActivity() {
                         AuthApi.get("/api/public-live/pk/current?stream_id=$streamId", authToken)
                     }
                     if (response.status in 200..299) {
+                        val serverNow = response.body.optLong("server_now_ms", 0L)
+                        if (serverNow > 0) pkClockOffsetMs = serverNow - System.currentTimeMillis()
                         val match = response.body.optJSONObject("match")
-                        if (match == null) {
-                            pkMatchId = ""
-                            removePKPanel()
-                        } else {
-                            pkMatchId = match.optString("id")
-                            val status = match.optString("status")
-                            if (status == "countdown" || status == "active") {
-                                val detail = withContext(Dispatchers.IO) {
-                                    AuthApi.get("/api/public-live/pk/$pkMatchId?stream_id=$streamId", authToken)
-                                }
-                                val current = if (detail.status in 200..299) detail.body.optJSONObject("match") ?: match else match
-                                renderPKPanel(current)
-                                if (status == "active") connectPKOpponent(current)
-                            } else {
-                                disconnectPKOpponent()
-                                renderPKPanel(match)
-                            }
-                        }
+                        if (match == null) pkTeardown() else handlePKMatch(match)
                     }
                 } catch (_: CancellationException) { return@launch }
                 catch (_: Exception) { }
-                delay(1500)
+                delay(if (pkMatchId.isNotBlank()) 1000L else 2000L)
+            }
+        }
+        // Local ticker: smooth countdown / timer without waiting for the network.
+        pkTickJob = scope.launch {
+            while (isActive) {
+                try { pkHud?.tick() } catch (_: Exception) { }
+                delay(250)
             }
         }
     }
 
+    private suspend fun handlePKMatch(summary: JSONObject) {
+        val id = summary.optString("id")
+        val status = summary.optString("status")
+        val terminal = status in listOf("completed", "rejected", "expired", "cancelled")
+        if (terminal && pkDismissedFor == id) { pkTeardown(); return }
+
+        var match = summary
+        if (status == "countdown" || status == "active" || status == "completed") {
+            val detail = withContext(Dispatchers.IO) {
+                AuthApi.get("/api/public-live/pk/$id?stream_id=$streamId", authToken)
+            }
+            if (detail.status in 200..299) match = detail.body.optJSONObject("match") ?: summary
+        }
+        pkMatchId = id
+        pkLastMatch = match
+
+        // Pre-connect the opponent camera during the 3-2-1 so the video is ready at 00.
+        if (status == "countdown" || status == "active" || status == "completed") connectPKOpponent(match)
+        else disconnectPKOpponent()
+
+        applyPKSplitLayout(status == "active" || status == "completed")
+        renderPKPanel(match)
+    }
+
+    private fun pkTeardown() {
+        pkMatchId = ""
+        pkLastMatch = null
+        removePKPanel()
+        disconnectPKOpponent()
+    }
+
+    fun pkDismiss(matchId: String) {
+        pkDismissedFor = matchId
+        pkTeardown()
+    }
+
+    // ---------------------------------------------------- opponent video room
     private fun connectPKOpponent(match: JSONObject) {
         val matchId = match.optString("id")
         if (matchId.isBlank() || matchId == "null" || pkConnectedMatchId == matchId) return
         if (pkRoom != null) disconnectPKOpponent()
+        pkConnectedMatchId = matchId
         scope.launch {
             try {
                 val credentials = withContext(Dispatchers.IO) {
@@ -1952,15 +2001,23 @@ class PublicLiveActivity : ComponentActivity() {
                 val egl = liveVideoEglBase ?: EglBase.create().also { liveVideoEglBase = it }
                 val other = LiveKit.create(applicationContext, overrides = LiveKitOverrides(eglBase = egl))
                 pkRoom = other
-                pkConnectedMatchId = matchId
                 scope.launch {
                     other.events.collect { event ->
                         when (event) {
                             is RoomEvent.TrackSubscribed -> {
-                                val track = event.track as? VideoTrack
-                                if (track != null && event.publication.source == Track.Source.CAMERA) runOnUiThread { showPKVideo(track) }
+                                val t = event.track
+                                if (t is VideoTrack && event.publication.source == Track.Source.CAMERA) runOnUiThread { showPKVideo(t) }
+                                if (t is io.livekit.android.room.track.RemoteAudioTrack) {
+                                    pkAudioTrack = t
+                                    try { t.setVolume(if (pkOpponentMuted) 0.0 else 1.0) } catch (_: Exception) { }
+                                }
                             }
-                            is RoomEvent.TrackUnsubscribed -> if (event.track === pkRendererTrack) runOnUiThread { clearPKVideo() }
+                            is RoomEvent.TrackUnsubscribed -> {
+                                if (event.track === pkRendererTrack) runOnUiThread { clearPKVideo() }
+                                if (event.track === pkAudioTrack) pkAudioTrack = null
+                            }
+                            // Lost connection -> let the poller reconnect on its next tick.
+                            is RoomEvent.Disconnected -> if (pkRoom === other) pkConnectedMatchId = ""
                             else -> Unit
                         }
                     }
@@ -1968,8 +2025,6 @@ class PublicLiveActivity : ComponentActivity() {
                 other.connect(server, opponentToken)
                 other.localParticipant.setMicrophoneEnabled(false)
                 other.localParticipant.setCameraEnabled(false)
-                pkVideoContainer?.visibility = View.VISIBLE
-                applyPKSplitLayout(true)
             } catch (e: Exception) {
                 disconnectPKOpponent()
                 Toast.makeText(this@PublicLiveActivity, e.message ?: "تعذر عرض كاميرا المنافس", Toast.LENGTH_SHORT).show()
@@ -1987,7 +2042,8 @@ class PublicLiveActivity : ComponentActivity() {
         track.addRenderer(view)
         pkRenderer = view
         pkRendererTrack = track
-        container.addView(view, FrameLayout.LayoutParams(-1, -1))
+        container.findViewWithTag<View>("pk_ph")?.let { container.removeView(it) }
+        container.addView(view, 0, FrameLayout.LayoutParams(-1, -1))
     }
 
     private fun clearPKVideo() {
@@ -1999,183 +2055,432 @@ class PublicLiveActivity : ComponentActivity() {
         pkRendererTrack = null
     }
 
+    /** Left half = my stream, right half = opponent, same geometry as the reference design. */
     private fun applyPKSplitLayout(enabled: Boolean) {
         val container = pkVideoContainer ?: return
         if (!enabled) {
             video.layoutParams = FrameLayout.LayoutParams(-1, -1)
             container.layoutParams = FrameLayout.LayoutParams(0, 0)
             container.visibility = View.GONE
+            renderer?.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
+            video.requestLayout(); container.requestLayout()
             return
         }
-        val width = resources.displayMetrics.widthPixels / 2
-        val height = (resources.displayMetrics.heightPixels * 0.48f).toInt()
-        video.layoutParams = FrameLayout.LayoutParams(width, height, Gravity.TOP or Gravity.LEFT)
-        container.layoutParams = FrameLayout.LayoutParams(width, height, Gravity.TOP or Gravity.RIGHT)
+        val half = resources.displayMetrics.widthPixels / 2
+        val top = pkTopPx()
+        val h = pkHeightPx()
+        video.layoutParams = FrameLayout.LayoutParams(half, h, Gravity.TOP or Gravity.LEFT).apply { topMargin = top }
+        container.layoutParams = FrameLayout.LayoutParams(half, h, Gravity.TOP or Gravity.RIGHT).apply { topMargin = top }
         container.visibility = View.VISIBLE
-        video.requestLayout()
-        container.requestLayout()
+        renderer?.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FILL)
+        if (pkRenderer == null && container.findViewWithTag<View>("pk_ph") == null) {
+            container.addView(label("جارٍ الاتصال بالمنافس...", 12f, Color.LTGRAY).apply {
+                tag = "pk_ph"; gravity = Gravity.CENTER
+            }, FrameLayout.LayoutParams(-1, -1))
+        }
+        video.requestLayout(); container.requestLayout()
     }
 
     private fun disconnectPKOpponent() {
         pkConnectedMatchId = ""
+        pkAudioTrack = null
         clearPKVideo()
+        pkVideoContainer?.findViewWithTag<View>("pk_ph")?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }
         try { pkRoom?.disconnect() } catch (_: Exception) {}
         pkRoom = null
         applyPKSplitLayout(false)
     }
 
+    private fun togglePKMute() {
+        pkOpponentMuted = !pkOpponentMuted
+        try { pkAudioTrack?.setVolume(if (pkOpponentMuted) 0.0 else 1.0) } catch (_: Exception) { }
+        pkHud?.refreshMuteIcon()
+    }
+
+    // ---------------------------------------------------------------- HUD
     private fun removePKPanel() {
-        pkPanel?.let { panel -> (panel.parent as? android.view.ViewGroup)?.removeView(panel) }
-        pkPanel = null
+        pkHud?.let { hud -> (hud.root.parent as? android.view.ViewGroup)?.removeView(hud.root) }
+        pkHud = null
     }
 
     private fun renderPKPanel(match: JSONObject) {
         val layer = overlay ?: return
         if (isFinishing || isDestroyed) return
-        removePKPanel()
-
-        val state = match.optString("status")
-        val scoreA = match.optLong("score_a").coerceAtLeast(0L)
-        val scoreB = match.optLong("score_b").coerceAtLeast(0L)
-        val nameA = match.optString("name_a").takeIf { it.isNotBlank() && it != "null" } ?: "المتسابق الأول"
-        val nameB = match.optString("name_b").takeIf { it.isNotBlank() && it != "null" } ?: "المتسابق الثاني"
-        val endMs = match.optLong("ends_at_ms", 0L)
-        val startMs = match.optLong("starts_at_ms", 0L)
-        val remaining = when (state) {
-            "countdown" -> ((startMs - System.currentTimeMillis()).coerceAtLeast(0) / 1000)
-            "active" -> ((endMs - System.currentTimeMillis()).coerceAtLeast(0) / 1000)
-            else -> 0L
+        val id = match.optString("id")
+        var hud = pkHud
+        if (hud == null || hud.matchId != id) {
+            removePKPanel()
+            hud = PKHud(id)
+            layer.addView(hud.root, FrameLayout.LayoutParams(-1, -1))
+            pkHud = hud
         }
-        val timeText = if (state == "completed") "00:00"
-            else String.format("%02d:%02d", remaining / 60, remaining % 60)
+        hud.update(match)
+    }
 
-        val panel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(12), dp(9), dp(12), dp(10))
-            background = pillBg(0xE91A1025.toInt(), 18)
-            elevation = dp(14).toFloat()
-        }
+    private inner class PKHud(val matchId: String) {
+        private val ctx: Context = this@PublicLiveActivity
+        val root = FrameLayout(ctx).apply { layoutDirection = View.LAYOUT_DIRECTION_LTR }
 
-        val title = when (state) {
-            "pending" -> "دعوة تحدّي PK"
-            "countdown" -> "استعد للتحدّي"
-            "active" -> "PK مباشر"
-            "completed" -> "انتهى التحدّي"
-            "rejected" -> "تم رفض دعوة PK"
-            "expired" -> "انتهت صلاحية الدعوة"
-            "cancelled" -> "تم إلغاء التحدّي"
-            else -> "تحدّي PK"
-        }
-        panel.addView(label(title, 14f, GOLD).apply {
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-        })
+        // views shown while the match is active
+        private val barGroup = FrameLayout(ctx)
+        private val bar = PKBarView(ctx)
+        private val timerPill = LinearLayout(ctx)
+        private val timerText = TextView(ctx)
+        private val nameMine = TextView(ctx)
+        private val nameOpp = TextView(ctx)
+        private val muteBtn = TextView(ctx)
+        private val floatLayer = FrameLayout(ctx)
 
-        if (state == "active" || state == "countdown" || state == "completed") {
-            val timer = label(timeText, 23f, if (remaining <= 30 && state == "active") PINK else Color.WHITE).apply {
-                gravity = Gravity.CENTER
-                typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-                setPadding(0, dp(2), 0, dp(5))
-            }
-            panel.addView(timer)
+        // phase layers
+        private val inviteCard = LinearLayout(ctx)
+        private val countdownLayer = FrameLayout(ctx)
+        private val countNumber = TextView(ctx)
+        private val resultCard = LinearLayout(ctx)
 
-            val scoreRow = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
+        private var status = ""
+        private var startMs = 0L
+        private var endMs = 0L
+        private var expiresMs = 0L
+        private var pendingSeenAt = 0L
+        private var terminalAt = 0L
+        private var lastMine = -1L
+        private var lastOpp = -1L
+        private var lastCount = -1
+        private var lastSecPulse = -1
+        private var inviteKey = ""
+        private var countdownBuilt = false
+        private var resultBuilt = false
+        private var mineName = ""
+        private var oppName = ""
+        private var inviteProgress: View? = null
+        private var inviteSecs: TextView? = null
+
+        init {
+            val top = pkTopPx()
+            val h = pkHeightPx()
+            val half = resources.displayMetrics.widthPixels / 2
+
+            // ---- score bar (above the videos) ----
+            barGroup.addView(bar, FrameLayout.LayoutParams(-1, -1))
+            root.addView(barGroup, FrameLayout.LayoutParams(-1, dp(32), Gravity.TOP).apply { topMargin = top - dp(32) })
+            barGroup.visibility = View.GONE
+
+            // ---- timer pill "PK 04:59" ----
+            timerPill.apply {
                 gravity = Gravity.CENTER_VERTICAL
-            }
-            val leftScore = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-            }
-            leftScore.addView(label(nameA, 12f, 0xFFFFA4D0.toInt()).apply {
-                gravity = Gravity.CENTER
-                maxLines = 1
-            })
-            leftScore.addView(label("%,d".format(scoreA), 20f, Color.WHITE).apply {
-                gravity = Gravity.CENTER
-                typeface = Typeface.DEFAULT_BOLD
-            })
-            val rightScore = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-            }
-            rightScore.addView(label(nameB, 12f, 0xFF78E9FF.toInt()).apply {
-                gravity = Gravity.CENTER
-                maxLines = 1
-            })
-            rightScore.addView(label("%,d".format(scoreB), 20f, Color.WHITE).apply {
-                gravity = Gravity.CENTER
-                typeface = Typeface.DEFAULT_BOLD
-            })
-            scoreRow.addView(leftScore, LinearLayout.LayoutParams(0, -2, 1f))
-            scoreRow.addView(label("VS", 11f, GOLD).apply {
-                typeface = Typeface.DEFAULT_BOLD
-                gravity = Gravity.CENTER
-            }, LinearLayout.LayoutParams(dp(34), -2))
-            scoreRow.addView(rightScore, LinearLayout.LayoutParams(0, -2, 1f))
-            panel.addView(scoreRow)
-
-            val total = (scoreA + scoreB).coerceAtLeast(1L)
-            val leftFraction = (scoreA.toDouble() / total.toDouble()).toFloat().coerceIn(0f, 1f)
-            val progress = FrameLayout(this).apply {
-                background = pillBg(0x55FFFFFF, 5)
-                clipToOutline = true
-            }
-            val leftFill = View(this).apply {
-                background = pillBg(0xFFFF3D91.toInt(), 5)
-            }
-            val rightFill = View(this).apply {
-                background = pillBg(0xFF00CFE8.toInt(), 5)
-            }
-            progress.addView(leftFill, FrameLayout.LayoutParams(0, -1, Gravity.LEFT))
-            progress.addView(rightFill, FrameLayout.LayoutParams(0, -1, Gravity.RIGHT))
-            panel.addView(progress, LinearLayout.LayoutParams(-1, dp(9)).apply {
-                topMargin = dp(7)
-            })
-            progress.post {
-                if (progress.width > 0) {
-                    val leftWidth = (progress.width * leftFraction).toInt()
-                    leftFill.layoutParams = FrameLayout.LayoutParams(leftWidth, -1, Gravity.LEFT)
-                    rightFill.layoutParams = FrameLayout.LayoutParams(progress.width - leftWidth, -1, Gravity.RIGHT)
+                setPadding(dp(12), dp(3), dp(12), dp(3))
+                background = pillBg(0xB3000000.toInt(), 14)
+                addView(TextView(ctx).apply {
+                    text = "PK"; textSize = 15f; setTextColor(GOLD)
+                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD_ITALIC)
+                }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(6) })
+                timerText.apply {
+                    text = "05:00"; textSize = 17f; setTextColor(Color.WHITE)
+                    typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
                 }
+                addView(timerText)
+                visibility = View.GONE
             }
+            root.addView(timerPill, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = top + dp(3) })
 
-            if (state == "completed") {
-                val winner = match.optString("winner_user_id")
-                val result = when {
-                    winner.isBlank() || winner == "null" -> "تعادل"
-                    winner == match.optString("host_a_id") -> "$nameA فاز بالتحدّي"
-                    else -> "$nameB فاز بالتحدّي"
+            // ---- names under each video ----
+            fun nameChip(tv: TextView) = tv.apply {
+                textSize = 12f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
+                isSingleLine = true; ellipsize = TextUtils.TruncateAt.END
+                maxWidth = half - dp(64)
+                setPadding(dp(8), dp(3), dp(8), dp(3))
+                background = pillBg(0x99000000.toInt(), 10)
+                visibility = View.GONE
+            }
+            root.addView(nameChip(nameMine), FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.LEFT).apply {
+                topMargin = top + h - dp(32); leftMargin = dp(6)
+            })
+            root.addView(nameChip(nameOpp), FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.RIGHT).apply {
+                topMargin = top + h - dp(32); rightMargin = dp(6)
+            })
+
+            // ---- mute opponent audio ----
+            muteBtn.apply {
+                textSize = 14f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+                background = ovalBg(0x99000000.toInt())
+                visibility = View.GONE
+                setOnClickListener { togglePKMute() }
+            }
+            root.addView(muteBtn, FrameLayout.LayoutParams(dp(30), dp(30), Gravity.TOP or Gravity.LEFT).apply {
+                topMargin = top + h - dp(36); leftMargin = half + dp(6)
+            })
+            refreshMuteIcon()
+
+            root.addView(floatLayer, FrameLayout.LayoutParams(-1, -1))
+
+            // ---- invite card ----
+            inviteCard.apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                setPadding(dp(16), dp(14), dp(16), dp(14))
+                background = pillBg(0xF01A1025.toInt(), 20, 0x66FFC83D, 1)
+                elevation = dp(14).toFloat(); visibility = View.GONE
+            }
+            root.addView(inviteCard, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply {
+                leftMargin = dp(18); rightMargin = dp(18); topMargin = dp(150)
+            })
+
+            // ---- 3-2-1 splash ----
+            countdownLayer.apply { setBackgroundColor(0xCC000000.toInt()); visibility = View.GONE; isClickable = true }
+            root.addView(countdownLayer, FrameLayout.LayoutParams(-1, -1))
+
+            // ---- result card ----
+            resultCard.apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                setPadding(dp(26), dp(18), dp(26), dp(18))
+                background = pillBg(0xE6140B1E.toInt(), 22, 0xAAFFC83D.toInt(), 2)
+                elevation = dp(16).toFloat(); visibility = View.GONE
+            }
+            root.addView(resultCard, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+                topMargin = top + h / 2 - dp(60)
+            })
+        }
+
+        fun refreshMuteIcon() { muteBtn.text = if (pkOpponentMuted) "🔇" else "🔊" }
+
+        fun update(m: JSONObject) {
+            val isA = streamId == m.optString("stream_a_id")
+            fun f(k: String) = if (isA) k + "_a" else k + "_b"
+            fun o(k: String) = if (isA) k + "_b" else k + "_a"
+            mineName = pkClean(m.optString(f("name"))) ?: (if (isHost) "أنت" else "المتسابق الأول")
+            oppName = pkClean(m.optString(o("name"))) ?: "المنافس"
+            val mineScore = m.optLong(f("score")).coerceAtLeast(0L)
+            val oppScore = m.optLong(o("score")).coerceAtLeast(0L)
+            val oldStatus = status
+            status = m.optString("status")
+            startMs = m.optLong("starts_at_ms", 0L)
+            endMs = m.optLong("ends_at_ms", 0L)
+            expiresMs = m.optLong("expires_at_ms", 0L)
+            if (status == "pending" && pendingSeenAt == 0L) pendingSeenAt = System.currentTimeMillis()
+            val isTerminal = status in listOf("completed", "rejected", "expired", "cancelled")
+            if (isTerminal && terminalAt == 0L) terminalAt = System.currentTimeMillis()
+
+            // score bar + "+N" floaters
+            bar.setScores(mineScore, oppScore)
+            if (status == "active" && lastMine >= 0) {
+                if (mineScore > lastMine) floatDelta(mineScore - lastMine, true)
+                if (oppScore > lastOpp) floatDelta(oppScore - lastOpp, false)
+            }
+            lastMine = mineScore; lastOpp = oppScore
+            nameMine.text = (if (mineScore > oppScore) "👑 " else "") + mineName
+            nameOpp.text = (if (oppScore > mineScore) "👑 " else "") + oppName
+
+            val showMatch = status == "active" || status == "completed"
+            val vis = if (showMatch) View.VISIBLE else View.GONE
+            barGroup.visibility = vis; timerPill.visibility = vis
+            nameMine.visibility = vis; nameOpp.visibility = vis; muteBtn.visibility = vis
+            countdownLayer.visibility = if (status == "countdown") View.VISIBLE else View.GONE
+            inviteCard.visibility = if (status == "pending" || (isTerminal && status != "completed")) View.VISIBLE else View.GONE
+            resultCard.visibility = if (status == "completed") View.VISIBLE else View.GONE
+
+            when (status) {
+                "pending", "rejected", "expired", "cancelled" -> buildInviteCard(m)
+                "countdown" -> buildCountdown(m)
+                "completed" -> buildResult(m, isA)
+            }
+            if (oldStatus != "active" && status == "active") {
+                timerPill.scaleX = 0.7f; timerPill.scaleY = 0.7f
+                timerPill.animate().scaleX(1f).scaleY(1f).setDuration(350).setInterpolator(android.view.animation.OvershootInterpolator()).start()
+            }
+        }
+
+        // ---- incoming / outgoing / terminal invite card
+        private fun buildInviteCard(m: JSONObject) {
+            val iAmInvitee = isHost && (streamId == m.optString("stream_b_id") ||
+                (m.optString("stream_b_id").isBlank() && m.optString("host_b_id") == hostUserId))
+            val key = "$status|$iAmInvitee"
+            if (key == inviteKey) return
+            inviteKey = key
+            inviteCard.removeAllViews()
+            inviteProgress = null; inviteSecs = null
+
+            if (status == "pending" && !isHost) { inviteCard.visibility = View.GONE; return }
+
+            val opponentAvatar = if (iAmInvitee) m.optString("avatar_a") else m.optString("avatar_b")
+            val inviterName = if (iAmInvitee) pkClean(m.optString("name_a")) ?: "مضيف" else oppName
+            val calleeName = if (iAmInvitee) mineName else pkClean(m.optString("name_b")) ?: "المنافس"
+            if (status == "pending") {
+                inviteCard.addView(profileAvatar(if (iAmInvitee) inviterName else calleeName, opponentAvatar.takeIf { it != "null" }.orEmpty(), 60, GOLD, 2),
+                    LinearLayout.LayoutParams(dp(60), dp(60)))
+                inviteCard.addView(label(
+                    if (iAmInvitee) "$inviterName يدعوك لتحدّي PK" else "بانتظار قبول $calleeName",
+                    16f, Color.WHITE).apply {
+                    typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0)
+                })
+                inviteCard.addView(label("مدة التحدّي ${PK_DURATION_SECONDS / 60} دقائق", 12f, GOLD).apply {
+                    gravity = Gravity.CENTER; setPadding(0, dp(2), 0, dp(8))
+                })
+                val track = FrameLayout(ctx).apply { background = pillBg(0x44FFFFFF, 4); layoutDirection = View.LAYOUT_DIRECTION_LTR }
+                val fill = View(ctx).apply { background = pillBg(GOLD, 4); pivotX = 0f }
+                track.addView(fill, FrameLayout.LayoutParams(-1, -1))
+                inviteCard.addView(track, LinearLayout.LayoutParams(-1, dp(6)))
+                inviteProgress = fill
+                inviteSecs = label("30", 12f, Color.LTGRAY).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(8)) }
+                inviteCard.addView(inviteSecs)
+
+                val actions = LinearLayout(ctx).apply { gravity = Gravity.CENTER }
+                if (iAmInvitee) {
+                    actions.addView(actionButton("قبول") { answerPK(matchId, true) }.apply {
+                        setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
+                        background = pillBg(0xFF00C853.toInt(), 22)
+                    }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(6) })
+                    actions.addView(actionButton("رفض") { answerPK(matchId, false) }.apply {
+                        setTextColor(Color.WHITE)
+                        background = pillBg(0x66FFFFFF, 22)
+                    }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginStart = dp(6) })
+                } else {
+                    actions.addView(actionButton("إلغاء الدعوة") { cancelPKInvite(matchId) }.apply {
+                        setTextColor(Color.WHITE); background = pillBg(0x66FFFFFF, 22)
+                    }, LinearLayout.LayoutParams(0, dp(42), 1f))
                 }
-                panel.addView(label(result, 15f, GOLD).apply {
-                    gravity = Gravity.CENTER
-                    typeface = Typeface.DEFAULT_BOLD
-                    setPadding(0, dp(7), 0, 0)
+                inviteCard.addView(actions, LinearLayout.LayoutParams(-1, -2))
+            } else {
+                val msg = when (status) {
+                    "rejected" -> "رفض $calleeName دعوة التحدّي"
+                    "expired" -> "انتهت مهلة الدعوة دون ردّ"
+                    else -> "تم إلغاء التحدّي"
+                }
+                inviteCard.addView(label(msg, 15f, Color.WHITE).apply { typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER })
+            }
+        }
+
+        // ---- 3 / 2 / 1 splash with both avatars
+        private fun buildCountdown(m: JSONObject) {
+            if (countdownBuilt) return
+            countdownBuilt = true
+            val isA = streamId == m.optString("stream_a_id")
+            val mineAv = m.optString(if (isA) "avatar_a" else "avatar_b").takeIf { it != "null" }.orEmpty()
+            val oppAv = m.optString(if (isA) "avatar_b" else "avatar_a").takeIf { it != "null" }.orEmpty()
+
+            val row = LinearLayout(ctx).apply { gravity = Gravity.CENTER; layoutDirection = View.LAYOUT_DIRECTION_LTR }
+            fun side(name: String, av: String, ring: Int) = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                addView(profileAvatar(name, av, 84, ring, 3), LinearLayout.LayoutParams(dp(84), dp(84)))
+                addView(label(name, 13f).apply {
+                    typeface = Typeface.DEFAULT_BOLD; isSingleLine = true; maxWidth = dp(110)
+                    ellipsize = TextUtils.TruncateAt.END; gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0)
                 })
             }
+            row.addView(side(mineName, mineAv, 0xFFFF9800.toInt()), LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(TextView(ctx).apply {
+                text = "VS"; textSize = 30f; setTextColor(GOLD); gravity = Gravity.CENTER
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD_ITALIC); setShadowLayer(8f, 0f, 3f, 0xFF7A3E00.toInt())
+            }, LinearLayout.LayoutParams(dp(70), -2))
+            row.addView(side(oppName, oppAv, 0xFF29B6F6.toInt()), LinearLayout.LayoutParams(0, -2, 1f))
+            countdownLayer.addView(row, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER).apply { bottomMargin = dp(110); leftMargin = dp(12); rightMargin = dp(12) })
+
+            countNumber.apply {
+                textSize = 84f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD_ITALIC); setShadowLayer(14f, 0f, 4f, 0xFFFF6F00.toInt())
+            }
+            countdownLayer.addView(countNumber, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER).apply { topMargin = dp(150) })
         }
 
-        if (state == "pending" && match.optString("host_b_id") == hostUserId) {
-            val actions = LinearLayout(this).apply { gravity = Gravity.CENTER }
-            actions.addView(actionButton("قبول") { answerPK(match.optString("id"), true) },
-                LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(6) })
-            actions.addView(actionButton("رفض") { answerPK(match.optString("id"), false) },
-                LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginStart = dp(6) })
-            panel.addView(actions)
-        } else if (state == "pending") {
-            panel.addView(label("بانتظار قبول الطرف الثاني", 12f, Color.LTGRAY).apply {
-                gravity = Gravity.CENTER
-                setPadding(0, dp(5), 0, 0)
+        // ---- final result
+        private fun buildResult(m: JSONObject, isA: Boolean) {
+            if (resultBuilt) return
+            resultBuilt = true
+            val winner = pkClean(m.optString("winner_user_id"))
+            val myHost = m.optString(if (isA) "host_a_id" else "host_b_id")
+            val title: String; val color: Int
+            when {
+                winner == null -> { title = "🤝 تعادل"; color = 0xFFB0BEC5.toInt() }
+                winner == myHost -> { title = if (isHost) "🏆 فزت بالتحدّي!" else "👑 $mineName فاز"; color = GOLD }
+                else -> { title = if (isHost) "خسرت هذه الجولة" else "👑 $oppName فاز"; color = 0xFF4FC3F7.toInt() }
+            }
+            resultCard.removeAllViews()
+            resultCard.addView(label(title, 24f, color).apply { typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER })
+            resultCard.addView(label("%,d  :  %,d".format(lastMine, lastOpp), 20f, Color.WHITE).apply {
+                typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0)
             })
+            resultCard.addView(label("$mineName  VS  $oppName", 12f, Color.LTGRAY).apply {
+                gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0)
+            })
+            resultCard.scaleX = 0.5f; resultCard.scaleY = 0.5f; resultCard.alpha = 0f
+            resultCard.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(450)
+                .setInterpolator(android.view.animation.OvershootInterpolator()).start()
         }
 
-        layer.addView(panel, FrameLayout.LayoutParams(-1, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
-            leftMargin = dp(12)
-            rightMargin = dp(12)
-            topMargin = dp(104)
-        })
-        pkPanel = panel
+        private fun floatDelta(delta: Long, mineSide: Boolean) {
+            if (delta <= 0) return
+            val tv = TextView(ctx).apply {
+                text = "+%,d".format(delta); textSize = 20f; typeface = Typeface.DEFAULT_BOLD
+                setTextColor(if (mineSide) 0xFFFFC107.toInt() else 0xFF4FC3F7.toInt())
+                setShadowLayer(6f, 0f, 2f, Color.BLACK)
+            }
+            val lp = FrameLayout.LayoutParams(-2, -2, Gravity.TOP or (if (mineSide) Gravity.LEFT else Gravity.RIGHT)).apply {
+                topMargin = pkTopPx() + dp(40)
+                if (mineSide) leftMargin = dp(16) else rightMargin = dp(16)
+            }
+            floatLayer.addView(tv, lp)
+            tv.animate().translationY(-dp(70).toFloat()).alpha(0f).setDuration(1300)
+                .withEndAction { floatLayer.removeView(tv) }.start()
+        }
+
+        /** Called every 250 ms. */
+        fun tick() {
+            val now = pkNow()
+            when (status) {
+                "pending" -> {
+                    val exp = if (expiresMs > 0) expiresMs else pendingSeenAt + PK_INVITE_TIMEOUT_MS - (System.currentTimeMillis() - now)
+                    val left = (exp - now).coerceAtLeast(0L)
+                    inviteProgress?.scaleX = (left.toFloat() / PK_INVITE_TIMEOUT_MS).coerceIn(0f, 1f)
+                    inviteSecs?.text = "${(left + 999) / 1000} ث"
+                }
+                "countdown" -> {
+                    val sec = ((startMs - now + 999) / 1000).toInt().coerceAtLeast(0)
+                    if (sec != lastCount) {
+                        lastCount = sec
+                        countNumber.text = if (sec > 0) "$sec" else "GO!"
+                        countNumber.scaleX = 1.8f; countNumber.scaleY = 1.8f; countNumber.alpha = 0f
+                        countNumber.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(380).start()
+                    }
+                }
+                "active" -> {
+                    val remaining = ((endMs - now).coerceAtLeast(0L) / 1000).toInt()
+                    timerText.text = String.format("%02d:%02d", remaining / 60, remaining % 60)
+                    val urgent = remaining <= 30
+                    timerText.setTextColor(if (urgent) PINK else Color.WHITE)
+                    if (remaining <= 10 && remaining != lastSecPulse) {
+                        lastSecPulse = remaining
+                        timerPill.scaleX = 1.18f; timerPill.scaleY = 1.18f
+                        timerPill.animate().scaleX(1f).scaleY(1f).setDuration(300).start()
+                        timerPill.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                    }
+                }
+                "completed" -> {
+                    timerText.text = "00:00"
+                    timerText.setTextColor(Color.WHITE)
+                    if (terminalAt > 0 && System.currentTimeMillis() - terminalAt > 7000) pkDismiss(matchId)
+                }
+                "rejected", "expired", "cancelled" ->
+                    if (terminalAt > 0 && System.currentTimeMillis() - terminalAt > 3500) pkDismiss(matchId)
+            }
+        }
+    }
+
+    // ----------------------------------------------------------- user actions
+    private fun onPKButton() {
+        if (!isHost || streamId.isBlank()) return
+        val m = pkLastMatch
+        val status = m?.optString("status").orEmpty()
+        when (status) {
+            "countdown", "active" -> AlertDialog.Builder(this)
+                .setTitle("إنهاء التحدّي")
+                .setMessage("هل تريد إنهاء التحدّي الآن؟ سيتم احتساب النتيجة الحالية.")
+                .setPositiveButton("إنهاء") { _, _ -> endPKNow(m!!.optString("id")) }
+                .setNegativeButton("متابعة", null).show()
+            "pending" -> {
+                val iAmInvitee = streamId == m!!.optString("stream_b_id")
+                if (iAmInvitee) Toast.makeText(this, "اضغط قبول أو رفض على بطاقة الدعوة", Toast.LENGTH_SHORT).show()
+                else cancelPKInvite(m.optString("id"))
+            }
+            else -> choosePKOpponent()
+        }
     }
 
     private fun choosePKOpponent() {
@@ -2192,7 +2497,9 @@ class PublicLiveActivity : ComponentActivity() {
                     val id = item.optString("id")
                     if (id.isBlank() || id == streamId) continue
                     ids.add(id)
-                    labels.add(item.optString("host_name", "مستخدم") + " • " + item.optString("title", "بث مباشر"))
+                    val viewers = item.optInt("viewer_count", -1)
+                    labels.add(item.optString("host_name", "مستخدم") + " • " + item.optString("title", "بث مباشر") +
+                        if (viewers >= 0) "  👁 $viewers" else "")
                 }
                 if (ids.isEmpty()) {
                     Toast.makeText(this@PublicLiveActivity, "لا توجد بثوث أخرى متاحة للتحدّي", Toast.LENGTH_SHORT).show()
@@ -2213,12 +2520,15 @@ class PublicLiveActivity : ComponentActivity() {
             try {
                 val response = withContext(Dispatchers.IO) {
                     AuthApi.post("/api/public-live/pk/invite",
-                        JSONObject().put("target_stream_id", targetStreamId), authToken)
+                        JSONObject().put("target_stream_id", targetStreamId)
+                            .put("duration_seconds", PK_DURATION_SECONDS), authToken)
                 }
                 if (response.status !in 200..299) throw Exception(response.body.optString("error", "تعذر إرسال الدعوة"))
                 val match = response.body.optJSONObject("match")
                 pkMatchId = match?.optString("id").orEmpty()
-                Toast.makeText(this@PublicLiveActivity, "تم إرسال دعوة PK، تنتظر 30 ثانية لقبولها", Toast.LENGTH_LONG).show()
+                pkDismissedFor = ""
+                if (match != null) { pkLastMatch = match; renderPKPanel(match) }
+                Toast.makeText(this@PublicLiveActivity, "تم إرسال دعوة PK، بانتظار القبول (30 ثانية)", Toast.LENGTH_SHORT).show()
             } catch (e: Exception) {
                 Toast.makeText(this@PublicLiveActivity, e.message ?: "تعذر إرسال دعوة PK", Toast.LENGTH_LONG).show()
             }
@@ -2233,17 +2543,39 @@ class PublicLiveActivity : ComponentActivity() {
                     AuthApi.post("/api/public-live/pk/$id/$action", JSONObject(), authToken)
                 }
                 if (response.status !in 200..299) throw Exception(response.body.optString("error", "تعذر تنفيذ الطلب"))
-                Toast.makeText(this@PublicLiveActivity, if (accept) "تم قبول التحدّي" else "تم رفض الدعوة", Toast.LENGTH_SHORT).show()
                 pkMatchId = id
+                if (!accept) pkDismiss(id)
             } catch (e: Exception) {
                 Toast.makeText(this@PublicLiveActivity, e.message ?: "تعذر تنفيذ الطلب", Toast.LENGTH_LONG).show()
             }
         }
     }
 
-    private fun refreshPKState() {
-        if (pkMatchId.isBlank()) choosePKOpponent()
-        else Toast.makeText(this, "حالة تحدّي PK تتحدث تلقائياً", Toast.LENGTH_SHORT).show()
+    private fun cancelPKInvite(id: String) {
+        scope.launch {
+            try {
+                val response = withContext(Dispatchers.IO) {
+                    AuthApi.post("/api/public-live/pk/$id/cancel", JSONObject(), authToken)
+                }
+                if (response.status !in 200..299) throw Exception(response.body.optString("error", "تعذر إلغاء الدعوة"))
+                pkDismiss(id)
+            } catch (e: Exception) {
+                Toast.makeText(this@PublicLiveActivity, e.message ?: "تعذر إلغاء الدعوة", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun endPKNow(id: String) {
+        scope.launch {
+            try {
+                val response = withContext(Dispatchers.IO) {
+                    AuthApi.post("/api/public-live/pk/$id/end", JSONObject(), authToken)
+                }
+                if (response.status !in 200..299) throw Exception(response.body.optString("error", "تعذر إنهاء التحدّي"))
+            } catch (e: Exception) {
+                Toast.makeText(this@PublicLiveActivity, e.message ?: "تعذر إنهاء التحدّي", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     private fun startLivePolling() {
@@ -2506,6 +2838,7 @@ class PublicLiveActivity : ComponentActivity() {
         heartbeatJob?.cancel()
         giftPollingJob?.cancel()
         pkPollingJob?.cancel()
+        pkTickJob?.cancel()
         disconnectPKOpponent()
         scope.launch {
             val id = streamId
@@ -2562,6 +2895,7 @@ class PublicLiveActivity : ComponentActivity() {
         heartbeatJob?.cancel()
         giftPollingJob?.cancel()
         pkPollingJob?.cancel()
+        pkTickJob?.cancel()
         clearVideo(); scope.cancel()
         if (connected) try { room?.disconnect() } catch (_: Exception) {}
         releaseHostVideoPipeline()
@@ -2966,5 +3300,97 @@ void main() {
   gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
 }
 """
+    }
+}
+
+// =====================================================================
+//   PK score bar: orange (me) vs blue (opponent), animated chevrons and
+//   a glowing spark at the meeting point that slides with the ratio.
+// =====================================================================
+class PKBarView(context: Context) : View(context) {
+    private var scoreMine = 0L
+    private var scoreOpp = 0L
+    private var frac = 0.5f
+    private var anim: android.animation.ValueAnimator? = null
+    private var phase = 0f
+    private val d = resources.displayMetrics.density
+
+    private val leftPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rightPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val stripePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x33FFFFFF }
+    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE; typeface = Typeface.DEFAULT_BOLD; textSize = 16f * d
+        setShadowLayer(3f * d, 0f, 1f * d, 0xAA000000.toInt())
+    }
+    private val path = Path()
+
+    init { layoutDirection = LAYOUT_DIRECTION_LTR; setLayerType(LAYER_TYPE_SOFTWARE, null) }
+
+    fun setScores(mine: Long, opp: Long) {
+        scoreMine = mine; scoreOpp = opp
+        val total = mine + opp
+        val target = if (total <= 0L) 0.5f else (mine.toFloat() / total).coerceIn(0.08f, 0.92f)
+        anim?.cancel()
+        anim = android.animation.ValueAnimator.ofFloat(frac, target).apply {
+            duration = 650
+            interpolator = android.view.animation.DecelerateInterpolator()
+            addUpdateListener { frac = it.animatedValue as Float; invalidate() }
+            start()
+        }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        leftPaint.shader = LinearGradient(0f, 0f, w.toFloat(), 0f,
+            intArrayOf(0xFFFF8F00.toInt(), 0xFFFFD54F.toInt()), null, Shader.TileMode.CLAMP)
+        rightPaint.shader = LinearGradient(0f, 0f, w.toFloat(), 0f,
+            intArrayOf(0xFF4FC3F7.toInt(), 0xFF1565C0.toInt()), null, Shader.TileMode.CLAMP)
+    }
+
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat()
+        val x = w * frac
+
+        // left (me)
+        c.save(); c.clipRect(0f, 0f, x, h); c.drawRect(0f, 0f, x, h, leftPaint)
+        drawChevrons(c, 0f, x, h, +1f); c.restore()
+        // right (opponent)
+        c.save(); c.clipRect(x, 0f, w, h); c.drawRect(x, 0f, w, h, rightPaint)
+        drawChevrons(c, x, w, h, -1f); c.restore()
+
+        // spark at the meeting point
+        glowPaint.shader = RadialGradient(x, h / 2f, h * 1.1f,
+            intArrayOf(0xCCFFFFFF.toInt(), 0x00FFFFFF), null, Shader.TileMode.CLAMP)
+        c.drawCircle(x, h / 2f, h * 1.1f, glowPaint)
+        path.reset()
+        val r = h * 0.62f; val rs = r * 0.22f
+        path.moveTo(x, h / 2f - r); path.lineTo(x + rs, h / 2f - rs); path.lineTo(x + r, h / 2f)
+        path.lineTo(x + rs, h / 2f + rs); path.lineTo(x, h / 2f + r); path.lineTo(x - rs, h / 2f + rs)
+        path.lineTo(x - r, h / 2f); path.lineTo(x - rs, h / 2f - rs); path.close()
+        c.drawPath(path, corePaint)
+
+        // scores at both edges
+        val base = h / 2f - (textPaint.descent() + textPaint.ascent()) / 2f
+        textPaint.textAlign = Paint.Align.LEFT
+        c.drawText("%,d".format(scoreMine), 8f * d, base, textPaint)
+        textPaint.textAlign = Paint.Align.RIGHT
+        c.drawText("%,d".format(scoreOpp), w - 8f * d, base, textPaint)
+
+        phase = (phase + 0.7f * d) % (26f * d)
+        if (isAttachedToWindow && visibility == VISIBLE) postInvalidateOnAnimation()
+    }
+
+    /** Slanted bands flowing toward the centre: dir=+1 moves right, -1 moves left. */
+    private fun drawChevrons(c: Canvas, from: Float, to: Float, h: Float, dir: Float) {
+        val step = 26f * d; val bw = 12f * d; val slant = 8f * d
+        var sx = from - step + (if (dir > 0) phase else -phase)
+        while (sx < to + step) {
+            path.reset()
+            path.moveTo(sx, 0f); path.lineTo(sx + bw, 0f)
+            path.lineTo(sx + bw - slant, h); path.lineTo(sx - slant, h); path.close()
+            c.drawPath(path, stripePaint)
+            sx += step
+        }
     }
 }
