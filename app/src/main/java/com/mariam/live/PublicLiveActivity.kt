@@ -75,6 +75,11 @@ class PublicLiveActivity : ComponentActivity() {
     private lateinit var categorySpinner: Spinner
     private lateinit var announcementSwitch: Switch
     private var room: Room? = null
+    private var pkRoom: Room? = null
+    private var pkVideoContainer: FrameLayout? = null
+    private var pkRenderer: TextureViewRenderer? = null
+    private var pkRendererTrack: VideoTrack? = null
+    private var pkConnectedMatchId = ""
     private var liveVideoEglBase: EglBase? = null
     private var beautyProcessor: ProBeautyVideoProcessor? = null
     private var hostCameraTrack: LocalVideoTrack? = null
@@ -1014,6 +1019,12 @@ class PublicLiveActivity : ComponentActivity() {
 
         video = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         stage.addView(video, FrameLayout.LayoutParams(-1, -1))
+        pkVideoContainer = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            visibility = View.GONE
+            elevation = dp(2).toFloat()
+        }
+        stage.addView(pkVideoContainer, FrameLayout.LayoutParams(0, 0))
         stage.addView(View(this).apply {
             background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(0x88000000.toInt(), 0x00000000, 0x00000000, 0xCC000000.toInt()))
@@ -1908,8 +1919,13 @@ class PublicLiveActivity : ComponentActivity() {
                                 val detail = withContext(Dispatchers.IO) {
                                     AuthApi.get("/api/public-live/pk/$pkMatchId?stream_id=$streamId", authToken)
                                 }
-                                if (detail.status in 200..299) renderPKPanel(detail.body.optJSONObject("match") ?: match)
-                            } else renderPKPanel(match)
+                                val current = if (detail.status in 200..299) detail.body.optJSONObject("match") ?: match else match
+                                renderPKPanel(current)
+                                if (status == "active") connectPKOpponent(current)
+                            } else {
+                                disconnectPKOpponent()
+                                renderPKPanel(match)
+                            }
                         }
                     }
                 } catch (_: CancellationException) { return@launch }
@@ -1917,6 +1933,95 @@ class PublicLiveActivity : ComponentActivity() {
                 delay(1500)
             }
         }
+    }
+
+    private fun connectPKOpponent(match: JSONObject) {
+        val matchId = match.optString("id")
+        if (matchId.isBlank() || matchId == "null" || pkConnectedMatchId == matchId) return
+        if (pkRoom != null) disconnectPKOpponent()
+        scope.launch {
+            try {
+                val credentials = withContext(Dispatchers.IO) {
+                    AuthApi.post("/api/public-live/pk/$matchId/join", JSONObject(), authToken)
+                }
+                if (credentials.status !in 200..299) throw Exception(credentials.body.optString("error", "تعذر الاتصال بكاميرا المنافس"))
+                val isOnA = streamId == match.optString("stream_a_id")
+                val opponentToken = credentials.body.optString(if (isOnA) "token_b" else "token_a")
+                val server = credentials.body.optString("serverUrl")
+                if (opponentToken.isBlank() || server.isBlank()) throw Exception("بيانات كاميرا المنافس غير مكتملة")
+                val egl = liveVideoEglBase ?: EglBase.create().also { liveVideoEglBase = it }
+                val other = LiveKit.create(applicationContext, overrides = LiveKitOverrides(eglBase = egl))
+                pkRoom = other
+                pkConnectedMatchId = matchId
+                scope.launch {
+                    other.events.collect { event ->
+                        when (event) {
+                            is RoomEvent.TrackSubscribed -> {
+                                val track = event.track as? VideoTrack
+                                if (track != null && event.publication.source == Track.Source.CAMERA) runOnUiThread { showPKVideo(track) }
+                            }
+                            is RoomEvent.TrackUnsubscribed -> if (event.track === pkRendererTrack) runOnUiThread { clearPKVideo() }
+                            else -> Unit
+                        }
+                    }
+                }
+                other.connect(server, opponentToken)
+                other.localParticipant.setMicrophoneEnabled(false)
+                other.localParticipant.setCameraEnabled(false)
+                pkVideoContainer?.visibility = View.VISIBLE
+                applyPKSplitLayout(true)
+            } catch (e: Exception) {
+                disconnectPKOpponent()
+                Toast.makeText(this@PublicLiveActivity, e.message ?: "تعذر عرض كاميرا المنافس", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun showPKVideo(track: VideoTrack) {
+        val container = pkVideoContainer ?: return
+        clearPKVideo()
+        val view = TextureViewRenderer(this)
+        (pkRoom ?: return).initVideoRenderer(view)
+        view.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FILL)
+        view.setMirror(false)
+        track.addRenderer(view)
+        pkRenderer = view
+        pkRendererTrack = track
+        container.addView(view, FrameLayout.LayoutParams(-1, -1))
+    }
+
+    private fun clearPKVideo() {
+        val view = pkRenderer ?: return
+        try { pkRendererTrack?.removeRenderer(view) } catch (_: Exception) {}
+        (view.parent as? android.view.ViewGroup)?.removeView(view)
+        try { view.release() } catch (_: Exception) {}
+        pkRenderer = null
+        pkRendererTrack = null
+    }
+
+    private fun applyPKSplitLayout(enabled: Boolean) {
+        val container = pkVideoContainer ?: return
+        if (!enabled) {
+            video.layoutParams = FrameLayout.LayoutParams(-1, -1)
+            container.layoutParams = FrameLayout.LayoutParams(0, 0)
+            container.visibility = View.GONE
+            return
+        }
+        val width = resources.displayMetrics.widthPixels / 2
+        val height = (resources.displayMetrics.heightPixels * 0.48f).toInt()
+        video.layoutParams = FrameLayout.LayoutParams(width, height, Gravity.TOP or Gravity.LEFT)
+        container.layoutParams = FrameLayout.LayoutParams(width, height, Gravity.TOP or Gravity.RIGHT)
+        container.visibility = View.VISIBLE
+        video.requestLayout()
+        container.requestLayout()
+    }
+
+    private fun disconnectPKOpponent() {
+        pkConnectedMatchId = ""
+        clearPKVideo()
+        try { pkRoom?.disconnect() } catch (_: Exception) {}
+        pkRoom = null
+        applyPKSplitLayout(false)
     }
 
     private fun removePKPanel() {
@@ -2401,6 +2506,7 @@ class PublicLiveActivity : ComponentActivity() {
         heartbeatJob?.cancel()
         giftPollingJob?.cancel()
         pkPollingJob?.cancel()
+        disconnectPKOpponent()
         scope.launch {
             val id = streamId
             try {
