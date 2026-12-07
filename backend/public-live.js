@@ -681,6 +681,53 @@ module.exports = function registerPublicLiveRoutes(app, db, authenticateToken) {
     }
   });
 
+  // Issue read-only LiveKit credentials for both rooms in an accepted PK match.
+  app.post("/api/public-live/pk/:matchId/join", authenticateToken, async (req, res) => {
+    const matchId = req.params.matchId;
+    if (!validId(matchId)) return fail(res, 400, "Invalid PK ID");
+    try {
+      const result = await db.query(
+        `SELECT m.*,sa.livekit_room_name AS room_a,sb.livekit_room_name AS room_b
+         FROM live_pk_matches m
+         JOIN live_streams sa ON sa.id=m.stream_a_id AND sa.status='live'
+         JOIN live_streams sb ON sb.id=m.stream_b_id AND sb.status='live'
+         WHERE m.id=$1 AND m.status IN ('countdown','active')
+         LIMIT 1`,
+        [matchId]
+      );
+      if (!result.rows.length) return fail(res, 404, "Active PK match not found");
+      const m = result.rows[0];
+      const isHost = String(m.host_a_id) === String(req.userId) || String(m.host_b_id) === String(req.userId);
+      let isViewer = false;
+      if (!isHost) {
+        const viewer = await db.query(
+          `SELECT 1 FROM live_stream_viewers
+           WHERE user_id=$1 AND stream_id IN ($2,$3)
+             AND last_seen_at>NOW()-INTERVAL '45 seconds'
+           LIMIT 1`,
+          [req.userId, m.stream_a_id, m.stream_b_id]
+        );
+        isViewer = viewer.rows.length > 0;
+      }
+      if (!isHost && !isViewer) return fail(res, 403, "Not allowed to join this PK");
+      const [tokenA, tokenB] = await Promise.all([
+        tokenFor(m.room_a, req.userId, false),
+        tokenFor(m.room_b, req.userId, false)
+      ]);
+      return res.json({
+        match_id: m.id,
+        serverUrl: liveKitUrl,
+        room_a: m.room_a,
+        room_b: m.room_b,
+        token_a: tokenA,
+        token_b: tokenB
+      });
+    } catch (error) {
+      console.error("Join PK rooms:", error.message);
+      return fail(res, 500, "Could not join PK rooms");
+    }
+  });
+
   app.get("/api/public-live/pk/:matchId", authenticateToken, async (req, res) => {
     const matchId = req.params.matchId;
     if (!validId(matchId)) return fail(res, 400, "Invalid PK ID");
