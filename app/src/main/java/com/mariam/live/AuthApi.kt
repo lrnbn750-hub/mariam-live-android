@@ -23,7 +23,7 @@ object AuthApi {
             JSONObject().put(
                 "error",
                 if (preview.contains("<!DOCTYPE", true) || preview.contains("<html", true))
-                    "الخادم أعاد صفحة HTML بدل JSON. تحقق من نشر مسار الملف الشخصي على الخادم."
+                    "الخادم أعاد صفحة HTML بدل JSON. تحقق من مسار API وإعدادات التوجيه على الخادم."
                 else "استجابة غير صالحة من الخادم: $preview"
             )
         }
