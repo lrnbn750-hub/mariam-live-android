@@ -14,8 +14,8 @@ android {
         applicationId = "com.bak.live"
         minSdk = 24
         targetSdk = 36
-        versionCode = 6
-        versionName = "2.4"
+        versionCode = 7
+        versionName = "2.4.1"
     }
 
     signingConfigs {
