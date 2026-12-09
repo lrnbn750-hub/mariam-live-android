@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - feature/bak-live-camera-modes-on-build465
+      - feature/public-live-beauty-gpu-pipeline
 
 permissions:
   contents: read
