@@ -5025,9 +5025,6 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   addTool("مشاهدة جماعية","ابحث عن فيديو YouTube وشاهده مع أعضاء الغرفة","play",Color.rgb(255,75,90)){
    watchPlayer?.open()
   }
-  addTool(if(screenShareActive)"إيقاف مشاركة الشاشة" else "مشاركة الشاشة",
-   if(screenShareActive)"إنهاء عرض شاشة هاتفك للأعضاء" else "اعرض شاشة هاتفك على أعضاء الغرفة",
-   "screen-share",Color.rgb(72,170,220)){requestScreenShare()}
   if(isOwner)addTool("خلفية الغرفة","تغيير الصورة والخلفية الظاهرة للجميع","image",Color.rgb(111,198,232)){openRoomBackgroundEditor()}
   addTool("الأعضاء","عرض المستمعين والمتحدثين وملفاتهم الشخصية","users",Color.rgb(255,120,180)){loadRoomMembers();showRoomMembers()}
   if(isOwner)addTool("المحظورون","إدارة قيود التعليقات والطرد وإلغائها","ban",Color.rgb(255,92,110)){showRoomModerationList()}
