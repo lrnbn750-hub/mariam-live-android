@@ -71,3 +71,5 @@ jobs:
           path: app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
           retention-days: 14
+
+# Release workflow: build BAK LIVE 2.4.5 (versionCode 11).
