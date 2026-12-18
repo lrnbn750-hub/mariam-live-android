@@ -4580,8 +4580,8 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
    Toast.makeText(this,"لا يمكنك الإبلاغ عن حسابك",Toast.LENGTH_SHORT).show()
    return
   }
-  val labels=listOf("إساءة أو ألفاظ غير لائقة","محتوى غير مناسب","انتحال شخصية","احتيال أو نصب","مضايقة أو تحرش","غش أو مخالفة القوانين","سبب آخر")
-  val keys=listOf("abuse","inappropriate_content","impersonation","fraud","harassment","cheating","other")
+  val labels=listOf("إساءة أو ألفاظ غير لائقة","محتوى غير مناسب","انتحال شخصية","احتيال أو نصب","مضايقة أو تحرش","غش أو مخالفة القوانين","سلامة الأطفال: استغلال أو تعريض قاصر للخطر","سبب آخر")
+  val keys=listOf("abuse","inappropriate_content","impersonation","fraud","harassment","cheating","child_safety","other")
   val details=EditText(this).apply{hint="تفاصيل إضافية (اختياري، وإلزامي عند اختيار سبب آخر)";minLines=2;maxLines=4;setTextColor(Color.WHITE);setHintTextColor(Color.LTGRAY)}
   var selected=0
   val content=LinearLayout(this).apply{
