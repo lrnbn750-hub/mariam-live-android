@@ -1718,7 +1718,7 @@ class PublicLiveActivity : ComponentActivity() {
             Toast.makeText(this, "تعذر تحديد صاحب البث", Toast.LENGTH_SHORT).show()
             return
         }
-        val reasons = arrayOf("مضايقة أو تحرش", "محتوى غير لائق", "عنف", "احتيال أو إزعاج", "قاصر", "سبب آخر")
+        val reasons = arrayOf("مضايقة أو تحرش", "محتوى غير لائق", "عنف", "احتيال أو إزعاج", "سلامة الأطفال: استغلال أو تعريض قاصر للخطر", "سبب آخر")
         val keys = arrayOf("harassment", "nudity", "violence", "spam", "underage", "other")
         AlertDialog.Builder(this).setTitle("الإبلاغ عن البث")
             .setItems(reasons) { _, which ->
