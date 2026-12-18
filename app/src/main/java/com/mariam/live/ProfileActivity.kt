@@ -379,6 +379,7 @@ class ProfileActivity : Activity() {
             clipToOutline = true
         }
         serviceRow(services, "المساعدة والدعم", R.drawable.ic_profile_help_color, rounded(Color.rgb(226, 247, 243), 14f, Color.TRANSPARENT), dp(8f)) { openAction("help") }
+        serviceRow(services, "سياسة سلامة الأطفال", R.drawable.ic_profile_security_color, rounded(Color.rgb(232, 247, 237), 14f, Color.TRANSPARENT), dp(8f)) { openAction("child_safety") }
         serviceRow(services, "سياسة الخصوصية", R.drawable.ic_profile_security_color, rounded(Color.rgb(230, 242, 255), 14f, Color.TRANSPARENT), dp(8f)) { openAction("privacy") }
         serviceRow(
             services,
