@@ -379,6 +379,7 @@ class ProfileActivity : Activity() {
             clipToOutline = true
         }
         serviceRow(services, "المساعدة والدعم", R.drawable.ic_profile_help_color, rounded(Color.rgb(226, 247, 243), 14f, Color.TRANSPARENT), dp(8f)) { openAction("help") }
+        serviceRow(services, "سياسة سلامة الأطفال", R.drawable.ic_profile_security_color, rounded(Color.rgb(232, 247, 237), 14f, Color.TRANSPARENT), dp(8f)) { openAction("child_safety") }
         serviceRow(services, "سياسة الخصوصية", R.drawable.ic_profile_security_color, rounded(Color.rgb(230, 242, 255), 14f, Color.TRANSPARENT), dp(8f)) { openAction("privacy") }
         serviceRow(
             services,
@@ -802,7 +803,7 @@ class ProfileActivity : Activity() {
         item("الإشعارات مغلقة", ink) {
             Toast.makeText(this, "الإشعارات غير مربوطة بعد", Toast.LENGTH_SHORT).show()
         }
-        item("إبلاغ", ink) { Toast.makeText(this, "الإبلاغ سيُربط بنظام البلاغات", Toast.LENGTH_SHORT).show() }
+        item("إبلاغ عن إساءة أو استغلال طفل", ink) { showChildSafetyReportDialog() }
         item("حظر", Color.RED) {
             android.app.AlertDialog.Builder(this).setMessage("هل تريد حظر هذا المستخدم؟")
                 .setNegativeButton("إلغاء", null)
@@ -820,6 +821,81 @@ class ProfileActivity : Activity() {
             setDimAmount(0.45f)
         }
         dialog.show()
+    }
+
+    private fun showChildSafetyReportDialog() {
+        if (userId.isBlank() || userId == "null") {
+            Toast.makeText(this, "تعذر تحديد الحساب المُبلّغ عنه", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val token = getSharedPreferences("MariamLive", MODE_PRIVATE).getString("token", null)
+        if (token.isNullOrBlank()) {
+            Toast.makeText(this, "يرجى تسجيل الدخول أولاً", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val details = EditText(this).apply {
+            hint = "اشرح سبب البلاغ دون إرفاق صور أو مقاطع مخالفة"
+            minLines = 3
+            maxLines = 5
+            setTextColor(ink)
+            setHintTextColor(muted)
+        }
+        val reportDialog = android.app.AlertDialog.Builder(this)
+            .setTitle("بلاغ سلامة طفل")
+            .setMessage("أرسل بلاغاً عن اشتباه بالاستغلال أو الإساءة إلى طفل. لا تُنزّل أو تُرسل أي صور أو مقاطع غير قانونية.")
+            .setView(details)
+            .setNegativeButton("إلغاء", null)
+            .setPositiveButton("إرسال البلاغ", null)
+            .create()
+
+        reportDialog.setOnShowListener {
+            reportDialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val note = details.text.toString().trim()
+                if (note.length < 5) {
+                    details.error = "يرجى كتابة تفاصيل كافية (5 أحرف على الأقل)"
+                    return@setOnClickListener
+                }
+                val submit = reportDialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
+                submit.isEnabled = false
+                executor.execute {
+                    try {
+                        val profileResponse = AuthApi.get("/api/users/$userId", token)
+                        if (profileResponse.status !in 200..299) {
+                            throw Exception(profileResponse.body.optString("error", "تعذر التحقق من الحساب"))
+                        }
+                        val profile = profileResponse.body.optJSONObject("user") ?: profileResponse.body
+                        val canonicalUserId = sequenceOf("id", "user_id", "uuid")
+                            .map { profile.optString(it) }
+                            .firstOrNull {
+                                it.matches(Regex("(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"))
+                            } ?: throw Exception("تعذر تحديد المعرّف الداخلي للحساب")
+                        val payload = JSONObject()
+                            .put("reportedUserId", canonicalUserId)
+                            .put("reason", "child_safety")
+                            .put("details", note)
+                        val response = AuthApi.post("/api/reports", payload, token)
+                        if (response.status !in 200..299) {
+                            throw Exception(response.body.optString("error", "تعذر إرسال البلاغ"))
+                        }
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) {
+                                reportDialog.dismiss()
+                                Toast.makeText(this, "تم إرسال بلاغ سلامة الطفل بنجاح", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    } catch (e: Exception) {
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) {
+                                submit.isEnabled = true
+                                Toast.makeText(this, e.message ?: "تعذر إرسال البلاغ", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        reportDialog.show()
     }
 
     // ------------------------------------------------------------------ data (unchanged logic)
@@ -1104,6 +1180,7 @@ class ProfileActivity : Activity() {
         when (action) {
             "settings" -> startActivity(Intent(this, AccountSecurityActivity::class.java))
             "privacy" -> startActivity(Intent(this, LegalActivity::class.java).putExtra("legal_page", "privacy"))
+            "child_safety" -> startActivity(Intent(this, LegalActivity::class.java).putExtra("legal_page", "child_safety"))
             "music" -> Toast.makeText(this, "الموسيقى", Toast.LENGTH_SHORT).show()
             "level" -> startActivity(Intent(this, LevelActivity::class.java))
             "diamonds", "coins" -> startActivity(Intent(this, WalletActivity::class.java))

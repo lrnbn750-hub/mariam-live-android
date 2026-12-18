@@ -4580,8 +4580,8 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
    Toast.makeText(this,"لا يمكنك الإبلاغ عن حسابك",Toast.LENGTH_SHORT).show()
    return
   }
-  val labels=listOf("إساءة أو ألفاظ غير لائقة","محتوى غير مناسب","انتحال شخصية","احتيال أو نصب","مضايقة أو تحرش","غش أو مخالفة القوانين","سبب آخر")
-  val keys=listOf("abuse","inappropriate_content","impersonation","fraud","harassment","cheating","other")
+  val labels=listOf("إساءة أو ألفاظ غير لائقة","محتوى غير مناسب","انتحال شخصية","احتيال أو نصب","مضايقة أو تحرش","غش أو مخالفة القوانين","سلامة الأطفال: استغلال أو تعريض قاصر للخطر","سبب آخر")
+  val keys=listOf("abuse","inappropriate_content","impersonation","fraud","harassment","cheating","child_safety","other")
   val details=EditText(this).apply{hint="تفاصيل إضافية (اختياري، وإلزامي عند اختيار سبب آخر)";minLines=2;maxLines=4;setTextColor(Color.WHITE);setHintTextColor(Color.LTGRAY)}
   var selected=0
   val content=LinearLayout(this).apply{
@@ -4604,7 +4604,10 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   reportDialog.setOnShowListener{
    reportDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
     val note=details.text.toString().trim()
-    if(keys[selected]=="other" && note.length<5){details.error="اكتب تفاصيل السبب (5 أحرف على الأقل)";return@setOnClickListener}
+    if((keys[selected]=="other" || keys[selected]=="child_safety") && note.length<5){
+     details.error=if(keys[selected]=="child_safety")"اذكر تفاصيل مخالفة سلامة الأطفال (5 أحرف على الأقل)" else "اكتب تفاصيل السبب (5 أحرف على الأقل)"
+     return@setOnClickListener
+    }
     reportDialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled=false
     scope.launch{
      try{
@@ -4614,7 +4617,10 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
       val profile=profileResponse.body.optJSONObject("user")?:profileResponse.body
       val canonicalUserId=sequenceOf("id","user_id","uuid").map{profile.optString(it)}.firstOrNull{it.matches(Regex("(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"))}
        ?:throw Exception("لم يعثر التطبيق على المعرّف الداخلي الصحيح لهذا الحساب")
-      val payload=JSONObject().put("reportedUserId",canonicalUserId).put("roomId",roomId).put("reason",keys[selected]).put("details",note)
+      // The existing reports API accepts "abuse"; preserve a clear child-safety marker in details.
+      val reportReason=if(keys[selected]=="child_safety")"abuse" else keys[selected]
+      val reportDetails=if(keys[selected]=="child_safety")"CHILD_SAFETY: $note" else note
+      val payload=JSONObject().put("reportedUserId",canonicalUserId).put("roomId",roomId).put("reason",reportReason).put("details",reportDetails)
       val response=withContext(Dispatchers.IO){AuthApi.post("/api/reports",payload,authToken)}
       if(response.status !in 200..299)throw Exception(response.body.optString("error","تعذر إرسال البلاغ"))
       reportDialog.dismiss();profileDialog.dismiss()
