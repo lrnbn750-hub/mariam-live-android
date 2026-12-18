@@ -1180,6 +1180,7 @@ class ProfileActivity : Activity() {
         when (action) {
             "settings" -> startActivity(Intent(this, AccountSecurityActivity::class.java))
             "privacy" -> startActivity(Intent(this, LegalActivity::class.java).putExtra("legal_page", "privacy"))
+            "child_safety" -> startActivity(Intent(this, LegalActivity::class.java).putExtra("legal_page", "child_safety"))
             "music" -> Toast.makeText(this, "الموسيقى", Toast.LENGTH_SHORT).show()
             "level" -> startActivity(Intent(this, LevelActivity::class.java))
             "diamonds", "coins" -> startActivity(Intent(this, WalletActivity::class.java))
