@@ -6,6 +6,7 @@ on:
     branches:
       - feature/bak-live-camera-modes-on-build465
       - feature/public-live-beauty-gpu-pipeline
+      - fix/child-safety-play-review-2026-12-18
 
 permissions:
   contents: read
