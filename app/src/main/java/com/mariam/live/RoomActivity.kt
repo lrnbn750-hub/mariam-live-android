@@ -4604,7 +4604,10 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   reportDialog.setOnShowListener{
    reportDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
     val note=details.text.toString().trim()
-    if(keys[selected]=="other" && note.length<5){details.error="اكتب تفاصيل السبب (5 أحرف على الأقل)";return@setOnClickListener}
+    if((keys[selected]=="other" || keys[selected]=="child_safety") && note.length<5){
+     details.error=if(keys[selected]=="child_safety")"اذكر تفاصيل مخالفة سلامة الأطفال (5 أحرف على الأقل)" else "اكتب تفاصيل السبب (5 أحرف على الأقل)"
+     return@setOnClickListener
+    }
     reportDialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled=false
     scope.launch{
      try{
