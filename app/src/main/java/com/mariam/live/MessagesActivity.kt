@@ -138,7 +138,7 @@ class MessagesActivity : Activity() {
                 when (item.first) {
                     1 -> { startActivity(Intent(this@MessagesActivity, HomeActivity::class.java)); finish() }
                     2 -> { startActivity(Intent(this@MessagesActivity, HomeActivity::class.java).putExtra("open_discover", true)); finish() }
-                    5 -> { startActivity(Intent(this@MessagesActivity, HomeActivity::class.java).putExtra("open_broadcasts", true)); finish() }
+                    5 -> { startActivity(Intent(this@MessagesActivity, RoomSetupActivity::class.java)); finish() }
                     4 -> { startActivity(Intent(this@MessagesActivity, ProfileActivity::class.java)); finish() }
                     3 -> { }
                 }
