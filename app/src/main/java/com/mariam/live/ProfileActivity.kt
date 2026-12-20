@@ -193,7 +193,7 @@ class ProfileActivity : Activity() {
             elevation = dp(18f).toFloat()
             setPadding(dp(6f), dp(8f), dp(6f), dp(6f))
         }
-        val navTitles = listOf("مسلسلات", "الغرف", "استكشاف", "دردشة", "أنا")
+        val navItems = listOf(1 to "الغرف", 2 to "استكشاف", 5 to "بث مباشر", 3 to "دردشة", 4 to "أنا")
         val navIcons = mutableListOf<NavIconView>()
         val navLabels = mutableListOf<TextView>()
         fun selectProfileNav(index: Int) {
@@ -203,7 +203,9 @@ class ProfileActivity : Activity() {
                 label.typeface = if (i == index) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             }
         }
-        navTitles.forEachIndexed { index, title ->
+        navItems.forEachIndexed { index, navItem ->
+            val iconType = navItem.first
+            val title = navItem.second
             val item = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
@@ -212,10 +214,11 @@ class ProfileActivity : Activity() {
                 isFocusable = true
             }
             val iconBox = FrameLayout(this)
-            val icon = NavIconView(this, index)
+            val icon = NavIconView(this, iconType)
             navIcons.add(icon)
-            iconBox.addView(icon, FrameLayout.LayoutParams(dp(33f), dp(33f), Gravity.CENTER))
-            item.addView(iconBox, LinearLayout.LayoutParams(dp(48f), dp(42f)))
+            iconBox.addView(icon, FrameLayout.LayoutParams(dp(30f), dp(30f), Gravity.CENTER))
+            item.addView(iconBox, LinearLayout.LayoutParams(dp(44f), dp(40f)))
+            if (iconType == 5) iconBox.translationY = dp(3f).toFloat()
             val caption = TextView(this).apply {
                 text = title; textSize = 12f; gravity = Gravity.CENTER
                 setTextColor(navInactive)
@@ -223,10 +226,10 @@ class ProfileActivity : Activity() {
             navLabels.add(caption)
             item.addView(caption)
             item.setOnClickListener {
-                when (index) {
-                    0 -> Toast.makeText(this, "قسم المسلسلات قريباً", Toast.LENGTH_SHORT).show()
+                when (iconType) {
                     1 -> { startActivity(Intent(this, HomeActivity::class.java)); finish() }
                     2 -> { startActivity(Intent(this, HomeActivity::class.java).putExtra("open_discover", true)); finish() }
+                    5 -> { startActivity(Intent(this, HomeActivity::class.java).putExtra("open_broadcasts", true)); finish() }
                     3 -> { startActivity(Intent(this, MessagesActivity::class.java)); finish() }
                     4 -> selectProfileNav(4)
                 }
