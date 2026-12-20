@@ -84,7 +84,10 @@ class MessagesActivity : Activity() {
         }
         root.addView(status, LinearLayout.LayoutParams(-1, dp(38)))
 
-        val scroll = ScrollView(this).apply { clipToPadding = false }
+        val scroll = ScrollView(this).apply {
+            clipToPadding = false
+            setPadding(0, 0, 0, dp(96))
+        }
         list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -148,7 +151,7 @@ class MessagesActivity : Activity() {
         screen.addView(navWrap, FrameLayout.LayoutParams(-1, dp(84), Gravity.BOTTOM))
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(screen) { _, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            root.setPadding(0, bars.top, 0, 0)
+            root.setPadding(dp(16), bars.top + dp(12), dp(16), dp(12))
             navWrap.translationY = -bars.bottom.toFloat()
             insets
         }
