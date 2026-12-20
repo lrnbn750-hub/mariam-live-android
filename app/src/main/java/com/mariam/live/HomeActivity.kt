@@ -86,7 +86,7 @@ private class EqualizerView(context: Context, barColor: Int) : View(context) {
     }
 }
 
-private class NavIconView(context: Context, private val type: Int) : View(context) {
+internal class NavIconView(context: Context, private val type: Int) : View(context) {
 
     private var tint = Color.GRAY
     private var active = false
@@ -277,14 +277,6 @@ class HomeActivity : Activity() {
             background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(Color.WHITE,Color.WHITE))
         }
-        val appTitle=TextView(this).apply{
-            text="BAK LIVE";textSize=22f;gravity=Gravity.CENTER
-            typeface=Typeface.create("sans-serif",Typeface.BOLD_ITALIC)
-            setTextColor(Color.rgb(35,158,92))
-            setShadowLayer(dp(2).toFloat(),0f,dp(1).toFloat(),0x88FFFFFF.toInt())
-        }
-        header.addView(appTitle,FrameLayout.LayoutParams(-2,-1,Gravity.RIGHT or Gravity.CENTER_VERTICAL).apply{rightMargin=dp(16)})
-        appTitle.translationY=dp(18).toFloat()
         val goldLine=View(this).apply{
             background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
                 intArrayOf(0x00DDE3E0,0xFFE3E8E5.toInt(),0x00DDE3E0))
@@ -298,7 +290,7 @@ class HomeActivity : Activity() {
         }
         val searchButton=headerIcon("search","بحث عن غرفة").apply{setOnClickListener{showSearchDialog()}}
         header.addView(searchButton,FrameLayout.LayoutParams(dp(46),dp(46),Gravity.LEFT or Gravity.CENTER_VERTICAL).apply{leftMargin=dp(12)})
-        searchButton.translationY=dp(18).toFloat()
+        
         val prefs=getSharedPreferences("MariamLive",MODE_PRIVATE)
         val returnRoomButton=headerIcon("mic","العودة إلى غرفتك").apply{
             tag="return_room_button"
@@ -310,8 +302,8 @@ class HomeActivity : Activity() {
             }
         }
         header.addView(returnRoomButton,FrameLayout.LayoutParams(dp(46),dp(46),Gravity.LEFT or Gravity.CENTER_VERTICAL).apply{leftMargin=dp(64)})
-        returnRoomButton.translationY=dp(18).toFloat()
-        column.addView(header,LinearLayout.LayoutParams(-1,dp(104)))
+        
+        column.addView(header,LinearLayout.LayoutParams(-1,dp(68)))
 
         // ───────────── التبويبات ─────────────
         tabsRow=LinearLayout(this).apply{
@@ -370,9 +362,9 @@ class HomeActivity : Activity() {
             val iconBox=FrameLayout(this)
             val icon=NavIconView(this,item.first)
             navIcons.add(icon)
-            iconBox.addView(icon,FrameLayout.LayoutParams(dp(27),dp(27),Gravity.CENTER))
-            itemLayout.addView(iconBox,LinearLayout.LayoutParams(dp(40),dp(32)))
-            val navLabel=label(item.second,11.5f,navInactive).apply{
+            iconBox.addView(icon,FrameLayout.LayoutParams(dp(30),dp(30),Gravity.CENTER))
+            itemLayout.addView(iconBox,LinearLayout.LayoutParams(dp(44),dp(38)))
+            val navLabel=label(item.second,12f,navInactive).apply{
                 gravity=Gravity.CENTER;setPadding(0,dp(3),0,0)
             }
             navLabels.add(navLabel);itemLayout.addView(navLabel)
@@ -398,13 +390,14 @@ class HomeActivity : Activity() {
             navigation.addView(itemLayout,LinearLayout.LayoutParams(0,-2,1f))
         }
         selectNav(1)
-        navWrap.addView(navigation,FrameLayout.LayoutParams(-1,dp(72),Gravity.BOTTOM))
+        navWrap.addView(navigation,FrameLayout.LayoutParams(-1,dp(78),Gravity.BOTTOM).apply{bottomMargin=dp(0)})
         root.addView(navWrap,FrameLayout.LayoutParams(-1,dp(78),Gravity.BOTTOM))
         ViewCompat.setOnApplyWindowInsetsListener(navWrap){ view,insets->
             val b=insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
             val wrapLp=view.layoutParams
-            if(wrapLp.height!=dp(78)+b){wrapLp.height=dp(78)+b;view.layoutParams=wrapLp}
-            content.setPadding(dp(12),dp(6),dp(12),dp(94)+b)
+            if(wrapLp.height!=dp(84)+b){wrapLp.height=dp(84)+b;view.layoutParams=wrapLp}
+            navigation.translationY= -b.toFloat()
+            content.setPadding(dp(12),dp(6),dp(12),dp(102)+b)
             insets
         }
         setContentView(root)
