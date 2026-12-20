@@ -1,986 +1,848 @@
-
 package com.mariam.live
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 
-import android.animation.ValueAnimator
 import android.app.Activity
-import android.content.Context
+import android.os.Bundle
 import android.content.Intent
+import android.graphics.BitmapFactory
+import android.graphics.Bitmap
+import android.net.Uri
+import android.util.Base64
+import java.io.ByteArrayOutputStream
+import java.io.ByteArrayInputStream
 import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.CornerPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Color
+import android.graphics.Shader
+import android.graphics.RadialGradient
+import android.graphics.LinearGradient
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.os.Bundle
-import android.text.TextUtils
 import android.view.Gravity
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.view.View
-import android.view.animation.LinearInterpolator
 import android.widget.*
-import kotlin.math.sin
-
-// ---------------------------------------------------------------
-// بيانات بطاقة البث
-// ---------------------------------------------------------------
-private data class Broadcast(
-    val title: String,
-    val emoji: String,
-    val label: String,
-    val labelColor: Int,
-    val count: String,
-    val colorTop: Int,
-    val colorBottom: Int
-)
-
-// ---------------------------------------------------------------
-// إطار مربع (الارتفاع = العرض) لصورة البطاقة
-// ---------------------------------------------------------------
-private class SquareFrame(context: Context) : FrameLayout(context) {
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val size = MeasureSpec.getSize(widthMeasureSpec)
-        val spec = MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY)
-        super.onMeasure(spec, spec)
-    }
-}
-
-// ---------------------------------------------------------------
-// إشارة الـ 3 خطوط المتحركة (Equalizer)
-// ---------------------------------------------------------------
-private class EqualizerView(context: Context, barColor: Int) : View(context) {
-
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = barColor
-        style = Paint.Style.FILL
-    }
-    private val rect = RectF()
-    private var phase = 0f
-
-    private val animator = ValueAnimator.ofFloat(0f, (2 * Math.PI).toFloat()).apply {
-        duration = 950
-        repeatCount = ValueAnimator.INFINITE
-        interpolator = LinearInterpolator()
-        addUpdateListener {
-            phase = it.animatedValue as Float
-            invalidate()
-        }
-    }
-
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        animator.start()
-    }
-
-    override fun onDetachedFromWindow() {
-        animator.cancel()
-        super.onDetachedFromWindow()
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        val barCount = 3
-        val gap = width * 0.14f
-        val barW = (width - gap * (barCount - 1)) / barCount
-        for (i in 0 until barCount) {
-            val wave = 0.5f + 0.5f * sin(phase + i * 2.2f)
-            val h = height * (0.30f + 0.70f * wave)
-            val left = i * (barW + gap)
-            rect.set(left, height - h, left + barW, height.toFloat())
-            canvas.drawRoundRect(rect, barW / 2f, barW / 2f, paint)
-        }
-    }
-}
-
-// ---------------------------------------------------------------
-// أيقونات القائمة السفلية (مرسومة بالكود - خطية نظيفة)
-// 0 مسلسلات | 1 الغرف | 2 استكشاف | 3 دردشة | 4 أنا
-// ---------------------------------------------------------------
-private class NavIconView(context: Context, private val type: Int) : View(context) {
-
-    private var tint = Color.GRAY
-    private var active = false
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val path = Path()
-    private val rf = RectF()
-
-    fun update(color: Int, isActive: Boolean) {
-        tint = color
-        active = isActive
-        invalidate()
-    }
-
-    private fun stroke() {
-        p.reset()
-        p.isAntiAlias = true
-        p.style = Paint.Style.STROKE
-        p.strokeWidth = 1.8f
-        p.strokeCap = Paint.Cap.ROUND
-        p.strokeJoin = Paint.Join.ROUND
-        p.color = tint
-    }
-
-    private fun fill() {
-        p.reset()
-        p.isAntiAlias = true
-        p.style = Paint.Style.FILL
-        p.color = tint
-    }
-
-    override fun onDraw(c: Canvas) {
-        val s = width / 24f
-        c.save()
-        c.scale(s, s)
-        when (type) {
-            0 -> drawSeries(c)
-            1 -> drawRooms(c)
-            2 -> drawGamepad(c)
-            3 -> drawChat(c)
-            else -> drawFace(c)
-        }
-        c.restore()
-    }
-
-    // أنا: وجه
-    private fun drawFace(c: Canvas) {
-        stroke()
-        c.drawCircle(12f, 12f, 9.6f, p)
-        fill()
-        c.drawCircle(8.9f, 10.4f, 1.15f, p)
-        c.drawCircle(15.1f, 10.4f, 1.15f, p)
-        stroke()
-        rf.set(8f, 9f, 16f, 17f)
-        c.drawArc(rf, 28f, 124f, false, p)
-    }
-
-    // دردشة: فقاعة
-    private fun drawChat(c: Canvas) {
-        stroke()
-        rf.set(3f, 3.5f, 21f, 18f)
-        c.drawOval(rf, p)
-        path.reset()
-        path.moveTo(8.2f, 16.6f)
-        path.lineTo(6.2f, 21f)
-        path.lineTo(12.2f, 18f)
-        c.drawPath(path, p)
-        fill()
-        c.drawCircle(9.2f, 10.2f, 1.1f, p)
-        c.drawCircle(14.8f, 10.2f, 1.1f, p)
-        stroke()
-        rf.set(9f, 8.5f, 15f, 14f)
-        c.drawArc(rf, 30f, 120f, false, p)
-    }
-
-    // استكشاف: يد تحكم
-    private fun drawGamepad(c: Canvas) {
-        stroke()
-        rf.set(2.5f, 6.5f, 21.5f, 18f)
-        c.drawRoundRect(rf, 5.5f, 5.5f, p)
-        c.drawLine(7.5f, 9.8f, 7.5f, 14.6f, p)
-        c.drawLine(5.1f, 12.2f, 9.9f, 12.2f, p)
-        c.drawLine(9f, 6.5f, 9f, 4.2f, p)
-        c.drawLine(15f, 6.5f, 15f, 4.2f, p)
-        fill()
-        c.drawCircle(16.2f, 10.9f, 1.05f, p)
-        c.drawCircle(18.4f, 13.5f, 1.05f, p)
-    }
-
-    // الغرف: سداسي (ممتلئ عند التحديد)
-    private fun drawRooms(c: Canvas) {
-        path.reset()
-        path.moveTo(12f, 2.8f)
-        path.lineTo(20.4f, 7.6f)
-        path.lineTo(20.4f, 16.4f)
-        path.lineTo(12f, 21.2f)
-        path.lineTo(3.6f, 16.4f)
-        path.lineTo(3.6f, 7.6f)
-        path.close()
-        if (active) {
-            fill()
-            p.pathEffect = CornerPathEffect(2.6f)
-            c.drawPath(path, p)
-            p.reset()
-            p.isAntiAlias = true
-            p.color = Color.WHITE
-            p.style = Paint.Style.STROKE
-            p.strokeWidth = 1.9f
-            p.strokeCap = Paint.Cap.ROUND
-            c.drawLine(8.6f, 12f, 15.4f, 12f, p)
-            c.drawLine(10.4f, 9.2f, 13.6f, 9.2f, p)
-            c.drawLine(10.4f, 14.8f, 13.6f, 14.8f, p)
-        } else {
-            stroke()
-            p.pathEffect = CornerPathEffect(2.6f)
-            c.drawPath(path, p)
-            p.pathEffect = null
-            c.drawLine(8.6f, 12f, 15.4f, 12f, p)
-            c.drawLine(10.4f, 9.2f, 13.6f, 9.2f, p)
-            c.drawLine(10.4f, 14.8f, 13.6f, 14.8f, p)
-        }
-    }
-
-    // مسلسلات: شاشة + زر تشغيل
-    private fun drawSeries(c: Canvas) {
-        stroke()
-        rf.set(6f, 5.5f, 21f, 19.5f)
-        c.drawRoundRect(rf, 3.5f, 3.5f, p)
-        path.reset()
-        path.moveTo(3.2f, 9f)
-        path.lineTo(3.2f, 16.5f)
-        c.drawPath(path, p)
-        path.reset()
-        path.moveTo(11.6f, 9.8f)
-        path.lineTo(16.6f, 12.5f)
-        path.lineTo(11.6f, 15.2f)
-        path.close()
-        c.drawPath(path, p)
-    }
-}
+import org.json.JSONObject
+import java.net.URL
+import java.net.HttpURLConnection
+import java.util.concurrent.Executors
 
 class HomeActivity : Activity() {
+    private val executor = Executors.newFixedThreadPool(4)
+    private val ink = Color.rgb(35,45,39)
+    private val muted = Color.rgb(125,132,140)
+    private val gold = Color.rgb(37,166,112)
+    private val goldDark = Color.rgb(28,139,94)
+    private lateinit var grid: GridLayout
+    private lateinit var roomStatus: TextView
+    private lateinit var tabsRow: LinearLayout
+    private var messagesBadge: TextView? = null
+    private var tabMode = 0    // 0 شائع | 1 استكشف | 2 المميزات | 3 أتابعهم
+    private var chipMode = 0   // 0 الكل | 1 الأكثر مشاهدة | 2 الأكثر تفاعلاً
+    private var searchQuery = ""
+    private var pendingRoomName = ""
+    private val roomImagePicker = 7314
+    private val tabsData = listOf(0 to "شائع", 2 to "المميزات", 1 to "استكشف", 3 to "أتابعهم")
+    private data class RoomItem(val id:String,val name:String,val count:Int,val max:Int,val imageUrl:String?,val roomMode:String="audio",val ownerId:String="",val isPublicStream:Boolean=false,val ownerDisplayName:String="")
+    private val liveRooms= mutableListOf<RoomItem>()
+    private val followingUserIds = mutableSetOf<String>()
+    private var followsLoadInFlight = false
+    private var roomsLoadInFlight = false
+    private var roomsReloadPending = false
+    private var lastCardsSignature = ""
+    private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
+    private fun shape(c:Int,r:Int)=GradientDrawable().apply{setColor(c);cornerRadius=dp(r).toFloat()}
+    private fun label(s:String,n:Float,c:Int,b:Boolean=false)=TextView(this).apply{
+        text=s;textSize=n;setTextColor(c);gravity=Gravity.CENTER_VERTICAL
+        if(b)typeface=Typeface.DEFAULT_BOLD
+    }
 
-    // Public reusable bottom-navigation icon used by ProfileActivity.
-    class NavIcon(context: Context, kind: String, selected: Boolean) : View(context) {
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 2f * resources.displayMetrics.density
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
-            color = if (selected) Color.rgb(25, 125, 72) else Color.rgb(110, 118, 114)
+    override fun onCreate(savedInstanceState:Bundle?){
+        super.onCreate(savedInstanceState)
+        // طلب إذن إشعارات Android 13+ بعد دخول المستخدم إلى الصفحة الرئيسية.
+        PushTokenManager.requestNotificationPermission(this)
+        val pageBg=Color.WHITE
+        window.statusBarColor=Color.WHITE
+        window.navigationBarColor=Color.WHITE
+        window.decorView.systemUiVisibility=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+
+        val root=FrameLayout(this).apply{layoutDirection=View.LAYOUT_DIRECTION_RTL;setBackgroundColor(pageBg)}
+        val column=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_RTL}
+        root.addView(column,FrameLayout.LayoutParams(-1,-1))
+
+        // ───────────── الهيدر: العنوان يمين + بحث/غرفتي يسار ─────────────
+        val header=FrameLayout(this).apply{
+            layoutDirection=View.LAYOUT_DIRECTION_LTR
+            background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.WHITE,Color.WHITE))
         }
-        private val iconKind = kind
+        val appTitle=TextView(this).apply{
+            text="BAK LIVE";textSize=22f;gravity=Gravity.CENTER
+            typeface=Typeface.create("sans-serif",Typeface.BOLD_ITALIC)
+            setTextColor(Color.rgb(35,158,92))
+            setShadowLayer(dp(2).toFloat(),0f,dp(1).toFloat(),0x88FFFFFF.toInt())
+        }
+        header.addView(appTitle,FrameLayout.LayoutParams(-2,-1,Gravity.RIGHT or Gravity.CENTER_VERTICAL).apply{rightMargin=dp(16)})
+        appTitle.translationY=dp(18).toFloat()
+        val goldLine=View(this).apply{
+            background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(0x00DDE3E0,0xFFE3E8E5.toInt(),0x00DDE3E0))
+        }
+        header.addView(goldLine,FrameLayout.LayoutParams(-1,dp(2),Gravity.BOTTOM))
+        fun headerIcon(kind:String,description:String)=LineIcon(this,kind,gold).apply{
+            setPadding(dp(11),dp(11),dp(11),dp(11))
+            background=shape(0x66FFFFFF,23)
+            contentDescription=description
+            isClickable=true
+        }
+        val searchButton=headerIcon("search","بحث عن غرفة").apply{setOnClickListener{showSearchDialog()}}
+        header.addView(searchButton,FrameLayout.LayoutParams(dp(46),dp(46),Gravity.LEFT or Gravity.CENTER_VERTICAL).apply{leftMargin=dp(12)})
+        searchButton.translationY=dp(18).toFloat()
+        val prefs=getSharedPreferences("MariamLive",MODE_PRIVATE)
+        val returnRoomButton=headerIcon("mic","العودة إلى غرفتك").apply{
+            tag="return_room_button"
+            visibility=if(prefs.getString("active_room_id",null).isNullOrBlank())View.GONE else View.VISIBLE
+            setOnClickListener{
+                val id=prefs.getString("active_room_id",null).orEmpty()
+                if(id.isNotBlank())startActivity(Intent(this@HomeActivity,RoomActivity::class.java).putExtra("room_id",id).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                else visibility=View.GONE
+            }
+        }
+        header.addView(returnRoomButton,FrameLayout.LayoutParams(dp(46),dp(46),Gravity.LEFT or Gravity.CENTER_VERTICAL).apply{leftMargin=dp(64)})
+        returnRoomButton.translationY=dp(18).toFloat()
+        column.addView(header,LinearLayout.LayoutParams(-1,dp(104)))
 
-        override fun onDraw(canvas: Canvas) {
+        // ───────────── التبويبات ─────────────
+        tabsRow=LinearLayout(this).apply{
+            orientation=LinearLayout.HORIZONTAL;layoutDirection=View.LAYOUT_DIRECTION_RTL
+            setBackgroundColor(pageBg)
+        }
+        column.addView(tabsRow,LinearLayout.LayoutParams(-1,dp(46)))
+        buildTabs()
+
+        // ───────────── المحتوى القابل للتمرير ─────────────
+        val content=LinearLayout(this).apply{
+            orientation=LinearLayout.VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(12),dp(6),dp(12),dp(110));setBackgroundColor(pageBg)
+        }
+        val scroll=ScrollView(this).apply{
+            isVerticalScrollBarEnabled=false;isFillViewport=false;clipToPadding=false;addView(content)
+        }
+        column.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+
+
+        grid=GridLayout(this).apply{columnCount=2;useDefaultMargins=false;layoutDirection=View.LAYOUT_DIRECTION_RTL}
+        content.addView(grid,LinearLayout.LayoutParams(-1,-2))
+        roomStatus=TextView(this).apply{text="جارٍ تحميل الغرف...";textSize=12f;setTextColor(muted);gravity=Gravity.CENTER}
+        content.addView(roomStatus,LinearLayout.LayoutParams(-1,dp(42)))
+
+        // ───────────── القائمة السفلية ─────────────
+        val navWrap=FrameLayout(this).apply{layoutDirection=View.LAYOUT_DIRECTION_RTL;clipChildren=false;clipToPadding=false}
+        val bar=LinearLayout(this).apply{
+            orientation=LinearLayout.HORIZONTAL
+            layoutDirection=View.LAYOUT_DIRECTION_RTL
+            gravity=Gravity.CENTER
+            background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.WHITE,Color.WHITE)).apply{                cornerRadii=floatArrayOf(dp(24).toFloat(),dp(24).toFloat(),dp(24).toFloat(),dp(24).toFloat(),0f,0f,0f,0f)
+                setStroke(dp(1),Color.rgb(235,238,236))
+            }
+            setPadding(dp(6),dp(4),dp(6),0)
+            elevation=dp(8).toFloat()
+        }
+        fun navItem(kind:String,title:String,selected:Boolean,onTap:()->Unit)=FrameLayout(this).apply{
+            isClickable=true;isFocusable=true;contentDescription=title
+            val col=LinearLayout(this@HomeActivity).apply{orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER}
+            col.addView(NavIcon(this@HomeActivity,kind,selected),LinearLayout.LayoutParams(dp(28),dp(28)))
+            col.addView(TextView(this@HomeActivity).apply{
+                text=title;textSize=11.5f;gravity=Gravity.CENTER;setSingleLine(true)
+                setTextColor(if(selected)goldDark else Color.rgb(110,118,114))
+                typeface=if(selected)Typeface.DEFAULT_BOLD else Typeface.create("sans-serif-medium",Typeface.NORMAL)
+            },LinearLayout.LayoutParams(-1,dp(18)))
+            addView(col,FrameLayout.LayoutParams(-1,-1))
+            setOnClickListener{onTap()}
+        }
+        // الترتيب (من اليمين): الرئيسية - اكتشف - [زر الإنشاء] - رسائلي - حسابي
+        bar.addView(navItem("home","الرئيسية",true){
+        },LinearLayout.LayoutParams(0,-1,1f))
+        bar.addView(navItem("discover","اكتشف",false){
+            searchQuery="";tabMode=1;buildTabs();loadRooms()
+            Toast.makeText(this@HomeActivity,"تحديث الغرف المباشرة",Toast.LENGTH_SHORT).show()
+        },LinearLayout.LayoutParams(0,-1,1f))
+        bar.addView(View(this),LinearLayout.LayoutParams(0,-1,1.25f)) // مساحة الزر المركزي
+        val messagesItem=navItem("messages","رسائلي",false){
+            startActivity(Intent(this@HomeActivity,MessagesActivity::class.java))
+        }
+        val badge=TextView(this).apply{
+            textSize=9f;setTextColor(Color.WHITE);gravity=Gravity.CENTER;typeface=Typeface.DEFAULT_BOLD
+            background=shape(Color.rgb(255,64,96),9)
+            setPadding(dp(5),0,dp(5),0);minWidth=dp(18);visibility=View.GONE
+        }
+        messagesBadge=badge
+        messagesItem.addView(badge,FrameLayout.LayoutParams(-2,dp(18),Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply{leftMargin=dp(26);topMargin=dp(2)})
+        bar.addView(messagesItem,LinearLayout.LayoutParams(0,-1,1f))
+        bar.addView(navItem("profile","حسابي",false){
+            startActivity(Intent(this@HomeActivity,ProfileActivity::class.java))
+        },LinearLayout.LayoutParams(0,-1,1f))
+        navWrap.addView(bar,FrameLayout.LayoutParams(-1,dp(59),Gravity.BOTTOM))
+
+        // الزر المركزي البارز (إنشاء غرفة)
+        val createSlot=FrameLayout(this).apply{elevation=dp(14).toFloat();clipChildren=false;clipToPadding=false}
+        val halo=View(this).apply{background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(0x3335B77A)}}
+        createSlot.addView(halo,FrameLayout.LayoutParams(dp(54),dp(54),Gravity.CENTER))
+        val create=CreateRoomButton(this).apply{
+            contentDescription="إنشاء غرفة"
+            isClickable=true
+            elevation=dp(16).toFloat()
+            outlineProvider=object:android.view.ViewOutlineProvider(){
+                override fun getOutline(v:View,outline:android.graphics.Outline){outline.setOval(0,0,v.width,v.height)}
+            }
+            setOnClickListener{showCreateRoomDialog()}
+        }
+        createSlot.addView(create,FrameLayout.LayoutParams(dp(62),dp(62),Gravity.CENTER))
+        ObjectAnimator.ofFloat(create,View.SCALE_X,1f,1.02f).apply{duration=1100;repeatCount=ValueAnimator.INFINITE;repeatMode=ValueAnimator.REVERSE;start()}
+        ObjectAnimator.ofFloat(create,View.SCALE_Y,1f,1.02f).apply{duration=1100;repeatCount=ValueAnimator.INFINITE;repeatMode=ValueAnimator.REVERSE;start()}
+        ObjectAnimator.ofFloat(halo,View.ALPHA,0.5f,1f).apply{duration=1100;repeatCount=ValueAnimator.INFINITE;repeatMode=ValueAnimator.REVERSE;start()}
+        navWrap.addView(createSlot,FrameLayout.LayoutParams(dp(62),dp(62),Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply{topMargin=dp(5)})
+
+        root.addView(navWrap,FrameLayout.LayoutParams(-1,dp(78),Gravity.BOTTOM))
+        ViewCompat.setOnApplyWindowInsetsListener(navWrap){ view,insets->
+            val b=insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+            val wrapLp=view.layoutParams
+            if(wrapLp.height!=dp(78)+b){wrapLp.height=dp(78)+b;view.layoutParams=wrapLp}
+            val barLp=bar.layoutParams
+            if(barLp.height!=dp(59)+b){barLp.height=dp(59)+b;bar.layoutParams=barLp}
+            bar.setPadding(dp(5),dp(2),dp(5),b)
+            content.setPadding(dp(12),dp(6),dp(12),dp(94)+b)
+            insets
+        }
+        setContentView(root)
+        ViewCompat.requestApplyInsets(navWrap)
+        handlePushIntent(intent)
+    }
+
+    override fun onNewIntent(newIntent: Intent) {
+        super.onNewIntent(newIntent)
+        setIntent(newIntent)
+        handlePushIntent(newIntent)
+    }
+
+    private fun handlePushIntent(pushIntent: Intent?) {
+        if (pushIntent?.getBooleanExtra("from_push", false) != true) return
+        val screen = pushIntent.getStringExtra("screen").orEmpty().lowercase()
+        val type = pushIntent.getStringExtra("type").orEmpty().lowercase()
+        val conversationId = (pushIntent.getStringExtra("conversation_id")
+            ?: pushIntent.getStringExtra("conversationId")
+            ?: pushIntent.getStringExtra("chat_id")).orEmpty()
+        val roomId = (pushIntent.getStringExtra("room_id")
+            ?: pushIntent.getStringExtra("live_room_id")
+            ?: pushIntent.getStringExtra("roomId")
+            ?: pushIntent.getStringExtra("broadcast_id")).orEmpty()
+        val userId = (pushIntent.getStringExtra("user_id")
+            ?: pushIntent.getStringExtra("sender_id")
+            ?: pushIntent.getStringExtra("from_user_id")).orEmpty()
+        val isMessage = screen == "chat" || screen == "message" ||
+            type.contains("message") || type.contains("chat")
+        val isLive = screen.contains("live") || type.contains("live") ||
+            type.contains("broadcast") || type.contains("stream")
+        val destination = when {
+            isMessage ->
+                Intent(this, DirectChatActivity::class.java)
+                    .putExtra("conversation_id", conversationId)
+                    .putExtra("other_user_id", userId)
+                    .putExtra("other_name", pushIntent.getStringExtra("sender_name").orEmpty())
+            (isLive || screen.contains("room") || screen.contains("invite") ||
+                type == "gift" || type.contains("room") || type.contains("invite")) && roomId.isNotBlank() ->
+                Intent(this, RoomActivity::class.java).putExtra("room_id", roomId)
+            (screen == "profile" || type == "follow") && userId.isNotBlank() ->
+                Intent(this, ProfileActivity::class.java).putExtra("profile_user_id", userId)
+            screen == "agency" || type.contains("agency") ->
+                Intent(this, AgencyActivity::class.java)
+            else -> null
+        }
+        // Clear the push marker before navigating so returning to Home cannot reopen it.
+        pushIntent.removeExtra("from_push")
+        if (destination != null) {
+            destination.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            startActivity(destination)
+        }
+    }
+
+    override fun onResume(){
+        super.onResume()
+        // Retry FCM registration when returning to the app after sign-in/network recovery.
+        PushTokenManager.sync(this)
+        verifyAccount()
+        val activeId=getSharedPreferences("MariamLive",MODE_PRIVATE).getString("active_room_id",null)
+        window.decorView.findViewWithTag<View>("return_room_button")?.visibility=if(activeId.isNullOrBlank())View.GONE else View.VISIBLE
+        if(::grid.isInitialized && ::roomStatus.isInitialized){loadRooms();loadFollowingUsers()}
+    }
+
+    /** اربطها بعدد الرسائل غير المقروءة (0 = إخفاء الشارة). */
+    fun setMessagesBadge(count:Int){
+        messagesBadge?.apply{
+            if(count<=0){visibility=View.GONE}
+            else{text=if(count>99)"99+" else count.toString();visibility=View.VISIBLE}
+        }
+    }
+
+    private fun buildTabs(){
+        tabsRow.removeAllViews()
+        tabsData.forEach{(mode,title)->
+            val selected=mode==tabMode
+            val col=LinearLayout(this).apply{
+                orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER
+                isClickable=true;isFocusable=true
+                setOnClickListener{
+                    tabMode=mode;buildTabs();buildCards()
+                }
+            }
+            col.addView(TextView(this).apply{
+                text=title;textSize=if(selected)17f else 15f;gravity=Gravity.CENTER
+                setTextColor(if(selected)gold else muted)
+                typeface=if(selected)Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            },LinearLayout.LayoutParams(-2,-2))
+            col.addView(View(this).apply{
+                background=shape(gold,2)
+                visibility=if(selected)View.VISIBLE else View.INVISIBLE
+            },LinearLayout.LayoutParams(dp(22),dp(3)).apply{topMargin=dp(3)})
+            tabsRow.addView(col,LinearLayout.LayoutParams(0,-1,1f))
+        }
+    }
+
+    private fun buildCards(){
+        val avail=resources.displayMetrics.widthPixels-dp(24)
+        // Slightly more compact room tiles for a cleaner home feed.
+        val cardW=((avail/2-dp(8))*0.96f).toInt()
+        val cardH=(cardW*1.08f).toInt()
+        var list:List<RoomItem> = liveRooms.filter{it.name.contains(searchQuery,true)}
+        list=when(tabMode){
+            0->list.sortedByDescending{it.count}
+            2->list.filter{!it.imageUrl.isNullOrBlank()}.sortedByDescending{it.count}
+            3->list.filter{it.ownerId.isNotBlank() && followingUserIds.contains(it.ownerId)}.sortedByDescending{it.count}
+            else->list
+        }
+        list=when(chipMode){
+            1->list.sortedByDescending{it.count}
+            2->list.sortedByDescending{if(it.max>0)it.count.toFloat()/it.max else 0f}
+            else->list
+        }
+        val cardsSignature = "$tabMode|$chipMode|$searchQuery|" + list.joinToString(";") { "${it.id}:${it.name}:${it.count}:${it.max}:${it.imageUrl.orEmpty()}" }
+        if (cardsSignature == lastCardsSignature) return
+        lastCardsSignature = cardsSignature
+        grid.removeAllViews()
+        if(list.isEmpty()){
+            roomStatus.visibility=View.VISIBLE
+            roomStatus.text=when {
+                searchQuery.isNotBlank() -> "لا توجد غرف تطابق البحث"
+                tabMode==3 && followsLoadInFlight -> "جارٍ تحميل الغرف التي يتابعها أصدقاؤك..."
+                tabMode==3 && followingUserIds.isEmpty() -> "تابع المذيعين لتظهر غرفهم المباشرة هنا"
+                tabMode==3 -> "لا توجد غرف مباشرة للأشخاص الذين تتابعهم حالياً"
+                else -> "لا توجد غرف نشطة حالياً. أنشئ أول غرفة!"
+            }
+            return
+        }
+        roomStatus.visibility=View.GONE
+        list.forEach{room->
+            val frame=FrameLayout(this).apply{
+                background=GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(Color.rgb(255,243,208),Color.rgb(246,216,140))).apply{cornerRadius=dp(14).toFloat()}
+                clipToOutline=true
+                isClickable=true
+                setOnClickListener{
+                    if(room.isPublicStream) startActivity(Intent(this@HomeActivity,PublicLiveActivity::class.java).putExtra("public_stream_id",room.id).putExtra("host_name",room.ownerDisplayName).putExtra("live_title",room.name))
+                    else joinRoom(room.id,room.name)
+                }
+            }
+            // أيقونة بديلة إذا لا توجد صورة
+            frame.addView(LineIcon(this,"mic",Color.argb(140,210,150,40)),FrameLayout.LayoutParams(dp(52),dp(52),Gravity.CENTER))
+            val cover=ImageView(this).apply{scaleType=ImageView.ScaleType.CENTER_CROP}
+            frame.addView(cover,FrameLayout.LayoutParams(-1,-1))
+            if(!room.imageUrl.isNullOrBlank()){cover.tag=room.imageUrl;loadRoomCover(cover,room.imageUrl)}
+            // تدرجات الظل أعلى وأسفل البطاقة
+            val topShade=View(this).apply{
+                background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(0x66000000,0x00000000))
+            }
+            frame.addView(topShade,FrameLayout.LayoutParams(-1,dp(46),Gravity.TOP))
+            val bottomShade=View(this).apply{
+                background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(0x00000000,0xB3000000.toInt()))
+            }
+            frame.addView(bottomShade,FrameLayout.LayoutParams(-1,dp(74),Gravity.BOTTOM))
+            // عدد المتواجدين (يسار) + إشارة البث (يمين)
+            frame.addView(RoomCountView(this,room.count),
+                FrameLayout.LayoutParams(dp(84),dp(24),Gravity.TOP or Gravity.LEFT).apply{setMargins(dp(10),dp(8),0,0)})
+            // نوع البث مع مؤشر صوتي أزرق بجانبه داخل الشارة نفسها.
+            val modeLabel=LinearLayout(this).apply{
+                orientation=LinearLayout.HORIZONTAL
+                gravity=Gravity.CENTER
+                layoutDirection=View.LAYOUT_DIRECTION_RTL
+                setPadding(dp(7),dp(3),dp(7),dp(3))
+                background=GradientDrawable().apply{
+                    setColor(Color.argb(175,18,16,24))
+                    cornerRadius=dp(10).toFloat()
+                    setStroke(dp(1),Color.argb(65,255,255,255))
+                }
+                elevation=dp(2).toFloat()
+                addView(label(
+                    if(room.isPublicStream) "بث كاميرا مباشر" else if(room.roomMode=="camera" || room.roomMode=="camera6" || room.roomMode=="video") "غرفة الفيديو" else "غرفة صوتية",
+                    10.5f,Color.WHITE,true
+                ).apply{gravity=Gravity.CENTER;includeFontPadding=false},
+                    LinearLayout.LayoutParams(-2,dp(17)))
+                addView(SignalBarsView(this@HomeActivity),
+                    LinearLayout.LayoutParams(dp(18),dp(15)).apply{marginStart=dp(5)})
+            }
+            frame.addView(modeLabel,FrameLayout.LayoutParams(-2,dp(25),Gravity.TOP or Gravity.RIGHT).apply{
+                setMargins(0,dp(8),dp(9),0)
+            })
+            // اسم الغرفة يبقى ظاهراً أسفل الصورة.
+            frame.addView(label(room.name,14f,Color.WHITE,true).apply{
+                maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END
+                gravity=Gravity.CENTER_VERTICAL or Gravity.START
+                setShadowLayer(dp(3).toFloat(),0f,dp(1).toFloat(),0xCC000000.toInt())
+                setPadding(dp(10),0,dp(10),dp(10))
+            },FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM))
+            grid.addView(frame,GridLayout.LayoutParams().apply{
+                width=cardW;height=cardH;setMargins(dp(4),dp(4),dp(4),dp(4))
+            })
+        }
+    }
+
+    private fun verifyAccount(){
+        val prefs=getSharedPreferences("MariamLive",MODE_PRIVATE)
+        val token=prefs.getString("token",null)?:return
+        executor.execute{
+            try{
+                val r=AuthApi.get("/api/auth/me",token)
+                if(r.status==401 || r.status==403){
+                    val banned=r.body.optBoolean("banned") ||
+                        r.body.optString("code")=="ACCOUNT_BANNED"
+                    if(banned){
+                        runOnUiThread{
+                            if(isFinishing || isDestroyed)return@runOnUiThread
+                            startActivity(Intent(this,AccountBannedActivity::class.java).apply{
+                                putExtra("reason",r.body.optString("reason"))
+                                putExtra("ban_type",r.body.optString("ban_type"))
+                                putExtra("started_at",r.body.optString("created_at"))
+                                putExtra("expires_at",r.body.optString("expires_at"))
+                                flags=Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                            })
+                            finishAffinity()
+                        }
+                    }else{
+                        prefs.edit().clear().apply()
+                        runOnUiThread{if(!isFinishing && !isDestroyed)openLogin()}
+                    }
+                }
+            }catch(_:Exception){}
+        }
+    }
+    private fun loadRooms(){
+        val token=getSharedPreferences("MariamLive",MODE_PRIVATE).getString("token",null)
+        if(token.isNullOrBlank()){roomStatus.text="سجّل الدخول لعرض الغرف";return}
+        if (roomsLoadInFlight) { roomsReloadPending = true; return }
+        roomsLoadInFlight = true
+        roomStatus.text="جارٍ تحميل الغرف الحقيقية..."
+        executor.execute{
+            var parsed = mutableListOf<RoomItem>()
+            var errorMessage: String? = null
+            try{
+                val result=AuthApi.get("/api/voice-rooms",token)
+                val array=result.body.optJSONArray("rooms")
+                if(result.status in 200..299 && array!=null){
+                    for(i in 0 until array.length()){
+                        val item=array.optJSONObject(i)?:continue
+                        parsed.add(RoomItem(
+                            item.optString("id"),
+                            item.optString("name","غرفة صوتية"),
+                            item.optInt("member_count",0),
+                            item.optInt("max_members",8),
+                            roomImageUrl(item),
+                            item.optString("room_mode","audio").lowercase(),
+                            roomOwnerId(item)
+                        ))
+                    }
+                } else errorMessage=result.body.optString("error","تعذر تحميل الغرف")
+                // Public camera streams are independent from voice rooms; merge both feeds on Home.
+                try {
+                    val publicResult=AuthApi.get("/api/public-live/streams",token)
+                    val publicArray=publicResult.body.optJSONArray("streams")
+                    if(publicResult.status in 200..299 && publicArray!=null) {
+                        for(i in 0 until publicArray.length()) {
+                            val item=publicArray.optJSONObject(i)?:continue
+                            val streamId=item.optString("id")
+                            if(streamId.isBlank()) continue
+                            val hostName=item.optString("host_name").ifBlank { "بث مباشر" }
+                            val title=item.optString("title").ifBlank { hostName }
+                            parsed.add(RoomItem(
+                                streamId,
+                                title,
+                                item.optInt("viewer_count",0),
+                                0,
+                                item.optString("avatar_url").takeIf { it.isNotBlank() && it!="null" },
+                                "public_camera",
+                                item.optString("host_user_id"),
+                                true,
+                                hostName
+                            ))
+                        }
+                    }
+                } catch(_:Exception) { /* Keep voice rooms visible if public-live is temporarily unavailable. */ }
+            }catch(_:Exception){ errorMessage="تعذر الاتصال بالخادم" }
+            runOnUiThread{
+                if (!isFinishing && !isDestroyed) {
+                    if (errorMessage == null) {
+                        liveRooms.clear();liveRooms.addAll(parsed);buildCards()
+                    } else if (liveRooms.isEmpty()) {
+                        roomStatus.text=errorMessage
+                    }
+                }
+                roomsLoadInFlight = false
+                if (roomsReloadPending && !isFinishing && !isDestroyed) {
+                    roomsReloadPending = false
+                    loadRooms()
+                }
+            }        }
+    }
+    private fun roomOwnerId(item:JSONObject):String {
+        val directKeys=listOf("owner_id","host_id","creator_id","user_id","broadcaster_id","created_by")
+        for(key in directKeys){
+            val value=item.optString(key).trim()
+            if(value.isNotBlank() && value!="null" && value!="0") return value
+        }
+        val nested=item.optJSONObject("owner") ?: item.optJSONObject("host") ?: item.optJSONObject("creator") ?: item.optJSONObject("user")
+        if(nested!=null){
+            for(key in listOf("id","user_id")){
+                val value=nested.optString(key).trim()
+                if(value.isNotBlank() && value!="null" && value!="0") return value
+            }
+        }
+        return ""
+    }
+
+    /** Load followed accounts and refresh the Followed tab. */
+    private fun loadFollowingUsers(){
+        val token=getSharedPreferences("MariamLive",MODE_PRIVATE).getString("token",null) ?: return
+        if(followsLoadInFlight) return
+        followsLoadInFlight=true
+        executor.execute{
+            val ids=mutableSetOf<String>()
+            var ok=false
+            try{
+                val result=AuthApi.get("/api/follows/me",token)
+                if(result.status in 200..299){
+                    val array=result.body.optJSONArray("following") ?: org.json.JSONArray()
+                    for(i in 0 until array.length()){
+                        val entry=array.optJSONObject(i) ?: continue
+                        val nested=entry.optJSONObject("user") ?: entry.optJSONObject("profile")
+                        val id=listOf("id","user_id","following_id","follower_id").firstNotNullOfOrNull{key->
+                            entry.optString(key).trim().takeIf{it.isNotBlank() && it!="null" && it!="0"}
+                        } ?: nested?.optString("id")?.trim()?.takeIf{it.isNotBlank() && it!="null" && it!="0"}
+                        if(id!=null) ids.add(id)
+                    }
+                    ok=true
+                }
+            }catch(_:Exception){}
+            runOnUiThread{
+                followsLoadInFlight=false
+                if(ok && !isFinishing && !isDestroyed){
+                    followingUserIds.clear()
+                    followingUserIds.addAll(ids)
+                    if(tabMode==3) buildCards()
+                } else if(tabMode==3) {
+                    roomStatus.text="تعذر تحميل قائمة المتابعة، حاول مرة أخرى"
+                }
+            }
+        }
+    }
+    private fun roomImageUrl(item:JSONObject):String?{
+        val image=item.optJSONObject("image")
+        val raw=sequenceOf(            item.optString("image_url"),
+            item.optString("imageUrl"),
+            item.optString("cover_url"),
+            item.optString("coverUrl"),
+            image?.optString("url").orEmpty()
+        ).firstOrNull{it.isNotBlank()&&it!="null"} ?: return null
+        return when{
+            raw.startsWith("https://",true)->raw
+            raw.startsWith("http://",true)->raw
+            raw.startsWith("/")->"https://nokiraq.duckdns.org$raw"
+            else->"https://nokiraq.duckdns.org/uploads/rooms/$raw"
+        }
+    }
+    private fun loadRoomCover(view:ImageView,imageUrl:String){
+        executor.execute{
+            var connection:HttpURLConnection?=null
+            try{
+                connection=(URL(imageUrl).openConnection() as HttpURLConnection).apply{
+                    connectTimeout=10000
+                    readTimeout=12000
+                    instanceFollowRedirects=true
+                    setRequestProperty("Accept","image/avif,image/webp,image/png,image/jpeg,*/*")
+                    setRequestProperty("User-Agent","MariamLive-Android")
+                    connect()
+                }
+                if(connection.responseCode !in 200..299)throw Exception("HTTP ${connection.responseCode}")
+                val bytes=connection.inputStream.use{it.readBytes()}
+                val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+                BitmapFactory.decodeByteArray(bytes,0,bytes.size,bounds)
+                val maxDimension=720
+                var sample=1
+                while(bounds.outWidth/sample>maxDimension || bounds.outHeight/sample>maxDimension) sample*=2
+                val options=BitmapFactory.Options().apply{
+                    inSampleSize=sample
+                    inPreferredConfig=Bitmap.Config.RGB_565
+                }
+                val bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.size,options)
+                    ?: throw Exception("Invalid room image")
+                runOnUiThread{
+                    if(!isFinishing && !isDestroyed && view.tag==imageUrl) view.setImageBitmap(bitmap)
+                    else bitmap.recycle()
+                }
+            }catch(e:Exception){
+                android.util.Log.w("MariamLive","Room cover load failed: $imageUrl",e)
+            }finally{connection?.disconnect()}
+        }
+    }
+    private fun joinRoom(id:String,name:String){
+        val token=getSharedPreferences("MariamLive",MODE_PRIVATE).getString("token",null)?:return
+        executor.execute{
+            try{
+                val result=AuthApi.post("/api/voice-rooms/$id/join",JSONObject(),token)
+                runOnUiThread{
+                    if(result.status in 200..299){
+                        startActivity(Intent(this,RoomActivity::class.java).putExtra("room_id",id).putExtra("room_name",name))
+                    }else Toast.makeText(this,result.body.optString("error","تعذر دخول الغرفة"),Toast.LENGTH_LONG).show()
+                }
+            }catch(_:Exception){runOnUiThread{Toast.makeText(this,"تعذر الاتصال بالخادم",Toast.LENGTH_SHORT).show()}}
+        }
+    }
+    private fun showSearchDialog(){
+        val input=EditText(this).apply{hint="ابحث عن اسم غرفة";setSingleLine(true);setText(searchQuery)}
+        android.app.AlertDialog.Builder(this).setTitle("بحث في الغرف الحقيقية").setView(input)
+            .setNegativeButton("مسح"){_,_->searchQuery="";buildCards()}
+            .setPositiveButton("بحث"){_,_->searchQuery=input.text.toString().trim();buildCards()}.show()
+    }
+    private fun showCreateRoomDialog(){
+        // زر المايك يفتح إعداد البث مباشرة؛ اختيار النوع يتم داخل الصفحة نفسها.
+        startActivity(Intent(this, RoomSetupActivity::class.java))
+    }
+    @Deprecated("Deprecated in Android API; retained for broad device compatibility")
+    override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
+        super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode==roomImagePicker && resultCode==RESULT_OK){
+            val uri=data?.data ?: return
+            try {
+                val flags=data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                contentResolver.takePersistableUriPermission(uri, flags and Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch(_:Exception) {}
+            startActivity(Intent(this,RoomSetupActivity::class.java)
+                .putExtra("room_name",pendingRoomName)
+                .putExtra("image_uri",uri.toString()))
+        }
+    }
+    private fun createRoomWithImage(name:String,uri:Uri){
+        val token=getSharedPreferences("MariamLive",MODE_PRIVATE).getString("token",null)?:return
+        Toast.makeText(this,"جارٍ تجهيز الصورة وإنشاء الغرفة...",Toast.LENGTH_SHORT).show()
+        executor.execute{
+            try{
+                val source=contentResolver.openInputStream(uri)?.use{BitmapFactory.decodeStream(it)} ?: throw Exception("تعذر قراءة الصورة")
+                val maxSide=1280
+                val scale=minOf(1f,maxSide.toFloat()/maxOf(source.width,source.height))
+                val resized=if(scale<1f)Bitmap.createScaledBitmap(source,(source.width*scale).toInt().coerceAtLeast(1),(source.height*scale).toInt().coerceAtLeast(1),true)else source
+                val bytes=ByteArrayOutputStream()
+                var quality=85
+                do{bytes.reset();resized.compress(Bitmap.CompressFormat.JPEG,quality,bytes);quality-=10}while(bytes.size()>3*1024*1024 && quality>=45)
+                if(bytes.size()>3*1024*1024)throw Exception("الصورة كبيرة جداً، اختر صورة أصغر")
+                val payload=JSONObject().put("name",name).put("max_members",8)
+                    .put("image_mime","image/jpeg").put("image_base64",Base64.encodeToString(bytes.toByteArray(),Base64.NO_WRAP))
+                if(resized!==source)resized.recycle()
+                if(!source.isRecycled)source.recycle()
+                val result=AuthApi.post("/api/voice-rooms",payload,token)
+                runOnUiThread{
+                    if(result.status in 200..299){
+                        Toast.makeText(this,"تم إنشاء الغرفة وحفظ صورتها",Toast.LENGTH_LONG).show()
+                        loadRooms()
+                    }else{
+                        Toast.makeText(this,result.body.optString("error","تعذر إنشاء الغرفة"),Toast.LENGTH_LONG).show()
+                    }
+                }
+            }catch(e:Exception){runOnUiThread{Toast.makeText(this,e.message?:"تعذر تجهيز الصورة",Toast.LENGTH_LONG).show()}}
+        }
+    }
+
+    private fun openLogin(){startActivity(Intent(this,LoginActivity::class.java).apply{flags=Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK});finish()}
+    override fun onDestroy(){executor.shutdownNow();super.onDestroy()}
+
+    // ═══════════════════════════ Custom Views ═══════════════════════════
+
+    /** أيقونات خطية للهيدر: search / mic */
+    private class LineIcon(context:android.content.Context,private val kind:String,tint:Int):View(context){
+        private val p=Paint(Paint.ANTI_ALIAS_FLAG).apply{
+            style=Paint.Style.STROKE;strokeWidth=2.1f
+            strokeCap=Paint.Cap.ROUND;strokeJoin=Paint.Join.ROUND;color=tint
+        }
+        override fun onDraw(canvas:Canvas){
             super.onDraw(canvas)
-            val d = resources.displayMetrics.density
-            val sx = width / 24f
-            val sy = height / 24f
+            val w=width-paddingLeft-paddingRight
+            val h=height-paddingTop-paddingBottom
+            val side=minOf(w,h).toFloat()
+            if(side<=0f)return
             canvas.save()
-            canvas.scale(sx, sy)
-            val p = paint
-            when (iconKind) {
-                "home" -> {
-                    val path = Path().apply {
-                        moveTo(3f, 11f); lineTo(12f, 3.5f); lineTo(21f, 11f)
-                        moveTo(5.5f, 9.5f); lineTo(5.5f, 20f); lineTo(18.5f, 20f); lineTo(18.5f, 9.5f)
-                        moveTo(9.5f, 20f); lineTo(9.5f, 14f); lineTo(14.5f, 14f); lineTo(14.5f, 20f)
-                    }
-                    canvas.drawPath(path, p)
+            canvas.translate(paddingLeft+(w-side)/2f,paddingTop+(h-side)/2f)
+            canvas.scale(side/24f,side/24f)
+            when(kind){
+                "search"->{
+                    canvas.drawCircle(10.5f,10.5f,6.5f,p)
+                    canvas.drawLine(15.4f,15.4f,21f,21f,p)
                 }
-                "discover" -> {
-                    canvas.drawCircle(10.5f, 10.5f, 6.5f, p)
-                    canvas.drawLine(15.5f, 15.5f, 21f, 21f, p)
+                "mic"->{
+                    canvas.drawRoundRect(RectF(8.8f,2.5f,15.2f,13.5f),3.2f,3.2f,p)
+                    canvas.drawArc(RectF(5.3f,7.5f,18.7f,19.5f),0f,180f,false,p)
+                    canvas.drawLine(12f,19.5f,12f,22f,p)
+                    canvas.drawLine(8.5f,22f,15.5f,22f,p)
                 }
-                "messages" -> {
-                    val path = Path().apply {
-                        moveTo(4f, 5f); quadTo(4f, 3.5f, 6f, 3.5f)
-                        lineTo(18f, 3.5f); quadTo(20f, 3.5f, 20f, 5.5f)
-                        lineTo(20f, 15f); quadTo(20f, 17f, 18f, 17f)
-                        lineTo(10f, 17f); lineTo(5f, 21f); lineTo(6f, 17f)
-                        quadTo(4f, 17f, 4f, 15f); close()
-                    }
-                    canvas.drawPath(path, p)
-                    canvas.drawLine(8f, 9f, 16f, 9f, p)
-                    canvas.drawLine(8f, 12.5f, 14f, 12.5f, p)
+                else -> Unit
+            }
+            canvas.restore()
+        }
+    }
+
+    /** أيقونات القائمة السفلية الذهبية: home / discover / messages / profile */
+    internal class NavIcon(context:android.content.Context,private val kind:String,private val selected:Boolean):View(context){        private val fill=Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.STROKE;strokeWidth=1.8f;strokeCap=Paint.Cap.ROUND;strokeJoin=Paint.Join.ROUND}
+        private val line=Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.STROKE;strokeWidth=1.4f;strokeJoin=Paint.Join.ROUND;strokeCap=Paint.Cap.ROUND}
+        private val detail=Paint(Paint.ANTI_ALIAS_FLAG)
+        override fun onDraw(canvas:Canvas){
+            super.onDraw(canvas)
+            val side=minOf(width,height).toFloat()
+            if(side<=0f)return
+            canvas.save()
+            canvas.translate((width-side)/2f,(height-side)/2f)
+            canvas.scale(side/24f,side/24f)
+            val top=if(selected)Color.rgb(30,155,105) else Color.rgb(116,132,126)
+            val bottom=if(selected)Color.rgb(30,155,105) else Color.rgb(116,132,126)
+            fill.shader=LinearGradient(0f,2f,0f,22f,top,bottom,Shader.TileMode.CLAMP)
+            line.color=if(selected)Color.rgb(30,155,105) else Color.rgb(116,132,126)
+            detail.color=if(selected)Color.rgb(30,155,105) else Color.rgb(116,132,126)
+            if(selected){
+                val glow=Paint(Paint.ANTI_ALIAS_FLAG).apply{
+                    shader=RadialGradient(12f,12f,12f,0x2235B77A,0x0035B77A,Shader.TileMode.CLAMP)
                 }
-                else -> {
-                    canvas.drawCircle(12f, 8f, 4f, p)
-                    val path = Path().apply {
-                        moveTo(4f, 21f); quadTo(4f, 14f, 12f, 14f)
-                        quadTo(20f, 14f, 20f, 21f)
+                canvas.drawCircle(12f,12f,12f,glow)
+            }
+            when(kind){
+                "home"->{
+                    val house=Path().apply{
+                        moveTo(12f,2.8f);lineTo(21.8f,11f);lineTo(19.5f,11f);lineTo(19.5f,20f)
+                        quadTo(19.5f,21.2f,18.3f,21.2f);lineTo(5.7f,21.2f)
+                        quadTo(4.5f,21.2f,4.5f,20f);lineTo(4.5f,11f);lineTo(2.2f,11f);close()
                     }
-                    canvas.drawPath(path, p)
+                    canvas.drawPath(house,fill);canvas.drawPath(house,line)
+                    canvas.drawRoundRect(RectF(9.8f,13.5f,14.2f,21.2f),1.2f,1.2f,detail)
+                }
+                "discover"->{
+                    canvas.drawCircle(12f,12f,9.6f,fill);canvas.drawCircle(12f,12f,9.6f,line)
+                    val needle=Path().apply{moveTo(16.2f,7.8f);lineTo(13.4f,13.4f);lineTo(7.8f,16.2f);lineTo(10.6f,10.6f);close()}
+                    canvas.drawPath(needle,detail)
+                    val dot=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=line.color}
+                    canvas.drawCircle(12f,12f,1.2f,dot)
+                }
+                "messages"->{
+                    val tail=Path().apply{moveTo(7.5f,16.5f);lineTo(6.5f,21.3f);lineTo(12.5f,16.5f);close()}
+                    canvas.drawPath(tail,fill);canvas.drawPath(tail,line)
+                    val body=RectF(2.8f,3.6f,21.2f,17f)
+                    canvas.drawRoundRect(body,5f,5f,fill);canvas.drawRoundRect(body,5f,5f,line)
+                    for(x in floatArrayOf(8f,12f,16f))canvas.drawCircle(x,10.3f,1.2f,detail)
+                }
+                "profile"->{
+                    val torso=Path().apply{
+                        moveTo(4.2f,21f);cubicTo(4.2f,15f,7.5f,13.2f,12f,13.2f)
+                        cubicTo(16.5f,13.2f,19.8f,15f,19.8f,21f);close()
+                    }
+                    canvas.drawPath(torso,fill);canvas.drawPath(torso,line)
+                    canvas.drawCircle(12f,7.6f,4.3f,fill);canvas.drawCircle(12f,7.6f,4.3f,line)
                 }
             }
             canvas.restore()
         }
     }
 
-    // Green create-room action button used in the profile bottom bar.
-    class CreateRoomButton(context: Context) : View(context) {
-        private val density = resources.displayMetrics.density
-        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(35, 183, 112)
-            style = Paint.Style.FILL
+    /** الزر المركزي الذهبي البارز: ميكروفون + علامة (+) */
+    internal class CreateRoomButton(context:android.content.Context):View(context){
+        private val d=resources.displayMetrics.density
+        private val ring=Paint(Paint.ANTI_ALIAS_FLAG)
+        private val inner=Paint(Paint.ANTI_ALIAS_FLAG)
+        private val rim=Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.STROKE;color=Color.WHITE;strokeWidth=2f*d}
+        private val iconFill=Paint(Paint.ANTI_ALIAS_FLAG)
+        private val iconLine=Paint(Paint.ANTI_ALIAS_FLAG).apply{style=Paint.Style.STROKE;strokeCap=Paint.Cap.ROUND}
+        private fun drawMic(c:Canvas,cx:Float,cy:Float,r:Float,color:Int){
+            iconFill.color=color;iconLine.color=color;iconLine.strokeWidth=r*0.11f
+            c.drawRoundRect(RectF(cx-r*0.17f,cy-r*0.52f,cx+r*0.17f,cy+r*0.10f),r*0.17f,r*0.17f,iconFill)
+            c.drawArc(RectF(cx-r*0.34f,cy-r*0.30f,cx+r*0.34f,cy+r*0.38f),0f,180f,false,iconLine)
+            c.drawLine(cx,cy+r*0.38f,cx,cy+r*0.54f,iconLine)
+            c.drawLine(cx-r*0.18f,cy+r*0.54f,cx+r*0.18f,cy+r*0.54f,iconLine)
         }
-        private val plusPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            style = Paint.Style.STROKE
-            strokeWidth = 3.2f * density
-            strokeCap = Paint.Cap.ROUND
-        }
-
-        override fun onDraw(canvas: Canvas) {
+        override fun onDraw(canvas:Canvas){
             super.onDraw(canvas)
-            val cx = width / 2f
-            val cy = height / 2f
-            val radius = minOf(width, height) * 0.46f
-            canvas.drawCircle(cx, cy, radius, fillPaint)
-            val arm = radius * 0.38f
-            canvas.drawLine(cx - arm, cy, cx + arm, cy, plusPaint)
-            canvas.drawLine(cx, cy - arm, cx, cy + arm, plusPaint)
+            val cx=width/2f;val cy=height/2f;val r=minOf(width,height)/2f-1f*d
+            ring.shader=LinearGradient(cx-r,cy-r,cx+r,cy+r,Color.rgb(220,250,236),Color.rgb(35,166,112),Shader.TileMode.CLAMP)
+            canvas.drawCircle(cx,cy,r,ring)
+            inner.shader=LinearGradient(cx,cy-r,cx,cy+r,Color.rgb(53,190,139),Color.rgb(24,139,94),Shader.TileMode.CLAMP)
+            canvas.drawCircle(cx,cy,r*0.82f,inner)
+            canvas.drawCircle(cx,cy,r*0.82f,rim)
+            drawMic(canvas,cx-r*0.04f,cy+r*0.02f+1.2f*d,r,Color.rgb(18,110,75))   // ظل
+            drawMic(canvas,cx-r*0.04f,cy+r*0.02f,r,Color.WHITE)
+            // علامة +
+            val bx=cx+r*0.40f;val by=cy+r*0.40f;val br=r*0.24f
+            iconFill.color=Color.WHITE;canvas.drawCircle(bx,by,br,iconFill)
+            iconLine.color=Color.rgb(25,139,94);iconLine.strokeWidth=r*0.09f
+            canvas.drawLine(bx-br*0.5f,by,bx+br*0.5f,by,iconLine)
+            canvas.drawLine(bx,by-br*0.5f,bx,by+br*0.5f,iconLine)
         }
     }
 
-    private val purple = Color.rgb(112, 78, 255)
-    private val darkPurple = Color.rgb(78, 48, 210)
-    private val backgroundColor = Color.rgb(246, 247, 251)
-    private val dark = Color.rgb(35, 35, 50)
-    private val gray = Color.rgb(135, 137, 153)
-
-    private fun dp(value: Int): Int {
-        return (value * resources.displayMetrics.density).toInt()
-    }
-
-    private fun rounded(color: Int, radius: Int): GradientDrawable {
-        return GradientDrawable().apply {
-            setColor(color)
-            cornerRadius = dp(radius).toFloat()
+    /** عدد المتواجدين + أيقونة شخص (أعلى يسار البطاقة) */
+    private class RoomCountView(context:android.content.Context,private val memberCount:Int):View(context){
+        private val d=resources.displayMetrics.density
+        private val text=Paint(Paint.ANTI_ALIAS_FLAG).apply{
+            color=Color.WHITE;textSize=13f*d;typeface=Typeface.create("sans-serif",Typeface.BOLD)
+            setShadowLayer(2f*d,0f,1f*d,0x99000000.toInt())
+        }
+        private val ic=Paint(Paint.ANTI_ALIAS_FLAG).apply{
+            color=Color.WHITE;style=Paint.Style.STROKE;strokeWidth=1.5f*d;strokeCap=Paint.Cap.ROUND
+        }
+        override fun onDraw(canvas:Canvas){
+            super.onDraw(canvas)
+            val cy=height/2f
+            val label=memberCount.toString()
+            canvas.drawText(label,0f,cy-text.ascent()/2f-text.descent()/2f,text)
+            val x=text.measureText(label)+5f*d
+            canvas.drawCircle(x+5f*d,cy-3f*d,2.6f*d,ic)
+            canvas.drawArc(RectF(x,cy+1f*d,x+10f*d,cy+11f*d),180f,180f,false,ic)
         }
     }
 
-    private fun gradient(): GradientDrawable {
-        return GradientDrawable(
-            GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(purple, darkPurple)
-        ).apply {
-            cornerRadius = dp(18).toFloat()
+    /** أعمدة الإشارة المتحركة (أعلى يمين البطاقة) */
+    private class SignalBarsView(context:android.content.Context):View(context){
+        private val d=resources.displayMetrics.density
+        private val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{
+            color=Color.rgb(35,205,226);strokeWidth=3f*d;strokeCap=Paint.Cap.ROUND
+        }
+        private val started=android.os.SystemClock.uptimeMillis()
+        override fun onDraw(canvas:Canvas){
+            super.onDraw(canvas)
+            val phase=(android.os.SystemClock.uptimeMillis()-started)/180.0
+            val bottom=height-1.5f*d
+            for(i in 0..2){
+                val wave=(kotlin.math.sin(phase+i*1.3)+1.0)/2.0
+                val h=((0.35+0.65*wave)*(height-3f*d)).toFloat()
+                val x=(2.5f+i*6f)*d
+                canvas.drawLine(x,bottom,x,bottom-h,paint)
+            }
+            postInvalidateDelayed(90)
         }
     }
 
-    private fun text(
-        value: String,
-        size: Float,
-        color: Int = dark,
-        bold: Boolean = false
-    ): TextView {
-        return TextView(this).apply {
-            text = value
-            textSize = size
-            setTextColor(color)
-            typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            gravity = Gravity.CENTER_VERTICAL
-        }
-    }
-
-    private fun makeButton(
-        value: String,
-        color: Int,
-        textColor: Int
-    ): TextView {
-        return text(value, 14f, textColor, true).apply {
-            gravity = Gravity.CENTER
-            background = rounded(color, 14)
-            setPadding(dp(15), dp(10), dp(15), dp(10))
-        }
-    }
-
-    // فتح غرفة الصوت
-    private fun openRoom(roomName: String) {
-        val intent = Intent(this, RoomActivity::class.java)
-        intent.putExtra("room_name", roomName)
-        startActivity(intent)
-    }
-
-    // بطاقة بث: صورة مربعة + عدد المتواجدين + 3 خطوط متحركة + شارة النوع + العنوان أسفلها
-    private fun buildBroadcastCard(b: Broadcast): LinearLayout {
-        val cell = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-
-        val image = SquareFrame(this).apply {
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(b.colorTop, b.colorBottom)
-            ).apply { cornerRadius = dp(20).toFloat() }
-            clipToOutline = true
-        }
-
-        // رمز البث في الوسط (استبدله بصورة المذيع عند توفرها)
-        image.addView(
-            TextView(this).apply {
-                text = b.emoji
-                textSize = 56f
-                gravity = Gravity.CENTER
-            },
-            FrameLayout.LayoutParams(-1, -1)
-        )
-
-        // تدرج أسود خفيف أسفل الصورة لوضوح الأرقام
-        image.addView(
-            View(this).apply {
-                background = GradientDrawable(
-                    GradientDrawable.Orientation.TOP_BOTTOM,
-                    intArrayOf(Color.TRANSPARENT, 0x88000000.toInt())
-                )
-            },
-            FrameLayout.LayoutParams(-1, dp(70), Gravity.BOTTOM)
-        )
-
-        // عدد المتواجدين + الخطوط المتحركة (أسفل اليسار)
-        val live = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_LTR
-        }
-        live.addView(
-            text(b.count, 15f, Color.WHITE, true).apply {
-                gravity = Gravity.CENTER
-                setShadowLayer(4f, 0f, 1f, 0x66000000)
-            }
-        )
-        live.addView(
-            EqualizerView(this, Color.rgb(45, 212, 167)),
-            LinearLayout.LayoutParams(dp(14), dp(13)).apply { leftMargin = dp(5) }
-        )
-        image.addView(
-            live,
-            FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.LEFT).apply {
-                leftMargin = dp(12)
-                bottomMargin = dp(10)
-            }
-        )
-
-        // شارة النوع (أسفل اليمين)
-        image.addView(
-            TextView(this).apply {
-                text = b.label
-                textSize = 12f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.WHITE)
-                gravity = Gravity.CENTER
-                background = rounded(b.labelColor, 10)
-                setPadding(dp(11), dp(4), dp(11), dp(4))
-            },
-            FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.RIGHT).apply {
-                rightMargin = dp(10)
-                bottomMargin = dp(10)
-            }
-        )
-
-        cell.addView(image, LinearLayout.LayoutParams(-1, -2))
-
-        cell.addView(
-            text(b.title, 14.5f, dark, true).apply {
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-                gravity = Gravity.CENTER_VERTICAL or Gravity.START
-                setPadding(dp(4), dp(9), dp(4), 0)
-            },
-            LinearLayout.LayoutParams(-1, -2)
-        )
-
-        cell.setOnClickListener { openRoom(b.title) }
-        return cell
-    }
-
-    private fun showProfile(scroll: ScrollView) {
-        val profile = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(dp(20), dp(24), dp(20), dp(30))
-        }
-
-        profile.addView(text("الملف الشخصي", 24f, dark, true))
-
-        val subtitle = text("إدارة معلومات حسابك في Mariam Live", 13f, gray)
-        subtitle.setPadding(0, dp(6), 0, dp(22))
-        profile.addView(subtitle)
-
-        val avatar = TextView(this).apply {
-            text = "👤"
-            textSize = 42f
-            gravity = Gravity.CENTER
-            background = rounded(Color.rgb(235, 228, 255), 60)
-        }
-        val avatarParams = LinearLayout.LayoutParams(dp(100), dp(100))
-        avatarParams.gravity = Gravity.CENTER_HORIZONTAL
-        profile.addView(avatar, avatarParams)
-
-        val prefs = getSharedPreferences("MariamLive", MODE_PRIVATE)
-        val displayName = EditText(this).apply {
-            hint = "الاسم الظاهر"
-            setSingleLine()
-            setText(prefs.getString("profile_display_name", ""))
-            textSize = 15f
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = rounded(Color.WHITE, 12)
-        }
-        val nameParams = LinearLayout.LayoutParams(-1, dp(54))
-        nameParams.topMargin = dp(22)
-        profile.addView(displayName, nameParams)
-
-        val bio = EditText(this).apply {
-            hint = "نبذة عنك"
-            minLines = 3
-            maxLines = 4
-            gravity = Gravity.TOP or Gravity.RIGHT
-            setText(prefs.getString("profile_bio", ""))
-            textSize = 15f
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = rounded(Color.WHITE, 12)
-        }
-        val bioParams = LinearLayout.LayoutParams(-1, dp(110))
-        bioParams.topMargin = dp(12)
-        profile.addView(bio, bioParams)
-
-        val save = TextView(this).apply {
-            text = "حفظ التعديلات"
-            textSize = 15f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            background = gradient()
-            setPadding(dp(16), dp(14), dp(16), dp(14))
-        }
-        val saveParams = LinearLayout.LayoutParams(-1, dp(52))
-        saveParams.topMargin = dp(18)
-        profile.addView(save, saveParams)
-
-        save.setOnClickListener {
-            val nameValue = displayName.text.toString().trim()
-            val bioValue = bio.text.toString().trim()
-            if (nameValue.length > 30 || bioValue.length > 150) {
-                Toast.makeText(
-                    this,
-                    "الاسم بحد أقصى 30 حرفاً والنبذة 150 حرفاً",
-                    Toast.LENGTH_LONG
-                ).show()
-                return@setOnClickListener
-            }
-            prefs.edit()
-                .putString("profile_display_name", nameValue)
-                .putString("profile_bio", bioValue)
-                .apply()
-            Toast.makeText(this, "تم حفظ التعديلات على هذا الجهاز", Toast.LENGTH_SHORT).show()
-        }
-
-        // تسجيل الخروج أسفل رابط/زر حفظ التعديلات مباشرة
-        val logout = TextView(this).apply {
-            text = "تسجيل الخروج"
-            textSize = 15f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            setTextColor(Color.rgb(210, 45, 65))
-            background = rounded(Color.rgb(255, 235, 239), 12)
-            setPadding(dp(16), dp(14), dp(16), dp(14))
-        }
-        val logoutParams = LinearLayout.LayoutParams(-1, dp(52))
-        logoutParams.topMargin = dp(12)
-        profile.addView(logout, logoutParams)
-
-        logout.setOnClickListener {
-            android.app.AlertDialog.Builder(this)
-                .setTitle("تسجيل الخروج")
-                .setMessage("هل تريد تسجيل الخروج من حسابك؟")
-                .setNegativeButton("إلغاء", null)
-                .setPositiveButton("خروج") { _, _ -> performLogout() }
-                .show()
-        }
-
-        scroll.removeAllViews()
-        scroll.addView(profile)
-        scroll.smoothScrollTo(0, 0)
-    }
-
-    private fun performLogout() {
-        getSharedPreferences("MariamLive", MODE_PRIVATE)
-            .edit()
-            .clear()
-            .apply()
-
-        val intent = Intent(this, LoginActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                Intent.FLAG_ACTIVITY_CLEAR_TASK
-        }
-        startActivity(intent)
-        finish()
-    }
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-
-        window.statusBarColor = backgroundColor
-        window.navigationBarColor = Color.WHITE
-
-        window.decorView.systemUiVisibility =
-            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
-            View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
-
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(backgroundColor)
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-        }
-
-        val scroll = ScrollView(this).apply {
-            isFillViewport = true
-            overScrollMode = View.OVER_SCROLL_NEVER
-        }
-
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(15), dp(18), dp(20))
-        }
-
-        // رأس الصفحة
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-
-        val logo = TextView(this).apply {
-            text = "M"
-            textSize = 25f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            background = gradient()
-        }
-
-        header.addView(logo, LinearLayout.LayoutParams(dp(48), dp(48)))
-
-        val brand = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), 0, 0, 0)
-        }
-
-        brand.addView(text("Mariam Live", 21f, purple, true))
-        brand.addView(text("عالمك.. أصدقاء.. وأصوات", 11f, gray))
-
-        header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
-
-        val notification = TextView(this).apply {
-            text = "♧"
-            textSize = 25f
-            gravity = Gravity.CENTER
-            background = rounded(Color.WHITE, 15)
-        }
-
-        header.addView(notification, LinearLayout.LayoutParams(dp(46), dp(46)))
-
-        notification.setOnClickListener {
-            Toast.makeText(this, "الإشعارات قريباً", Toast.LENGTH_SHORT).show()
-        }
-
-        content.addView(header)
-
-        // الترحيب
-        val welcome = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(28), 0, dp(18))
-        }
-
-        welcome.addView(text("مرحباً بك في مريم لايف ❤️", 22f, dark, true))
-        welcome.addView(
-            text("اكتشف أصدقاء جدد وشاركهم أجمل الأوقات", 13f, gray)
-        )
-
-        content.addView(welcome)
-
-        // البطاقة الرئيسية
-        val banner = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = gradient()
-            setPadding(dp(20), dp(19), dp(20), dp(19))
-        }
-
-        banner.addView(text("✨ عالمك يبدأ من هنا", 21f, Color.WHITE, true))
-
-        val bannerDescription = text(
-            "ادخل الغرف الصوتية وتعرّف على أشخاص جدد",
-            13f,
-            Color.WHITE
-        )
-
-        bannerDescription.setPadding(0, dp(8), 0, dp(15))
-        banner.addView(bannerDescription)
-
-        val discoverButton = makeButton(
-            "اكتشف الغرف ←",
-            Color.WHITE,
-            darkPurple
-        )
-
-        banner.addView(
-            discoverButton,
-            LinearLayout.LayoutParams(dp(145), dp(43))
-        )
-
-        discoverButton.setOnClickListener {
-            scroll.smoothScrollTo(0, dp(650))
-        }
-
-        val bannerParams = LinearLayout.LayoutParams(-1, -2)
-        bannerParams.bottomMargin = dp(25)
-        content.addView(banner, bannerParams)
-
-        // المستخدمون النشطون
-        val activeHeader = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-
-        activeHeader.addView(
-            text("🟢 متصلون الآن", 18f, dark, true),
-            LinearLayout.LayoutParams(0, -2, 1f)
-        )
-
-        activeHeader.addView(text("عرض الكل", 12f, purple, true))
-        content.addView(activeHeader)
-
-        val usersScroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-        }
-
-        val usersRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(15), 0, dp(22))
-        }
-
-        val users = listOf(
-            "أحمد" to "أ",
-            "سارة" to "س",
-            "علي" to "ع",
-            "نور" to "ن",
-            "محمد" to "م",
-            "ليلى" to "ل"
-        )
-
-        val avatarColors = listOf(
-            0xFFFFD8E5.toInt(),
-            0xFFE2D8FF.toInt(),
-            0xFFD6F2FF.toInt(),
-            0xFFFFE8C8.toInt(),
-            0xFFD8F5E5.toInt(),
-            0xFFFFDCCD.toInt()
-        )
-
-        users.forEachIndexed { index, user ->
-            val userColumn = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-            }
-
-            val avatar = TextView(this).apply {
-                text = user.second
-                textSize = 23f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(purple)
-                gravity = Gravity.CENTER
-                background = rounded(avatarColors[index], 50)
-            }
-
-            userColumn.addView(
-                avatar,
-                LinearLayout.LayoutParams(dp(57), dp(57))
-            )
-
-            userColumn.addView(
-                text(user.first, 12f, dark, true).apply {
-                    gravity = Gravity.CENTER
-                    setPadding(0, dp(6), 0, 0)
-                }
-            )
-
-            usersRow.addView(
-                userColumn,
-                LinearLayout.LayoutParams(dp(68), -2)
-            )
-        }
-
-        usersScroll.addView(usersRow)
-        content.addView(usersScroll)
-
-        // عنوان الغرف
-        val roomHeader = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-
-        roomHeader.addView(
-            text("🎙️ الغرف الصوتية", 19f, dark, true),
-            LinearLayout.LayoutParams(0, -2, 1f)
-        )
-
-        roomHeader.addView(text("عرض الكل ←", 12f, purple, true))
-        content.addView(roomHeader)
-
-        // بطاقات البث (شبكة عمودين)
-        val broadcasts = listOf(
-            Broadcast("سهرات مريم 🌙", "🌙", "إذاعة", Color.rgb(139, 92, 246), "30", 0xFF3B2A6B.toInt(), 0xFF8E6BD8.toInt()),
-            Broadcast("قهوة الصباح ☕", "☕", "دردشة", Color.rgb(34, 197, 94), "41", 0xFFB5651D.toInt(), 0xFFF2B26B.toInt()),
-            Broadcast("عالم الموسيقى 🎵", "🎵", "مشاعر", Color.rgb(255, 90, 122), "133", 0xFF1E3A8A.toInt(), 0xFF5AA9F0.toInt()),
-            Broadcast("أصدقاء للأبد 💜", "💜", "إذاعة", Color.rgb(139, 92, 246), "64", 0xFFB02A6B.toInt(), 0xFFF58AB5.toInt()),
-            Broadcast("ليالي الشعر 📖", "📖", "دردشة", Color.rgb(34, 197, 94), "27", 0xFF1F3B2F.toInt(), 0xFF4FA37F.toInt()),
-            Broadcast("وكالة التميز 👑", "👑", "إذاعة", Color.rgb(139, 92, 246), "58", 0xFF6B4A0F.toInt(), 0xFFE9B949.toInt())
-        )
-
-        val gridTop = View(this)
-        content.addView(gridTop, LinearLayout.LayoutParams(-1, dp(14)))
-
-        broadcasts.chunked(2).forEach { pair ->
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutDirection = View.LAYOUT_DIRECTION_RTL
-            }
-            for (i in 0 until 2) {
-                val lp = LinearLayout.LayoutParams(0, -2, 1f)
-                if (i == 1) lp.marginStart = dp(12)
-                if (i < pair.size) {
-                    row.addView(buildBroadcastCard(pair[i]), lp)
-                } else {
-                    row.addView(View(this), lp)
-                }
-            }
-            val rowParams = LinearLayout.LayoutParams(-1, -2)
-            rowParams.bottomMargin = dp(16)
-            content.addView(row, rowParams)
-        }
-
-        scroll.addView(content)
-
-        root.addView(
-            scroll,
-            LinearLayout.LayoutParams(-1, 0, 1f)
-        )
-
-        // ---------------------------------------------------
-        // القائمة السفلية: بيضاء مرفوعة بحواف علوية دائرية
-        // ---------------------------------------------------
-        val navActive = Color.rgb(31, 36, 48)
-        val navInactive = Color.rgb(176, 180, 192)
-
-        val navigation = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-            background = GradientDrawable().apply {
-                setColor(Color.WHITE)
-                val r = dp(22).toFloat()
-                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
-            }
-            elevation = dp(18).toFloat()
-            setPadding(dp(6), dp(8), dp(6), dp(6))
-        }
-
-        // الترتيب من اليمين لليسار: مسلسلات - الغرف - استكشاف - دردشة - أنا
-        val navItems = listOf(
-            0 to "مسلسلات",
-            1 to "الغرف",
-            2 to "استكشاف",
-            3 to "دردشة",
-            4 to "أنا"
-        )
-
-        val navIcons = mutableListOf<NavIconView>()
-        val navLabels = mutableListOf<TextView>()
-
-        fun selectTab(selectedIndex: Int) {
-            navIcons.forEachIndexed { i, icon ->
-                icon.update(if (i == selectedIndex) navActive else navInactive, i == selectedIndex)
-            }
-            navLabels.forEachIndexed { i, label ->
-                label.setTextColor(if (i == selectedIndex) navActive else navInactive)
-                label.typeface = if (i == selectedIndex) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            }
-        }
-
-        navItems.forEachIndexed { index, item ->
-
-            val itemLayout = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                setPadding(0, dp(4), 0, dp(2))
-            }
-
-            val iconBox = FrameLayout(this)
-            val icon = NavIconView(this, item.first)
-            navIcons.add(icon)
-            iconBox.addView(
-                icon,
-                FrameLayout.LayoutParams(dp(27), dp(27), Gravity.CENTER)
-            )
-
-            // شارة الرقم على أيقونة الدردشة
-            if (item.first == 3) {
-                iconBox.addView(
-                    TextView(this).apply {
-                        text = "5"
-                        textSize = 11f
-                        typeface = Typeface.DEFAULT_BOLD
-                        setTextColor(Color.WHITE)
-                        gravity = Gravity.CENTER
-                        background = GradientDrawable().apply {
-                            shape = GradientDrawable.OVAL
-                            setColor(Color.rgb(255, 69, 58))
-                        }
-                    },
-                    FrameLayout.LayoutParams(dp(19), dp(19), Gravity.TOP or Gravity.LEFT).apply {
-                        leftMargin = dp(1)
-                        topMargin = dp(-2)
-                    }
-                )
-            }
-
-            // نقطة حمراء على أيقونة أنا
-            if (item.first == 4) {
-                iconBox.addView(
-                    View(this).apply {
-                        background = GradientDrawable().apply {
-                            shape = GradientDrawable.OVAL
-                            setColor(Color.rgb(255, 69, 58))
-                        }
-                    },
-                    FrameLayout.LayoutParams(dp(9), dp(9), Gravity.TOP or Gravity.LEFT).apply {
-                        leftMargin = dp(3)
-                        topMargin = dp(0)
-                    }
-                )
-            }
-
-            itemLayout.addView(iconBox, LinearLayout.LayoutParams(dp(40), dp(32)))
-
-            val label = text(item.second, 11.5f, navInactive, false).apply {
-                gravity = Gravity.CENTER
-                setPadding(0, dp(3), 0, 0)
-            }
-            navLabels.add(label)
-            itemLayout.addView(label)
-
-            itemLayout.setOnClickListener {
-                when (item.first) {
-                    1 -> {
-                        selectTab(index)
-                        scroll.removeAllViews()
-                        scroll.addView(content)
-                        scroll.smoothScrollTo(0, 0)
-                    }
-                    4 -> {
-                        selectTab(index)
-                        showProfile(scroll)
-                    }
-                    else -> Toast.makeText(
-                        this@HomeActivity,
-                        "${item.second} قريباً",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-            }
-
-            navigation.addView(
-                itemLayout,
-                LinearLayout.LayoutParams(0, -2, 1f)
-            )
-        }
-
-        selectTab(1) // "الغرف" هي الصفحة الافتراضية
-
-        root.addView(
-            navigation,
-            LinearLayout.LayoutParams(-1, dp(72))
-        )
-
-        setContentView(root)
-    }
 }
