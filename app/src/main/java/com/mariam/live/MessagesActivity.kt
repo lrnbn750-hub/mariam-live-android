@@ -39,7 +39,7 @@ class MessagesActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.statusBarColor = Color.WHITE
         window.navigationBarColor = Color.WHITE
-        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -84,7 +84,77 @@ class MessagesActivity : Activity() {
         }
         scroll.addView(list)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        // Shared BAK LIVE bottom navigation, same layout and sizing as Home.
+        val navWrap = FrameLayout(this).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            clipChildren = false
+            clipToPadding = false
+        }
+        val navActive = Color.rgb(31, 36, 48)
+        val navInactive = Color.rgb(176, 180, 192)
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                val r = dp(22).toFloat()
+                cornerRadii = floatArrayOf(r,r,r,r,0f,0f,0f,0f)
+            }
+            elevation = dp(18).toFloat()
+            setPadding(dp(6), dp(8), dp(6), dp(6))
+        }
+        val titles = listOf("مسلسلات", "الغرف", "استكشاف", "دردشة", "أنا")
+        val icons = mutableListOf<NavIconView>()
+        val labels = mutableListOf<TextView>()
+        fun select(index: Int) {
+            icons.forEachIndexed { i, icon -> icon.update(if (i == index) navActive else navInactive, i == index) }
+            labels.forEachIndexed { i, caption ->
+                caption.setTextColor(if (i == index) navActive else navInactive)
+                caption.typeface = if (i == index) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            }
+        }
+        titles.forEachIndexed { index, caption ->
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(0, dp(4), 0, dp(2))
+                isClickable = true
+                isFocusable = true
+            }
+            val iconBox = FrameLayout(this)
+            val icon = NavIconView(this, index)
+            icons.add(icon)
+            iconBox.addView(icon, FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER))
+            item.addView(iconBox, LinearLayout.LayoutParams(dp(44), dp(38)))
+            val label = TextView(this).apply {
+                text = caption; textSize = 12f; gravity = Gravity.CENTER
+                setTextColor(navInactive)
+            }
+            labels.add(label); item.addView(label)
+            item.setOnClickListener {
+                when (index) {
+                    0 -> Toast.makeText(this, "قسم المسلسلات قريباً", Toast.LENGTH_SHORT).show()
+                    1 -> { startActivity(Intent(this, HomeActivity::class.java)); finish() }
+                    2 -> { startActivity(Intent(this, HomeActivity::class.java).putExtra("open_discover", true)); finish() }
+                    3 -> select(3)
+                    4 -> { startActivity(Intent(this, ProfileActivity::class.java)); finish() }
+                }
+            }
+            bar.addView(item, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        select(3)
+        navWrap.addView(bar, FrameLayout.LayoutParams(-1, dp(78), Gravity.BOTTOM))
+        root.addView(navWrap, LinearLayout.LayoutParams(-1, dp(84)))
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(navWrap) { view, insets ->
+            val bottomInset = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars()).bottom
+            view.layoutParams = view.layoutParams.apply { height = dp(84) + bottomInset }
+            bar.translationY = -bottomInset.toFloat()
+            insets
+        }
         setContentView(root)
+        androidx.core.view.ViewCompat.requestApplyInsets(navWrap)
         loadConversations()
     }
 
