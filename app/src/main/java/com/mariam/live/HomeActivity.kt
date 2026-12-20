@@ -402,6 +402,12 @@ class HomeActivity : Activity() {
         }
         setContentView(root)
         ViewCompat.requestApplyInsets(navWrap)
+        if (intent.getBooleanExtra("open_discover", false)) {
+            tabMode = 1
+            buildTabs()
+            buildCards()
+            loadRooms()
+        }
         handlePushIntent(intent)
     }
 
