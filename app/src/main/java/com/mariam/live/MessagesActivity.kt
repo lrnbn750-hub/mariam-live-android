@@ -126,8 +126,8 @@ class MessagesActivity : Activity() {
             val iconBox = FrameLayout(this)
             val icon = NavIconView(this, index)
             icons.add(icon)
-            iconBox.addView(icon, FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER))
-            item.addView(iconBox, LinearLayout.LayoutParams(dp(44), dp(38)))
+            iconBox.addView(icon, FrameLayout.LayoutParams(dp(33), dp(33), Gravity.CENTER))
+            item.addView(iconBox, LinearLayout.LayoutParams(dp(48), dp(42)))
             val label = TextView(this).apply {
                 text = caption; textSize = 12f; gravity = Gravity.CENTER
                 setTextColor(navInactive)
@@ -145,11 +145,11 @@ class MessagesActivity : Activity() {
             bar.addView(item, LinearLayout.LayoutParams(0, -2, 1f))
         }
         select(3)
-        navWrap.addView(bar, FrameLayout.LayoutParams(-1, dp(78), Gravity.BOTTOM))
+        navWrap.addView(bar, FrameLayout.LayoutParams(-1, dp(82), Gravity.BOTTOM))
         root.addView(navWrap, LinearLayout.LayoutParams(-1, dp(84)))
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(navWrap) { view, insets ->
             val bottomInset = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars()).bottom
-            view.layoutParams = view.layoutParams.apply { height = dp(84) + bottomInset }
+            view.layoutParams = view.layoutParams.apply { height = dp(88) + bottomInset }
             bar.translationY = -bottomInset.toFloat()
             insets
         }
