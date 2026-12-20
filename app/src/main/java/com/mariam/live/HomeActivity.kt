@@ -400,9 +400,9 @@ class HomeActivity : Activity() {
                         scroll.smoothScrollTo(0,0)
                     }
                     5->{
-                        selectNav(index);broadcastsOnly=true
-                        tabMode=0;buildTabs();buildCards();loadRooms()
-                        scroll.smoothScrollTo(0,0)
+                        selectNav(index)
+                        // زر البث في المنتصف يفتح شاشة إعداد البث الفعلية.
+                        startActivity(Intent(this@HomeActivity,RoomSetupActivity::class.java))
                     }
                     3->{selectNav(index);startActivity(Intent(this@HomeActivity,MessagesActivity::class.java))}
                     4->{selectNav(index);startActivity(Intent(this@HomeActivity,ProfileActivity::class.java))}
