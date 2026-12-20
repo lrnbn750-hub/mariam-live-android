@@ -385,12 +385,12 @@ class HomeActivity : Activity() {
                     1->{
                         selectNav(index)
                         tabMode=0;buildTabs();buildCards();loadRooms()
-                        scrollToTopIfAvailable()
+                        scroll.smoothScrollTo(0,0)
                     }
                     2->{
                         selectNav(index)
                         tabMode=1;buildTabs();buildCards();loadRooms()
-                        scrollToTopIfAvailable()
+                        scroll.smoothScrollTo(0,0)
                     }
                     3->startActivity(Intent(this@HomeActivity,MessagesActivity::class.java))
                     4->startActivity(Intent(this@HomeActivity,ProfileActivity::class.java))
@@ -505,7 +505,6 @@ class HomeActivity : Activity() {
     private fun buildCards(){
         val avail=resources.displayMetrics.widthPixels-dp(24)
         val cardW=(avail/2-dp(8)).coerceAtLeast(dp(120))
-        val cardH=cardW
         var list:List<RoomItem> = liveRooms.filter{it.name.contains(searchQuery,true)}
         list=when(tabMode){
             0->list.sortedByDescending{it.count}
