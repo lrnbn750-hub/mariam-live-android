@@ -86,7 +86,7 @@ class MessagesActivity : Activity() {
 
         val scroll = ScrollView(this).apply {
             clipToPadding = false
-            setPadding(0, 0, 0, dp(96))
+            setPadding(0, 0, 0, dp(82))
         }
         list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -108,7 +108,7 @@ class MessagesActivity : Activity() {
                 cornerRadii = floatArrayOf(r,r,r,r,0f,0f,0f,0f)
             }
             elevation = dp(18).toFloat()
-            setPadding(dp(6), dp(8), dp(6), dp(6))
+            setPadding(dp(6), dp(4), dp(6), dp(3))
         }
         val navItems = listOf(1 to "الغرف", 2 to "استكشاف", 5 to "بث مباشر", 3 to "دردشة", 4 to "أنا")
         val navIcons = mutableListOf<NavIconView>()
@@ -122,12 +122,12 @@ class MessagesActivity : Activity() {
             val iconBox = FrameLayout(this)
             val icon = NavIconView(this, item.first)
             navIcons.add(icon)
-            iconBox.addView(icon, FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER))
-            cell.addView(iconBox, LinearLayout.LayoutParams(dp(44), dp(40)))
+            iconBox.addView(icon, FrameLayout.LayoutParams(dp(27), dp(27), Gravity.CENTER))
+            cell.addView(iconBox, LinearLayout.LayoutParams(dp(40), dp(34)))
             if (item.first == 5) iconBox.translationY = dp(3).toFloat()
             val caption = TextView(this).apply {
                 text = item.second
-                textSize = 12f
+                textSize = 11f
                 gravity = Gravity.CENTER
                 setTextColor(if (item.first == 3) Color.rgb(31,36,48) else Color.rgb(176,180,192))
                 typeface = if (item.first == 3) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
@@ -147,8 +147,8 @@ class MessagesActivity : Activity() {
         }
         navIcons.forEachIndexed { i, icon -> icon.update(if (i == 3) Color.rgb(31,36,48) else Color.rgb(176,180,192), i == 3) }
         val navWrap = FrameLayout(this).apply { clipChildren = false; clipToPadding = false }
-        navWrap.addView(nav, FrameLayout.LayoutParams(-1, dp(82), Gravity.BOTTOM))
-        screen.addView(navWrap, FrameLayout.LayoutParams(-1, dp(84), Gravity.BOTTOM))
+        navWrap.addView(nav, FrameLayout.LayoutParams(-1, dp(70), Gravity.BOTTOM))
+        screen.addView(navWrap, FrameLayout.LayoutParams(-1, dp(72), Gravity.BOTTOM))
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(screen) { _, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             root.setPadding(dp(16), bars.top + dp(12), dp(16), dp(12))
