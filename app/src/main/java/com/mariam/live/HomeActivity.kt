@@ -359,7 +359,7 @@ class HomeActivity : Activity() {
                 cornerRadii=floatArrayOf(r,r,r,r,0f,0f,0f,0f)
             }
             elevation=dp(18).toFloat()
-            setPadding(dp(6),dp(8),dp(6),dp(6))
+            setPadding(dp(6),dp(4),dp(6),dp(3))
         }
         // ترتيب القائمة من اليسار إلى اليمين، والبث المباشر في المنتصف.
         val navItems=listOf(1 to "الغرف",2 to "استكشاف",5 to "بث مباشر",3 to "دردشة",4 to "أنا")
@@ -380,8 +380,8 @@ class HomeActivity : Activity() {
             val iconBox=FrameLayout(this)
             val icon=NavIconView(this,item.first)
             navIcons.add(icon)
-            iconBox.addView(icon,FrameLayout.LayoutParams(dp(30),dp(30),Gravity.CENTER))
-            itemLayout.addView(iconBox,LinearLayout.LayoutParams(dp(44),dp(40)))
+            iconBox.addView(icon,FrameLayout.LayoutParams(dp(27),dp(27),Gravity.CENTER))
+            itemLayout.addView(iconBox,LinearLayout.LayoutParams(dp(40),dp(34)))
             if(item.first==5) iconBox.translationY=dp(3).toFloat()
             val navLabel=label(item.second,12.5f,navInactive).apply{
                 gravity=Gravity.CENTER;setPadding(0,dp(3),0,0)
@@ -411,8 +411,8 @@ class HomeActivity : Activity() {
             navigation.addView(itemLayout,LinearLayout.LayoutParams(0,-2,1f))
         }
         selectNav(0)
-        navWrap.addView(navigation,FrameLayout.LayoutParams(-1,dp(82),Gravity.BOTTOM).apply{bottomMargin=dp(0)})
-        root.addView(navWrap,FrameLayout.LayoutParams(-1,dp(82),Gravity.BOTTOM))
+        navWrap.addView(navigation,FrameLayout.LayoutParams(-1,dp(70),Gravity.BOTTOM).apply{bottomMargin=dp(0)})
+        root.addView(navWrap,FrameLayout.LayoutParams(-1,dp(70),Gravity.BOTTOM))
         ViewCompat.setOnApplyWindowInsetsListener(navWrap){ view,insets->
             val b=insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
             val wrapLp=view.layoutParams
