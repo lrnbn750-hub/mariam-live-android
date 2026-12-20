@@ -303,14 +303,15 @@ class HomeActivity : Activity() {
         }
         header.addView(returnRoomButton,FrameLayout.LayoutParams(dp(46),dp(46),Gravity.LEFT or Gravity.CENTER_VERTICAL).apply{leftMargin=dp(64)})
         
-        column.addView(header,LinearLayout.LayoutParams(-1,dp(68)))
+        column.addView(header,LinearLayout.LayoutParams(-1,dp(70)))
 
         // ───────────── التبويبات ─────────────
         tabsRow=LinearLayout(this).apply{
             orientation=LinearLayout.HORIZONTAL;layoutDirection=View.LAYOUT_DIRECTION_RTL
             setBackgroundColor(pageBg)
         }
-        column.addView(tabsRow,LinearLayout.LayoutParams(-1,dp(46)))
+        tabsRow.translationY=dp(5).toFloat()
+        column.addView(tabsRow,LinearLayout.LayoutParams(-1,dp(48)))
         buildTabs()
 
         // ───────────── المحتوى القابل للتمرير ─────────────
@@ -362,9 +363,9 @@ class HomeActivity : Activity() {
             val iconBox=FrameLayout(this)
             val icon=NavIconView(this,item.first)
             navIcons.add(icon)
-            iconBox.addView(icon,FrameLayout.LayoutParams(dp(30),dp(30),Gravity.CENTER))
-            itemLayout.addView(iconBox,LinearLayout.LayoutParams(dp(44),dp(38)))
-            val navLabel=label(item.second,12f,navInactive).apply{
+            iconBox.addView(icon,FrameLayout.LayoutParams(dp(33),dp(33),Gravity.CENTER))
+            itemLayout.addView(iconBox,LinearLayout.LayoutParams(dp(48),dp(42)))
+            val navLabel=label(item.second,12.5f,navInactive).apply{
                 gravity=Gravity.CENTER;setPadding(0,dp(3),0,0)
             }
             navLabels.add(navLabel);itemLayout.addView(navLabel)
@@ -390,14 +391,14 @@ class HomeActivity : Activity() {
             navigation.addView(itemLayout,LinearLayout.LayoutParams(0,-2,1f))
         }
         selectNav(1)
-        navWrap.addView(navigation,FrameLayout.LayoutParams(-1,dp(78),Gravity.BOTTOM).apply{bottomMargin=dp(0)})
-        root.addView(navWrap,FrameLayout.LayoutParams(-1,dp(78),Gravity.BOTTOM))
+        navWrap.addView(navigation,FrameLayout.LayoutParams(-1,dp(82),Gravity.BOTTOM).apply{bottomMargin=dp(0)})
+        root.addView(navWrap,FrameLayout.LayoutParams(-1,dp(82),Gravity.BOTTOM))
         ViewCompat.setOnApplyWindowInsetsListener(navWrap){ view,insets->
             val b=insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
             val wrapLp=view.layoutParams
-            if(wrapLp.height!=dp(84)+b){wrapLp.height=dp(84)+b;view.layoutParams=wrapLp}
+            if(wrapLp.height!=dp(88)+b){wrapLp.height=dp(88)+b;view.layoutParams=wrapLp}
             navigation.translationY= -b.toFloat()
-            content.setPadding(dp(12),dp(6),dp(12),dp(102)+b)
+            content.setPadding(dp(12),dp(6),dp(12),dp(106)+b)
             insets
         }
         setContentView(root)
