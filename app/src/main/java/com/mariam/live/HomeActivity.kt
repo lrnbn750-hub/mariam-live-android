@@ -126,6 +126,7 @@ internal class NavIconView(context: Context, private val type: Int) : View(conte
             1 -> drawRooms(c)
             2 -> drawGamepad(c)
             3 -> drawChat(c)
+            5 -> drawBroadcast(c)
             else -> drawFace(c)
         }
         c.restore()
@@ -209,6 +210,20 @@ internal class NavIconView(context: Context, private val type: Int) : View(conte
         }
     }
 
+    // بث مباشر: شاشة مع رمز البث
+    private fun drawBroadcast(c: Canvas) {
+        stroke()
+        rf.set(2.5f, 5f, 17.5f, 19f)
+        c.drawRoundRect(rf, 2.8f, 2.8f, p)
+        path.reset()
+        path.moveTo(17.5f, 9f)
+        path.lineTo(22f, 6.5f)
+        path.lineTo(22f, 17.5f)
+        path.lineTo(17.5f, 15f)
+        c.drawPath(path, p)
+        c.drawCircle(10f, 12f, 2.5f, p)
+    }
+
     // مسلسلات: شاشة + زر تشغيل
     private fun drawSeries(c: Canvas) {
         stroke()
@@ -239,6 +254,7 @@ class HomeActivity : Activity() {
     private lateinit var tabsRow: LinearLayout
     private var messagesBadge: TextView? = null
     private var tabMode = 0    // 0 شائع | 1 استكشف | 2 المميزات | 3 أتابعهم
+    private var broadcastsOnly = false
     private var chipMode = 0   // 0 الكل | 1 الأكثر مشاهدة | 2 الأكثر تفاعلاً
     private var searchQuery = ""
     private var pendingRoomName = ""
@@ -345,7 +361,8 @@ class HomeActivity : Activity() {
             elevation=dp(18).toFloat()
             setPadding(dp(6),dp(8),dp(6),dp(6))
         }
-        val navItems=listOf(0 to "مسلسلات",1 to "الغرف",2 to "استكشاف",3 to "دردشة",4 to "أنا")
+        // ترتيب القائمة من اليسار إلى اليمين، والبث المباشر في المنتصف.
+        val navItems=listOf(1 to "الغرف",2 to "استكشاف",5 to "بث مباشر",3 to "دردشة",4 to "أنا")
         val navIcons=mutableListOf<NavIconView>()
         val navLabels=mutableListOf<TextView>()
         fun selectNav(selectedIndex:Int){
@@ -363,25 +380,28 @@ class HomeActivity : Activity() {
             val iconBox=FrameLayout(this)
             val icon=NavIconView(this,item.first)
             navIcons.add(icon)
-            iconBox.addView(icon,FrameLayout.LayoutParams(dp(33),dp(33),Gravity.CENTER))
-            itemLayout.addView(iconBox,LinearLayout.LayoutParams(dp(48),dp(42)))
+            iconBox.addView(icon,FrameLayout.LayoutParams(dp(30),dp(30),Gravity.CENTER))
+            itemLayout.addView(iconBox,LinearLayout.LayoutParams(dp(44),dp(40)))
+            if(item.first==5) iconBox.translationY=dp(3).toFloat()
             val navLabel=label(item.second,12.5f,navInactive).apply{
                 gravity=Gravity.CENTER;setPadding(0,dp(3),0,0)
             }
             navLabels.add(navLabel);itemLayout.addView(navLabel)
             itemLayout.setOnClickListener{
                 when(item.first){
-                    0->{
-                        Toast.makeText(this@HomeActivity,"قسم المسلسلات قريباً",Toast.LENGTH_SHORT).show()
-                    }
                     1->{
-                        selectNav(index)
+                        selectNav(index);broadcastsOnly=false
                         tabMode=0;buildTabs();buildCards();loadRooms()
                         scroll.smoothScrollTo(0,0)
                     }
                     2->{
-                        selectNav(index)
+                        selectNav(index);broadcastsOnly=false
                         tabMode=1;buildTabs();buildCards();loadRooms()
+                        scroll.smoothScrollTo(0,0)
+                    }
+                    5->{
+                        selectNav(index);broadcastsOnly=true
+                        tabMode=0;buildTabs();buildCards();loadRooms()
                         scroll.smoothScrollTo(0,0)
                     }
                     3->{selectNav(index);startActivity(Intent(this@HomeActivity,MessagesActivity::class.java))}
@@ -404,7 +424,15 @@ class HomeActivity : Activity() {
         setContentView(root)
         ViewCompat.requestApplyInsets(navWrap)
         if (intent.getBooleanExtra("open_discover", false)) {
+            broadcastsOnly = false
             tabMode = 1
+            buildTabs()
+            buildCards()
+            loadRooms()
+        }
+        if (intent.getBooleanExtra("open_broadcasts", false)) {
+            broadcastsOnly = true
+            tabMode = 0
             buildTabs()
             buildCards()
             loadRooms()
@@ -511,6 +539,7 @@ class HomeActivity : Activity() {
             3->list.filter{it.ownerId.isNotBlank() && followingUserIds.contains(it.ownerId)}.sortedByDescending{it.count}
             else->list
         }
+        if(broadcastsOnly) list=list.filter{it.isPublicStream}
         list=when(chipMode){
             1->list.sortedByDescending{it.count}
             2->list.sortedByDescending{if(it.max>0)it.count.toFloat()/it.max else 0f}
@@ -527,6 +556,7 @@ class HomeActivity : Activity() {
                 tabMode==3 && followsLoadInFlight->"جارٍ تحميل الغرف التي تتابعها..."
                 tabMode==3 && followingUserIds.isEmpty()->"تابع المذيعين لتظهر غرفهم المباشرة هنا"
                 tabMode==3->"لا توجد غرف مباشرة للأشخاص الذين تتابعهم حالياً"
+                broadcastsOnly->"لا توجد بثوث مباشرة حالياً"
                 else->"لا توجد غرف مباشرة حالياً"
             }
             return
