@@ -410,7 +410,7 @@ class HomeActivity : Activity() {
             }
             navigation.addView(itemLayout,LinearLayout.LayoutParams(0,-2,1f))
         }
-        selectNav(1)
+        selectNav(0)
         navWrap.addView(navigation,FrameLayout.LayoutParams(-1,dp(82),Gravity.BOTTOM).apply{bottomMargin=dp(0)})
         root.addView(navWrap,FrameLayout.LayoutParams(-1,dp(82),Gravity.BOTTOM))
         ViewCompat.setOnApplyWindowInsetsListener(navWrap){ view,insets->
@@ -425,6 +425,7 @@ class HomeActivity : Activity() {
         ViewCompat.requestApplyInsets(navWrap)
         if (intent.getBooleanExtra("open_discover", false)) {
             broadcastsOnly = false
+            selectNav(1)
             tabMode = 1
             buildTabs()
             buildCards()
@@ -432,6 +433,7 @@ class HomeActivity : Activity() {
         }
         if (intent.getBooleanExtra("open_broadcasts", false)) {
             broadcastsOnly = true
+            selectNav(2)
             tabMode = 0
             buildTabs()
             buildCards()
