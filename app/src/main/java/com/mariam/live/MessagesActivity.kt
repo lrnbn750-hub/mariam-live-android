@@ -85,7 +85,7 @@ class MessagesActivity : Activity() {
         scroll.addView(list)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        // Keep conversations full-height: hide the shared bottom app navigation here.
+        // Keep conversations full-height: hide the shared bottom app navigation and give the list the full remaining viewport.
         setContentView(root)
         loadConversations()
     }
