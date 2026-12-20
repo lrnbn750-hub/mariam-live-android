@@ -8,6 +8,7 @@ import kotlin.math.sin
 import android.app.Activity
 import android.os.Bundle
 import android.content.Intent
+import android.content.Context
 import android.graphics.BitmapFactory
 import android.graphics.Bitmap
 import android.net.Uri
