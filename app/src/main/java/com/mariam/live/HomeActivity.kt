@@ -238,6 +238,89 @@ private class NavIconView(context: Context, private val type: Int) : View(contex
 
 class HomeActivity : Activity() {
 
+    // Public reusable bottom-navigation icon used by ProfileActivity.
+    class NavIcon(context: Context, kind: String, selected: Boolean) : View(context) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2f * resources.displayMetrics.density
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            color = if (selected) Color.rgb(25, 125, 72) else Color.rgb(110, 118, 114)
+        }
+        private val iconKind = kind
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val d = resources.displayMetrics.density
+            val sx = width / 24f
+            val sy = height / 24f
+            canvas.save()
+            canvas.scale(sx, sy)
+            val p = paint
+            when (iconKind) {
+                "home" -> {
+                    val path = Path().apply {
+                        moveTo(3f, 11f); lineTo(12f, 3.5f); lineTo(21f, 11f)
+                        moveTo(5.5f, 9.5f); lineTo(5.5f, 20f); lineTo(18.5f, 20f); lineTo(18.5f, 9.5f)
+                        moveTo(9.5f, 20f); lineTo(9.5f, 14f); lineTo(14.5f, 14f); lineTo(14.5f, 20f)
+                    }
+                    canvas.drawPath(path, p)
+                }
+                "discover" -> {
+                    canvas.drawCircle(10.5f, 10.5f, 6.5f, p)
+                    canvas.drawLine(15.5f, 15.5f, 21f, 21f, p)
+                }
+                "messages" -> {
+                    val path = Path().apply {
+                        moveTo(4f, 5f); quadTo(4f, 3.5f, 6f, 3.5f)
+                        lineTo(18f, 3.5f); quadTo(20f, 3.5f, 20f, 5.5f)
+                        lineTo(20f, 15f); quadTo(20f, 17f, 18f, 17f)
+                        lineTo(10f, 17f); lineTo(5f, 21f); lineTo(6f, 17f)
+                        quadTo(4f, 17f, 4f, 15f); close()
+                    }
+                    canvas.drawPath(path, p)
+                    canvas.drawLine(8f, 9f, 16f, 9f, p)
+                    canvas.drawLine(8f, 12.5f, 14f, 12.5f, p)
+                }
+                else -> {
+                    canvas.drawCircle(12f, 8f, 4f, p)
+                    val path = Path().apply {
+                        moveTo(4f, 21f); quadTo(4f, 14f, 12f, 14f)
+                        quadTo(20f, 14f, 20f, 21f)
+                    }
+                    canvas.drawPath(path, p)
+                }
+            }
+            canvas.restore()
+        }
+    }
+
+    // Green create-room action button used in the profile bottom bar.
+    class CreateRoomButton(context: Context) : View(context) {
+        private val density = resources.displayMetrics.density
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(35, 183, 112)
+            style = Paint.Style.FILL
+        }
+        private val plusPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.STROKE
+            strokeWidth = 3.2f * density
+            strokeCap = Paint.Cap.ROUND
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val cx = width / 2f
+            val cy = height / 2f
+            val radius = minOf(width, height) * 0.46f
+            canvas.drawCircle(cx, cy, radius, fillPaint)
+            val arm = radius * 0.38f
+            canvas.drawLine(cx - arm, cy, cx + arm, cy, plusPaint)
+            canvas.drawLine(cx, cy - arm, cx, cy + arm, plusPaint)
+        }
+    }
+
     private val purple = Color.rgb(112, 78, 255)
     private val darkPurple = Color.rgb(78, 48, 210)
     private val backgroundColor = Color.rgb(246, 247, 251)
