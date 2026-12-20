@@ -229,7 +229,7 @@ class ProfileActivity : Activity() {
                 when (iconType) {
                     1 -> { startActivity(Intent(this, HomeActivity::class.java)); finish() }
                     2 -> { startActivity(Intent(this, HomeActivity::class.java).putExtra("open_discover", true)); finish() }
-                    5 -> { startActivity(Intent(this, HomeActivity::class.java).putExtra("open_broadcasts", true)); finish() }
+                    5 -> { startActivity(Intent(this, RoomSetupActivity::class.java)); finish() }
                     3 -> { startActivity(Intent(this, MessagesActivity::class.java)); finish() }
                     4 -> selectProfileNav(4)
                 }
