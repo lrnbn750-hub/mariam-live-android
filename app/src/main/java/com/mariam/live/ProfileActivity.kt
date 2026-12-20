@@ -216,11 +216,11 @@ class ProfileActivity : Activity() {
             val iconBox = FrameLayout(this)
             val icon = NavIconView(this, iconType)
             navIcons.add(icon)
-            iconBox.addView(icon, FrameLayout.LayoutParams(dp(30f), dp(30f), Gravity.CENTER))
-            item.addView(iconBox, LinearLayout.LayoutParams(dp(44f), dp(40f)))
+            iconBox.addView(icon, FrameLayout.LayoutParams(dp(27f), dp(27f), Gravity.CENTER))
+            item.addView(iconBox, LinearLayout.LayoutParams(dp(40f), dp(34f)))
             if (iconType == 5) iconBox.translationY = dp(3f).toFloat()
             val caption = TextView(this).apply {
-                text = title; textSize = 12f; gravity = Gravity.CENTER
+                text = title; textSize = 11f; gravity = Gravity.CENTER
                 setTextColor(navInactive)
             }
             navLabels.add(caption)
@@ -237,8 +237,8 @@ class ProfileActivity : Activity() {
             bar.addView(item, LinearLayout.LayoutParams(0, -2, 1f))
         }
         selectProfileNav(4)
-        navWrap.addView(bar, FrameLayout.LayoutParams(-1, dp(82f), Gravity.BOTTOM))
-        root.addView(navWrap, FrameLayout.LayoutParams(-1, dp(84f), Gravity.BOTTOM))
+        navWrap.addView(bar, FrameLayout.LayoutParams(-1, dp(70f), Gravity.BOTTOM))
+        root.addView(navWrap, FrameLayout.LayoutParams(-1, dp(72f), Gravity.BOTTOM))
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(navWrap) { view, insets ->
             val bottomInset = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars()).bottom
             view.layoutParams = view.layoutParams.apply { height = dp(88f) + bottomInset }
