@@ -378,9 +378,7 @@ class HomeActivity : Activity() {
             itemLayout.setOnClickListener{
                 when(item.first){
                     0->{
-                        selectNav(index)
-                        tabMode=0;searchQuery="";buildTabs();buildCards();loadRooms()
-                        scroll.smoothScrollTo(0,0)
+                        Toast.makeText(this@HomeActivity,"قسم المسلسلات قريباً",Toast.LENGTH_SHORT).show()
                     }
                     1->{
                         selectNav(index)
@@ -392,8 +390,8 @@ class HomeActivity : Activity() {
                         tabMode=1;buildTabs();buildCards();loadRooms()
                         scroll.smoothScrollTo(0,0)
                     }
-                    3->startActivity(Intent(this@HomeActivity,MessagesActivity::class.java))
-                    4->startActivity(Intent(this@HomeActivity,ProfileActivity::class.java))
+                    3->{selectNav(index);startActivity(Intent(this@HomeActivity,MessagesActivity::class.java))}
+                    4->{selectNav(index);startActivity(Intent(this@HomeActivity,ProfileActivity::class.java))}
                 }
             }
             navigation.addView(itemLayout,LinearLayout.LayoutParams(0,-2,1f))
