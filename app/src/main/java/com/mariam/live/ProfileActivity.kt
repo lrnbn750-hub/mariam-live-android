@@ -171,7 +171,7 @@ class ProfileActivity : Activity() {
         }
         scroll.addView(page, ViewGroup.LayoutParams(-1, -2))
 
-        // Keep the same bottom navigation visible on both Home and Profile.
+        // Shared BAK LIVE bottom navigation, matching the home screen.
         val root = FrameLayout(this)
         root.addView(scroll, FrameLayout.LayoutParams(-1, -1))
         val navWrap = FrameLayout(this).apply {
@@ -179,89 +179,68 @@ class ProfileActivity : Activity() {
             clipChildren = false
             clipToPadding = false
         }
+        val navActive = Color.rgb(31, 36, 48)
+        val navInactive = Color.rgb(176, 180, 192)
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             gravity = Gravity.CENTER
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.WHITE, Color.WHITE)).apply {
-                cornerRadii = floatArrayOf(dp(24f).toFloat(), dp(24f).toFloat(), dp(24f).toFloat(), dp(24f).toFloat(), 0f, 0f, 0f, 0f)
-                setStroke(dp(1f), Color.rgb(235, 238, 236))
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                val r = dp(22f).toFloat()
+                cornerRadii = floatArrayOf(r,r,r,r,0f,0f,0f,0f)
             }
-            setPadding(dp(6f), dp(4f), dp(6f), 0)
-            elevation = dp(8f).toFloat()
+            elevation = dp(18f).toFloat()
+            setPadding(dp(6f), dp(8f), dp(6f), dp(6f))
         }
-        fun navItem(kind: String, title: String, selected: Boolean, action: () -> Unit) =
-            FrameLayout(this).apply {
+        val navTitles = listOf("مسلسلات", "الغرف", "استكشاف", "دردشة", "أنا")
+        val navIcons = mutableListOf<NavIconView>()
+        val navLabels = mutableListOf<TextView>()
+        fun selectProfileNav(index: Int) {
+            navIcons.forEachIndexed { i, icon -> icon.update(if (i == index) navActive else navInactive, i == index) }
+            navLabels.forEachIndexed { i, label ->
+                label.setTextColor(if (i == index) navActive else navInactive)
+                label.typeface = if (i == index) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            }
+        }
+        navTitles.forEachIndexed { index, title ->
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(0, dp(4f), 0, dp(2f))
                 isClickable = true
                 isFocusable = true
-                contentDescription = title
-                val column = LinearLayout(this@ProfileActivity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    gravity = Gravity.CENTER
-                    addView(HomeActivity.NavIcon(this@ProfileActivity, kind, selected),
-                        LinearLayout.LayoutParams(dp(28f), dp(28f)))
-                    addView(TextView(this@ProfileActivity).apply {
-                        text = title
-                        textSize = 11.5f
-                        gravity = Gravity.CENTER
-                        setSingleLine(true)
-                        setTextColor(if (selected) Color.rgb(25, 125, 72) else Color.rgb(110, 118, 114))
-                        typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                    }, LinearLayout.LayoutParams(-1, dp(18f)))
+            }
+            val iconBox = FrameLayout(this)
+            val icon = NavIconView(this, index)
+            navIcons.add(icon)
+            iconBox.addView(icon, FrameLayout.LayoutParams(dp(30f), dp(30f), Gravity.CENTER))
+            item.addView(iconBox, LinearLayout.LayoutParams(dp(44f), dp(38f)))
+            val caption = TextView(this).apply {
+                text = title; textSize = 12f; gravity = Gravity.CENTER
+                setTextColor(navInactive)
+            }
+            navLabels.add(caption)
+            item.addView(caption)
+            item.setOnClickListener {
+                when (index) {
+                    0 -> Toast.makeText(this, "قسم المسلسلات قريباً", Toast.LENGTH_SHORT).show()
+                    1 -> { startActivity(Intent(this, HomeActivity::class.java)); finish() }
+                    2 -> { startActivity(Intent(this, HomeActivity::class.java).putExtra("open_discover", true)); finish() }
+                    3 -> { startActivity(Intent(this, MessagesActivity::class.java)); finish() }
+                    4 -> selectProfileNav(4)
                 }
-                addView(column, FrameLayout.LayoutParams(-1, -1))
-                setOnClickListener { action() }
             }
-        bar.addView(navItem("home", "الرئيسية", false) {
-            startActivity(Intent(this@ProfileActivity, HomeActivity::class.java))
-            finish()
-        }, LinearLayout.LayoutParams(0, -1, 1f))
-        bar.addView(navItem("discover", "اكتشف", false) {
-            startActivity(Intent(this@ProfileActivity, HomeActivity::class.java).putExtra("open_discover", true))
-            finish()
-        }, LinearLayout.LayoutParams(0, -1, 1f))
-        val createSlot = FrameLayout(this).apply { elevation = dp(14f).toFloat(); clipChildren = false; clipToPadding = false }
-        val halo = View(this).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(0x3335B77A)
-            }
+            bar.addView(item, LinearLayout.LayoutParams(0, -2, 1f))
         }
-        createSlot.addView(halo, FrameLayout.LayoutParams(dp(54f), dp(54f), Gravity.CENTER))
-        val createButton = HomeActivity.CreateRoomButton(this).apply {
-            contentDescription = "إنشاء غرفة"
-            isClickable = true
-            elevation = dp(16f).toFloat()
-            setOnClickListener { startActivity(Intent(this@ProfileActivity, RoomSetupActivity::class.java)) }
-        }
-        createSlot.addView(createButton, FrameLayout.LayoutParams(dp(62f), dp(62f), Gravity.CENTER))
-        android.animation.ObjectAnimator.ofFloat(createButton, View.SCALE_X, 1f, 1.02f).apply {
-            duration = 1100; repeatCount = android.animation.ValueAnimator.INFINITE
-            repeatMode = android.animation.ValueAnimator.REVERSE; start()
-        }
-        android.animation.ObjectAnimator.ofFloat(createButton, View.SCALE_Y, 1f, 1.02f).apply {
-            duration = 1100; repeatCount = android.animation.ValueAnimator.INFINITE
-            repeatMode = android.animation.ValueAnimator.REVERSE; start()
-        }
-        android.animation.ObjectAnimator.ofFloat(halo, View.ALPHA, 0.5f, 1f).apply {
-            duration = 1100; repeatCount = android.animation.ValueAnimator.INFINITE
-            repeatMode = android.animation.ValueAnimator.REVERSE; start()
-        }
-        bar.addView(View(this), LinearLayout.LayoutParams(0, -1, 1.25f))
-        bar.addView(navItem("messages", "رسائلي", false) {
-            startActivity(Intent(this@ProfileActivity, MessagesActivity::class.java))
-        }, LinearLayout.LayoutParams(0, -1, 1f))
-        bar.addView(navItem("profile", "حسابي", true) {}, LinearLayout.LayoutParams(0, -1, 1f))
-        navWrap.addView(bar, FrameLayout.LayoutParams(-1, dp(59f), Gravity.BOTTOM))
-        navWrap.addView(createSlot, FrameLayout.LayoutParams(dp(62f), dp(62f), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(5f) })
-        root.addView(navWrap, FrameLayout.LayoutParams(-1, dp(78f), Gravity.BOTTOM))
+        selectProfileNav(4)
+        navWrap.addView(bar, FrameLayout.LayoutParams(-1, dp(78f), Gravity.BOTTOM))
+        root.addView(navWrap, FrameLayout.LayoutParams(-1, dp(84f), Gravity.BOTTOM))
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(navWrap) { view, insets ->
             val bottomInset = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars()).bottom
-            view.layoutParams = view.layoutParams.apply { height = dp(78f) + bottomInset }
-            bar.layoutParams = bar.layoutParams.apply { height = dp(59f) + bottomInset }
-            bar.setPadding(dp(5f), dp(2f), dp(5f), bottomInset)
-            page.setPadding(0, 0, 0, dp(116f) + bottomInset)
+            view.layoutParams = view.layoutParams.apply { height = dp(84f) + bottomInset }
+            bar.translationY = -bottomInset.toFloat()
+            page.setPadding(0, 0, 0, dp(102f) + bottomInset)
             insets
         }
         setContentView(root)
