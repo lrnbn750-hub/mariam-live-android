@@ -1,510 +1,343 @@
 package com.mariam.live
 
 import android.app.Activity
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.RectF
-import android.graphics.Typeface
+import android.app.AlertDialog
+import android.graphics.*
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.view.MotionEvent
-import android.view.Gravity
-import android.view.View
-import android.widget.Button
-import android.widget.GridLayout
-import android.widget.LinearLayout
-import android.widget.TextView
-import android.widget.Toast
+import android.view.*
+import android.widget.*
 import org.json.JSONObject
-import java.text.NumberFormat
-import java.util.Locale
+import java.time.*
 import java.util.UUID
-import java.time.Instant
-import java.time.OffsetDateTime
-import java.time.LocalDateTime
-import java.time.ZoneOffset
 import java.util.concurrent.Executors
+import kotlin.math.*
 
-/**
- * BAK LIVE Greedy game screen.
- * Game configuration and round state are loaded from the existing server API.
- * Wallet balances are displayed read-only; this screen does not modify wallet funds.
- */
+/** سوق الفوانيس: الخادم يحدد الوقت والنتيجة والرصيد. */
 class GreedyGameActivity : Activity() {
     private val io = Executors.newSingleThreadExecutor()
-    private val foods = mutableListOf<String>()
-    private val optionIds = mutableListOf<Long>()
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private var roundEndsAt: String? = null
-    private var expiryRefreshRequested = false
-    private val multipliers = mutableListOf<Int>()
-    private var selected = -1
-    private var walletCoins = 0L
-    private var diamonds = 0L
-    private var roundId: Long? = null
-    private var roundStatus = "unknown"
-    private var selectedPoints = 2
-    private var submittingChoice = false
-    private lateinit var balanceText: TextView
-    private lateinit var timerText: TextView
-    private lateinit var resultText: TextView
-    private lateinit var scoreText: TextView
-    private lateinit var debugText: TextView
-    private lateinit var wheel: FoodWheelView
-    private lateinit var refreshButton: Button
-    private lateinit var submitButton: Button
-    private lateinit var pointsRow: LinearLayout
-    private lateinit var options: GridLayout
+    private val ui = Handler(Looper.getMainLooper())
+    private val values = listOf(2, 10, 100, 1000, 10000)
+    private var options = listOf<JSONObject>()
+    private val mine = mutableMapOf<Long, Long>()
+    private var token = ""
+    private var points = 10
+    private var roundId = 0L
+    private var open = false
+    private var endsAt = 0L
+    private var seen = -1L
+    private var lit = -1
+    private var spinning = false
+    private var sending = false
+    private var loading = false
+    private var active = false
+    private var ticks = 0
+
+    private val night = 0xFF17123A.toInt()
+    private val plum = 0xFF34276B.toInt()
+    private val gold = 0xFFFFC247.toInt()
+    private val coral = 0xFFFF5C72.toInt()
+    private val cream = 0xFFFFF4DE.toInt()
+
+    private lateinit var board: Board
+    private lateinit var roundView: TextView
+    private lateinit var balanceView: TextView
+    private lateinit var statusView: TextView
+    private lateinit var historyRow: LinearLayout
+    private val chips = mutableListOf<TextView>()
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-    private fun fmt(v: Long) = NumberFormat.getInstance(Locale.US).format(v)
-    private fun label(value: String, size: Float, color: Int, bold: Boolean = false) =
-        TextView(this).apply {
-            text = value
-            textSize = size
-            setTextColor(color)
-            gravity = Gravity.CENTER
-            includeFontPadding = false
-            if (bold) setTypeface(typeface, Typeface.BOLD)
-        }
+    private fun box(color: Int, radius: Int, stroke: Int = 0) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(radius).toFloat()
+        if (stroke != 0) setStroke(dp(3), stroke)
+    }
+    private fun label(value: String, size: Float, color: Int) = TextView(this).apply {
+        text = value
+        textSize = size
+        setTextColor(color)
+        gravity = Gravity.CENTER
+        typeface = Typeface.DEFAULT_BOLD
+    }
+    private fun lp(w: Int, h: Int, weight: Float = 0f) =
+        LinearLayout.LayoutParams(w, h, weight).apply { setMargins(dp(3), dp(4), dp(3), dp(4)) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = Color.rgb(26, 18, 53)
-        window.navigationBarColor = Color.WHITE
-
+        token = getSharedPreferences("MariamLive", MODE_PRIVATE).getString("token", "").orEmpty()
+        window.statusBarColor = night
+        window.navigationBarColor = night
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(247, 246, 251))
             layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(10), dp(8), dp(10), dp(20))
         }
-        val header = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(14))
-            setBackgroundColor(Color.rgb(26, 18, 53))
-        }
-        val back = label("‹", 32f, Color.WHITE, true).apply { setOnClickListener { finish() } }
-        header.addView(back, LinearLayout.LayoutParams(dp(42), dp(44)))
-        header.addView(label("لعبة الخضار", 19f, Color.WHITE, true),
-            LinearLayout.LayoutParams(0, -2, 1f))
+        val header = LinearLayout(this)
+        header.addView(label("✕", 22f, cream).apply { setOnClickListener { finish() } }, lp(dp(44), dp(44)))
+        header.addView(label("سوق الفوانيس", 23f, gold), lp(0, dp(44), 1f))
+        header.addView(label("؟", 22f, cream).apply {
+            setOnClickListener {
+                dialog("طريقة اللعب", "اختر قيمة ثم اضغط على فانوس قبل انتهاء الوقت. إذا توقف الضوء عليه تربح حسب مضاعفه، وإلا تخسر القيمة.")
+            }
+        }, lp(dp(44), dp(44)))
         root.addView(header)
+        roundView = label("الجولة —", 14f, cream)
+        root.addView(roundView)
+        board = Board()
+        root.addView(board, LinearLayout.LayoutParams(-1, resources.displayMetrics.widthPixels - dp(20)))
+        statusView = label("جارٍ الاتصال...", 13f, cream)
+        root.addView(statusView, lp(-1, dp(36)))
 
-        val scroll = android.widget.ScrollView(this).apply { isFillViewport = true }
-        val body = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(16), dp(16), dp(16), dp(28))
+        val chipRow = LinearLayout(this)
+        values.forEach { value ->
+            val chip = label(value.toString(), 13f, night)
+            chip.setOnClickListener { points = value; paintChips() }
+            chips.add(chip)
+            chipRow.addView(chip, lp(0, dp(54), 1f))
         }
-        scroll.addView(body)
-        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(chipRow)
+        paintChips()
 
-        val balanceCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(14))
-            background = android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(66, 43, 126), Color.rgb(31, 25, 68))
-            ).apply { cornerRadius = dp(18).toFloat() }
-        }
-        balanceCard.addView(label("رصيد محفظتك الحالي", 13f, 0xFFDCD4F5.toInt()))
-        balanceText = label("جارٍ تحميل الرصيد…", 23f, Color.WHITE, true)
-        balanceCard.addView(balanceText, LinearLayout.LayoutParams(-1, dp(38)))
-        balanceCard.addView(label("الرصيد للعرض فقط", 11f, 0xFFC7BDE6.toInt()))
-        body.addView(balanceCard, LinearLayout.LayoutParams(-1, -2))
-
-        body.addView(label("Greedy • لعبة الخضار", 22f, Color.rgb(36, 30, 58), true),
-            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) })
-        body.addView(label("الخيارات وبيانات الجولة تُحمّل مباشرة من السيرفر", 12f, Color.rgb(120, 116, 135)),
-            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
-
-        timerText = label("--", 28f, Color.rgb(190, 102, 29), true)
-        body.addView(timerText, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(8) })
-
-        wheel = FoodWheelView()
-        wheel.onOptionTapped = { index -> selectOption(index) }
-        body.addView(wheel, LinearLayout.LayoutParams(dp(300), dp(300)).apply { topMargin = dp(4) })
-
-        options = GridLayout(this).apply {
-            columnCount = 2
-            rowCount = 4
-            useDefaultMargins = false
-        }
-        body.addView(options, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-
-        body.addView(label("قيمة المشاركة", 14f, Color.rgb(72, 61, 96), true),
-            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
-        pointsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        body.addView(pointsRow, LinearLayout.LayoutParams(-1, dp(52)))
-        renderPoints()
-        submitButton = Button(this).apply {
-            text = "تأكيد الاختيار"; isAllCaps = false; textSize = 15f; isEnabled = false
-            setOnClickListener { submitChoice() }
-        }
-        body.addView(submitButton, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(6) })
-
-        resultText = label("جارٍ الاتصال بسيرفر اللعبة…", 14f, Color.rgb(72, 61, 96), true)
-        body.addView(resultText, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(8) })
-        scoreText = label("الجولة: —", 13f, Color.rgb(107, 87, 153), true)
-        body.addView(scoreText, LinearLayout.LayoutParams(-1, dp(28)))
-
-        debugText = label("كاشف الأخطاء: بانتظار أول فحص", 11f, Color.rgb(55, 55, 65))
-        debugText.gravity = Gravity.START or Gravity.CENTER_VERTICAL
-        debugText.setPadding(dp(10), dp(8), dp(10), dp(8))
-        debugText.background = android.graphics.drawable.GradientDrawable().apply {
-            setColor(Color.rgb(235, 233, 241))
-            cornerRadius = dp(8).toFloat()
-            setStroke(dp(1), Color.rgb(190, 185, 205))
-        }
-        body.addView(debugText, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-
-        refreshButton = Button(this).apply {
-            text = "تحديث حالة اللعبة"
-            isAllCaps = false
-            textSize = 15f
-            setOnClickListener { loadGameState() }
-        }
-        body.addView(refreshButton, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(10) })
-        body.addView(label("المحفظة للعرض فقط؛ لا يتم تعديل رصيد العملات أو الألماس من هذه الشاشة.", 11f, Color.rgb(132, 127, 145)),
-            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
-
-        setContentView(root)
-        loadWallet()
-        loadGameState()
+        balanceView = label("الرصيد —", 16f, cream).apply { background = box(plum, 26, gold) }
+        root.addView(balanceView, lp(-1, dp(54)))
+        root.addView(label("آخر النتائج", 14f, gold), lp(-1, dp(30)))
+        historyRow = LinearLayout(this).apply { gravity = Gravity.CENTER }
+        root.addView(historyRow, lp(-1, dp(62)))
+        setContentView(ScrollView(this).apply { setBackgroundColor(night); addView(root) })
     }
 
-    private fun authToken(): String =
-        getSharedPreferences("MariamLive", MODE_PRIVATE).getString("token", "").orEmpty()
-
-    private fun loadWallet() {
-        val token = authToken()
-        if (token.isBlank()) {
-            balanceText.text = "تعذر تحميل المحفظة"
-            return
-        }
-        io.execute {
-            try {
-                val response = AuthApi.get("/api/wallet", token)
-                val wallet = response.body.optJSONObject("wallet") ?: response.body
-                if (response.status in 200..299) {
-                    walletCoins = wallet.optLong("recharge_coins")
-                    diamonds = wallet.optLong("earned_diamonds")
-                    runOnUiThread {
-                        if (!isFinishing) balanceText.text =
-                            "${fmt(walletCoins)} عملة  •  ${fmt(diamonds)} ألماس"
-                    }
-                } else runOnUiThread {
-                    if (!isFinishing) balanceText.text = "تعذر تحميل الرصيد"
-                }
-            } catch (_: Exception) {
-                runOnUiThread {
-                    if (!isFinishing) balanceText.text = "تعذر الاتصال بالمحفظة"
-                }
-            }
+    private val loop = object : Runnable {
+        override fun run() {
+            if (ticks % 8 == 0) loadState()
+            if (ticks % 20 == 0) loadWallet()
+            ticks++
+            board.invalidate()
+            ui.postDelayed(this, 250)
         }
     }
 
-    private fun loadGameState() {
-        val token = authToken()
-        if (token.isBlank()) {
-            resultText.text = "انتهت جلسة الدخول. سجّل الدخول مجدداً."
-            return
-        }
-        refreshButton.isEnabled = false
-        resultText.text = "جارٍ تحميل بيانات الجولة من السيرفر…"
-        debugText.text = "كاشف الأخطاء\nالطلب: GET /api/games/vegetable/state\nالحالة: جارٍ الاتصال…\nرمز الدخول: " + if (token.isBlank()) "غير موجود" else "موجود (لن يتم عرضه)"
-        io.execute {
-            try {
-                val response = AuthApi.get("/api/games/vegetable/state", token)
-                val rawResponse = response.body.toString()
-                if (response.status !in 200..299) {
-                    throw IllegalStateException("HTTP ${response.status}")
-                }
-                val body = response.body
-                val serverOptions = body.optJSONArray("options")
-                val newFoods = mutableListOf<String>()
-                val newMultipliers = mutableListOf<Int>()
-                val newOptionIds = mutableListOf<Long>()
-                if (serverOptions != null) {
-                    for (i in 0 until serverOptions.length()) {
-                        val item = serverOptions.optJSONObject(i) ?: continue
-                        newFoods.add(item.optString("title"))
-                        newMultipliers.add(item.optInt("multiplier"))
-                        newOptionIds.add(item.optLong("id"))
-                    }
-                }
-                val round = body.optJSONObject("round")
-                runOnUiThread {
-                    if (isFinishing) return@runOnUiThread
-                    foods.clear()
-                    foods.addAll(newFoods)
-                    multipliers.clear()
-                    multipliers.addAll(newMultipliers)
-                    optionIds.clear()
-                    optionIds.addAll(newOptionIds)
-                    selected = -1
-                    wheel.selectedIndex = -1
-                    submitButton.isEnabled = false
-                    renderOptions()
-                    debugText.text = buildString {
-                        append("كاشف الأخطاء\n")
-                        append("HTTP: ").append(response.status).append('\n')
-                        append("عدد الخيارات: ").append(newFoods.size).append('\n')
-                        append("مفتاح round موجود: ").append(body.has("round")).append('\n')
-                        append("round نوعه: ").append(if (body.isNull("round")) "null" else body.opt("round")?.javaClass?.simpleName ?: "غير معروف").append('\n')
-                        append("مفاتيح الاستجابة: ").append(body.keys().asSequence().toList().joinToString(", ")).append('\n')
-                        append("الاستجابة الخام: ").append(rawResponse.take(1800))
-                    }
-                    if (round == null) {
-                        roundId = null
-                        roundStatus = "none"
-                        roundEndsAt = null
-                        expiryRefreshRequested = false
-                        timerText.text = "--"
-                        scoreText.text = "لا توجد جولة منشأة حالياً"
-                        resultText.text = "تم تحميل ${foods.size} خياراً من السيرفر؛ بانتظار إنشاء الجولة."
-                    } else {
-                        roundId = round.optLong("id")
-                        roundStatus = round.optString("status", "unknown")
-                        val number = round.optLong("round_number")
-                        val end = round.optString("ends_at")
-                        roundEndsAt = end
-                        expiryRefreshRequested = false
-                        timerText.text = "الجولة #$number"
-                        scoreText.text = "حالة الجولة: $roundStatus"
-                        resultText.text = if (roundStatus == "open")
-                            "الجولة مفتوحة • اختر الخضار وقيمة المشاركة ثم أكد الاختيار"
-                        else "حالة الجولة على السيرفر: $roundStatus"
-                    }
-                    refreshButton.isEnabled = true
-                    updateCountdown()
-                }
-            } catch (e: Exception) {
-                runOnUiThread {
-                    if (!isFinishing) {
-                        resultText.text = "تعذر تحميل اللعبة من السيرفر: ${e.message}"
-                        debugText.text = "كاشف الأخطاء\nالطلب: GET /api/games/vegetable/state\nالاستثناء: ${e.javaClass.simpleName}\nالرسالة: ${e.message}\nالتفاصيل: ${e.stackTraceToString().take(1200)}"
-                        refreshButton.isEnabled = true
-                    }
-                }
-            }
-        }
+    override fun onResume() {
+        super.onResume()
+        active = true
+        ticks = 0
+        if (token.isBlank()) statusView.text = "سجّل الدخول لتلعب" else ui.post(loop)
     }
 
-    private fun selectOption(index: Int) {
-        if (index !in foods.indices) return
-        if (roundStatus != "open") {
-            resultText.text = "لا يمكن الاختيار: الجولة غير مفتوحة حالياً"
-            return
-        }
-        selected = index
-        wheel.selectedIndex = index
-        renderOptions()
-        submitButton.isEnabled = !submittingChoice
-        resultText.text = "تم تحديد " + foods[index] + " • قيمة المشاركة: " + selectedPoints
-    }
-
-    private fun renderPoints() {
-        pointsRow.removeAllViews()
-        listOf(2, 10, 100, 1000, 10000).forEach { points ->
-            val b = Button(this).apply {
-                text = points.toString(); isAllCaps = false; textSize = 11f
-                setPadding(dp(2), 0, dp(2), 0)
-                alpha = if (selectedPoints == points) 1f else .65f
-                setOnClickListener { selectedPoints = points; renderPoints() }
-            }
-            pointsRow.addView(b, LinearLayout.LayoutParams(0, dp(44), 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
-        }
-    }
-
-    private fun submitChoice() {
-        val index = selected
-        val token = authToken()
-        if (index !in optionIds.indices || roundId == null || roundStatus != "open") { resultText.text = "اختر خضاراً من جولة مفتوحة أولاً"; return }
-        if (token.isBlank()) { resultText.text = "انتهت جلسة الدخول. سجّل الدخول مجدداً."; return }
-        if (submittingChoice) return
-        val payload = JSONObject().put("option_id", optionIds[index]).put("points", selectedPoints).put("request_key", UUID.randomUUID().toString())
-        submittingChoice = true; submitButton.isEnabled = false; refreshButton.isEnabled = false
-        resultText.text = "جارٍ إرسال اختيارك إلى السيرفر…"
-        io.execute {
-            try {
-                val response = AuthApi.post("/api/games/vegetable/choose", payload, token)
-                val body = response.body
-                runOnUiThread {
-                    if (isFinishing) return@runOnUiThread
-                    submittingChoice = false; refreshButton.isEnabled = true
-                    if (response.status in 200..299 && body.optBoolean("success", false)) {
-                        resultText.text = body.optString("message", "تم تسجيل اختيارك بنجاح")
-                        submitButton.isEnabled = false
-                        loadGameState()
-                    } else {
-                        resultText.text = body.optString("error", body.optString("message", "تعذر تسجيل الاختيار (HTTP " + response.status + ")"))
-                        submitButton.isEnabled = selected >= 0 && roundStatus == "open"
-                    }
-                }
-            } catch (e: Exception) {
-                runOnUiThread { if (!isFinishing) {
-                    submittingChoice = false; refreshButton.isEnabled = true
-                    submitButton.isEnabled = selected >= 0 && roundStatus == "open"
-                    resultText.text = "تعذر إرسال الاختيار: " + e.message
-                } }
-            }
-        }
-    }
-    private fun parseRoundEndMillis(value: String): Long? {
-        val text = value.trim()
-        if (text.isEmpty()) return null
-        // PostgreSQL/Node may serialize timestamps with Z, an explicit offset,
-        // or as a SQL-style timestamp without a zone.
-        return try {
-            Instant.parse(text).toEpochMilli()
-        } catch (_: Exception) {
-            try {
-                OffsetDateTime.parse(text).toInstant().toEpochMilli()
-            } catch (_: Exception) {
-                try {
-                    LocalDateTime.parse(text.replace(' ', 'T'))
-                        .toInstant(ZoneOffset.UTC).toEpochMilli()
-                } catch (_: Exception) {
-                    text.toLongOrNull()?.let { if (it < 10_000_000_000L) it * 1000L else it }
-                }
-            }
-        }
-    }
-
-    private fun updateCountdown() {
-        val end = roundEndsAt
-        if (roundStatus != "open") {
-            timerText.text = "الجولة: $roundStatus"
-            return
-        }
-        if (end.isNullOrBlank()) {
-            timerText.text = "بانتظار وقت الجولة"
-            return
-        }
-        val endMillis = parseRoundEndMillis(end)
-        if (endMillis == null) {
-            timerText.text = "تعذر قراءة وقت الجولة"
-            return
-        }
-        val remaining = (endMillis - System.currentTimeMillis()).coerceAtLeast(0L)
-        val seconds = (remaining + 999L) / 1000L
-        timerText.text = "الوقت المتبقي: " + seconds + " ثانية"
-        if (remaining == 0L && !expiryRefreshRequested) {
-            expiryRefreshRequested = true
-            timerText.text = "انتهت الجولة"
-            mainHandler.postDelayed({ if (!isFinishing) loadGameState() }, 900L)
-        } else if (remaining > 0L) {
-            mainHandler.postDelayed({ if (!isFinishing) updateCountdown() }, 250L)
-        }
-    }
-
-    private fun renderOptions() {
-        options.removeAllViews()
-        foods.forEachIndexed { index, food ->
-            val b = Button(this).apply {
-                text = "$food  ×${multipliers.getOrElse(index) { 1 }}"
-                isAllCaps = false
-                textSize = 13f
-                setTextColor(Color.rgb(48, 39, 68))
-                alpha = if (selected == index) 1f else .82f
-                setOnClickListener { selectOption(index) }
-            }
-            val params = GridLayout.LayoutParams().apply {
-                width = 0
-                height = dp(52)
-                columnSpec = GridLayout.spec(index % 2, 1f)
-                rowSpec = GridLayout.spec(index / 2)
-                setMargins(dp(4), dp(4), dp(4), dp(4))
-            }
-            options.addView(b, params)
-        }
-        wheel.invalidate()
+    override fun onPause() {
+        active = false
+        spinning = false
+        lit = -1
+        ui.removeCallbacksAndMessages(null)
+        super.onPause()
     }
 
     override fun onDestroy() {
-        mainHandler.removeCallbacksAndMessages(null)
         io.shutdownNow()
         super.onDestroy()
     }
 
-    private inner class FoodWheelView : View(this@GreedyGameActivity) {
-        var selectedIndex = -1
-            set(value) { field = value; invalidate() }
-        var onOptionTapped: ((Int) -> Unit)? = null
-        private val colors = intArrayOf(
-            0xFFFFD166.toInt(), 0xFFEF8354.toInt(), 0xFF8ECF88.toInt(), 0xFF72C5D8.toInt(),
-            0xFFB69AE8.toInt(), 0xFFFF9FBA.toInt(), 0xFF9AC7A5.toInt(), 0xFFFFB45C.toInt()
-        )
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val bounds = RectF()
-        override fun performClick(): Boolean {
-            super.performClick()
-            return true
+    private fun loadWallet() = io.execute {
+        try {
+            val res = AuthApi.get("/api/wallet", token)
+            val w = res.body.optJSONObject("wallet") ?: res.body
+            if (res.status in 200..299) runOnUiThread {
+                balanceView.text = "🪙 ${w.optLong("recharge_coins")}    💎 ${w.optLong("earned_diamonds")}"
+            }
+        } catch (_: Exception) {
         }
-        override fun onTouchEvent(event: MotionEvent): Boolean {
-            if (event.action == MotionEvent.ACTION_UP) {
-                val dx = event.x - width / 2f
-                val dy = event.y - height / 2f
-                val radius = minOf(width, height) * .47f
-                if (dx * dx + dy * dy <= radius * radius && foods.isNotEmpty()) {
-                    val angle = (Math.toDegrees(kotlin.math.atan2(dy.toDouble(), dx.toDouble())) + 450.0) % 360.0
-                    val count = foods.size.coerceAtMost(8)
-                    val index = (angle / (360.0 / count)).toInt().coerceIn(0, count - 1)
-                    performClick()
-                    onOptionTapped?.invoke(index)
+    }
+
+    private fun loadState() {
+        if (loading) return
+        loading = true
+        io.execute {
+            val res = try { AuthApi.get("/api/games/vegetable/state", token) } catch (_: Exception) { null }
+            runOnUiThread {
+                loading = false
+                if (!active) return@runOnUiThread
+                if (res == null || res.status !in 200..299) {
+                    open = false
+                    statusView.text = "تعذر الاتصال، نعيد المحاولة..."
+                } else apply(res.body)
+            }
+        }
+    }
+
+    private fun millis(value: String): Long =
+        runCatching { OffsetDateTime.parse(value).toInstant().toEpochMilli() }
+            .recoverCatching { LocalDateTime.parse(value.replace(' ', 'T')).toInstant(ZoneOffset.UTC).toEpochMilli() }
+            .recoverCatching { value.toLong().let { if (it < 10_000_000_000L) it * 1000 else it } }
+            .getOrDefault(0L)
+
+    private fun apply(state: JSONObject) {
+        val round = state.optJSONObject("round")
+        val id = round?.optLong("id") ?: 0L
+        if (id != roundId) mine.clear()
+        roundId = id
+        open = round?.optString("status") == "open"
+        endsAt = when {
+            round == null -> 0L
+            round.has("seconds_left") -> System.currentTimeMillis() + round.optLong("seconds_left") * 1000
+            else -> millis(round.optString("ends_at"))
+        }
+        val profit = if (state.has("today_profit")) "  •  ربح اليوم ${state.optLong("today_profit")}" else ""
+        roundView.text = "الجولة ${round?.optLong("round_number") ?: "—"}$profit"
+        statusView.text = if (open) "اختر القيمة ثم اضغط على فانوس" else "بانتظار الجولة التالية"
+        val array = state.optJSONArray("options")
+        options = (0 until minOf(array?.length() ?: 0, 8)).mapNotNull { array?.optJSONObject(it) }
+        options.forEach { if (it.has("my_stake")) mine[it.optLong("id")] = it.optLong("my_stake") }
+        paintHistory(state)
+
+        val last = state.optJSONObject("last_result")
+        val number = last?.optLong("round_number") ?: 0L
+        if (seen == -1L) seen = number
+        else if (last != null && number > seen && !spinning) {
+            seen = number
+            spin(last)
+        }
+    }
+
+    private fun emoji(option: JSONObject): String {
+        val given = option.optString("emoji")
+        if (given.isNotBlank()) return given
+        val title = option.optString("title")
+        val known = listOf("طماط" to "🍅", "جزر" to "🥕", "ذرة" to "🌽", "خيار" to "🥒", "ملفوف" to "🥬",
+            "خس" to "🥬", "فلفل" to "🫑", "باذنج" to "🍆", "بطاط" to "🥔", "بصل" to "🧅", "بروكل" to "🥦")
+        return known.firstOrNull { title.contains(it.first) }?.second ?: "🏮"
+    }
+
+    private fun paintChips() = chips.forEachIndexed { i, chip ->
+        val on = values[i] == points
+        chip.background = box(if (on) gold else cream, 30, if (on) coral else 0)
+    }
+
+    private fun paintHistory(state: JSONObject) {
+        historyRow.removeAllViews()
+        val list = state.optJSONArray("history")
+        if (list == null || list.length() == 0) {
+            historyRow.addView(label("لا توجد نتائج بعد", 12f, cream))
+            return
+        }
+        for (i in 0 until minOf(list.length(), 8)) {
+            val id = list.optJSONObject(i)?.optLong("option_id")
+            val option = options.find { it.optLong("id") == id } ?: continue
+            val text = emoji(option) + if (i == 0) "\nجديد" else ""
+            historyRow.addView(label(text, if (i == 0) 12f else 18f, gold).apply {
+                background = box(plum, 18, if (i == 0) gold else 0)
+            }, lp(0, dp(52), 1f))
+        }
+    }
+
+    private fun choose(option: JSONObject) {
+        if (!open || sending || spinning || System.currentTimeMillis() >= endsAt) return
+        sending = true
+        val id = option.optLong("id")
+        val round = roundId
+        val amount = points.toLong()
+        val payload = JSONObject().put("option_id", id).put("points", points)
+            .put("request_key", UUID.randomUUID().toString())
+        io.execute {
+            var accepted = false
+            val message = try {
+                val res = AuthApi.post("/api/games/vegetable/choose", payload, token)
+                accepted = res.status in 200..299 && res.body.optBoolean("success")
+                res.body.optString("error", res.body.optString("message", if (accepted) "تمت المشاركة" else "لم تُقبل"))
+            } catch (_: Exception) {
+                "لم يصل تأكيد، تحقق من رصيدك"
+            }
+            runOnUiThread {
+                sending = false
+                if (!active) return@runOnUiThread
+                if (accepted && round == roundId) mine[id] = (mine[id] ?: 0L) + amount
+                Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+                loadState()
+                loadWallet()
+            }
+        }
+    }
+
+    private fun spin(result: JSONObject) {
+        val winner = options.indexOfFirst { it.optLong("id") == result.optLong("option_id") }
+        if (winner < 0) return
+        spinning = true
+        val total = options.size * 3 + winner
+        fun step(n: Int) {
+            lit = n % options.size
+            board.invalidate()
+            if (n < total) ui.postDelayed({ step(n + 1) }, 50L + n * n / 3)
+            else ui.postDelayed({
+                val top = result.optJSONArray("top_winners")
+                val names = (0 until minOf(top?.length() ?: 0, 3)).joinToString("\n") {
+                    val p = top!!.getJSONObject(it)
+                    "${listOf("🥇", "🥈", "🥉")[it]} ${p.optString("name")}  ${p.optLong("payout")}"
                 }
-                return true
-            }
-            return event.action == MotionEvent.ACTION_DOWN || super.onTouchEvent(event)
+                dialog("الفائز ${emoji(options.getOrNull(winner) ?: JSONObject())}",
+                    "مشاركتك: ${result.optLong("stake")}\nربحك: ${result.optLong("payout")}\n\n$names")
+                spinning = false
+                lit = -1
+            }, 900)
         }
-        override fun onDraw(canvas: Canvas) {
-            super.onDraw(canvas)
-            val side = minOf(width, height).toFloat()
-            val pad = dp(9).toFloat()
-            bounds.set((width-side)/2+pad, (height-side)/2+pad, (width+side)/2-pad, (height+side)/2-pad)
-            val count = foods.size.coerceAtMost(8)
-            if (count == 0) {
-                paint.color = Color.LTGRAY
-                paint.style = Paint.Style.STROKE
-                paint.strokeWidth = dp(3).toFloat()
-                canvas.drawCircle(bounds.centerX(), bounds.centerY(), side * .40f, paint)
-                paint.style = Paint.Style.FILL
-                paint.color = Color.rgb(61, 43, 111)
-                paint.textAlign = Paint.Align.CENTER
-                paint.textSize = dp(14).toFloat()
-                canvas.drawText("بانتظار بيانات السيرفر", bounds.centerX(), bounds.centerY(), paint)
-                return
-            }
-            for (i in 0 until count) {
-                val sweep = 360f / count
-                paint.color = colors[i % colors.size]
-                paint.style = Paint.Style.FILL
-                canvas.drawArc(bounds, i*sweep-90f, sweep, true, paint)
-                paint.color = Color.WHITE
-                paint.style = Paint.Style.STROKE
-                paint.strokeWidth = dp(2).toFloat()
-                canvas.drawArc(bounds, i*sweep-90f, sweep, true, paint)
-                val angle = Math.toRadians((i*sweep + sweep/2.0 - 90.0))
-                val cx = bounds.centerX() + kotlin.math.cos(angle).toFloat() * side * .30f
-                val cy = bounds.centerY() + kotlin.math.sin(angle).toFloat() * side * .30f
-                paint.style = Paint.Style.FILL
-                paint.color = Color.rgb(45, 37, 58)
-                paint.textAlign = Paint.Align.CENTER
-                paint.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                paint.textSize = dp(9).toFloat()
-                val title = foods[i].take(10)
-                canvas.drawText(title, cx, cy, paint)
-            }
-            paint.color = Color.WHITE
+        step(0)
+    }
+
+    private fun dialog(title: String, message: String) {
+        if (!isFinishing) AlertDialog.Builder(this).setTitle(title).setMessage(message)
+            .setPositiveButton("متابعة", null).show()
+    }
+
+    private inner class Board : View(this@GreedyGameActivity) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+        private fun center(i: Int): PointF {
+            val a = Math.toRadians(i * 45.0 - 90)
+            return PointF(width / 2f + (cos(a) * width * .37).toFloat(), height / 2f + (sin(a) * width * .37).toFloat())
+        }
+
+        private fun circle(c: Canvas, x: Float, y: Float, r: Float, color: Int, stroke: Float = 0f) {
+            paint.color = color
+            paint.style = if (stroke > 0) Paint.Style.STROKE else Paint.Style.FILL
+            paint.strokeWidth = stroke
+            c.drawCircle(x, y, r, paint)
             paint.style = Paint.Style.FILL
-            canvas.drawCircle(bounds.centerX(), bounds.centerY(), side*.105f, paint)
-            paint.color = Color.rgb(61, 43, 111)
-            paint.textSize = dp(13).toFloat()
+        }
+
+        private fun write(c: Canvas, value: String, x: Float, y: Float, size: Float, color: Int) {
+            paint.color = color
+            paint.textSize = size
             paint.textAlign = Paint.Align.CENTER
             paint.typeface = Typeface.DEFAULT_BOLD
-            canvas.drawText("BAK", bounds.centerX(), bounds.centerY()+dp(5), paint)
+            c.drawText(value, x, y, paint)
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val w = width.toFloat()
+            val r = w * .125f
+            circle(canvas, w / 2, height / 2f, w * .37f, plum, w * .012f)
+            options.forEachIndexed { i, option ->
+                val p = center(i)
+                val stake = mine[option.optLong("id")] ?: 0L
+                circle(canvas, p.x, p.y, r, if (i == lit) gold else plum)
+                circle(canvas, p.x, p.y, r, if (stake > 0) coral else gold, w * .01f)
+                write(canvas, emoji(option), p.x, p.y - r * .15f, r * .65f, cream)
+                val ink = if (i == lit) night else cream
+                write(canvas, "×${option.optString("multiplier")}", p.x, p.y + r * .42f, r * .34f, ink)
+                if (stake > 0) write(canvas, "لك $stake", p.x, p.y + r * .78f, r * .25f, ink)
+            }
+            val left = ((endsAt - System.currentTimeMillis() + 999) / 1000).coerceAtLeast(0)
+            circle(canvas, w / 2, height / 2f, w * .19f, coral)
+            circle(canvas, w / 2, height / 2f, w * .19f, gold, w * .018f)
+            write(canvas, if (spinning) "السحب" else if (open) "اختر الآن" else "انتظر", w / 2, height / 2f - w * .06f, w * .042f, cream)
+            write(canvas, if (spinning) "✨" else if (open) left.toString() else "⏳", w / 2, height / 2f + w * .09f, w * .13f, cream)
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            if (event.action == MotionEvent.ACTION_UP) options.forEachIndexed { i, option ->
+                val p = center(i)
+                if (hypot(event.x - p.x, event.y - p.y) <= width * .125f) choose(option)
+            }
+            return true
         }
     }
 }
