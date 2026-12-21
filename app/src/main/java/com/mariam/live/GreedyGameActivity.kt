@@ -82,28 +82,37 @@ class GreedyGameActivity : Activity() {
         val header = LinearLayout(this)
         header.addView(label("✕", 22f, cream).apply { setOnClickListener { finish() } }, lp(dp(44), dp(44)))
         header.addView(label("سوق الفوانيس", 23f, gold), lp(0, dp(44), 1f))
-        header.addView(label("؟", 22f, cream).apply {
+        val headerActions = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            orientation = LinearLayout.HORIZONTAL
+        }
+        headerActions.addView(label("▤", 17f, gold).apply {
+            background = box(plum, 18, gold)
+            setOnClickListener { showLast() }
+        }, lp(dp(34), dp(34)))
+        headerActions.addView(label("؟", 19f, cream).apply {
             setOnClickListener {
                 dialog("طريقة اللعب", "اختر قيمة ثم اضغط على فانوس قبل انتهاء الوقت. إذا توقف الضوء عليه تربح حسب مضاعفه، وإلا تخسر القيمة.")
             }
-        }, lp(dp(44), dp(44)))
+        }, lp(dp(34), dp(34)))
+        header.addView(headerActions, lp(dp(78), dp(40)))
         root.addView(header)
         roundView = label("الجولة —", 14f, cream)
         root.addView(roundView)
         board = Board()
-        root.addView(board, LinearLayout.LayoutParams(-1, resources.displayMetrics.widthPixels - dp(20)))
-        statusView = label("جارٍ الاتصال...", 13f, cream)
-        root.addView(statusView, lp(-1, dp(36)))
+        root.addView(board, LinearLayout.LayoutParams(-1, (resources.displayMetrics.widthPixels * 0.88f).toInt()))
+        statusView = label("جارٍ الاتصال...", 12f, gold)
+        root.addView(statusView, lp(-1, dp(30)))
 
         totalView = label("مشاركتك في هذه الجولة: 0", 15f, gold)
-        root.addView(totalView, lp(-1, dp(32)))
+        root.addView(totalView, lp(-1, dp(28)))
 
         val chipRow = LinearLayout(this)
         values.forEach { value ->
             val chip = label(value.toString(), 13f, night)
             chip.setOnClickListener { points = value; paintChips() }
             chips.add(chip)
-            chipRow.addView(chip, lp(0, dp(54), 1f))
+            chipRow.addView(chip, lp(0, dp(46), 1f))
         }
         root.addView(chipRow)
         paintChips()
@@ -113,11 +122,7 @@ class GreedyGameActivity : Activity() {
         root.addView(label("آخر النتائج", 14f, gold), lp(-1, dp(30)))
         historyRow = LinearLayout(this).apply { gravity = Gravity.CENTER }
         root.addView(historyRow, lp(-1, dp(62)))
-        root.addView(label("📋 نتيجتي في آخر جولة", 15f, night).apply {
-            background = box(gold, 24)
-            setOnClickListener { showLast() }
-        }, lp(-1, dp(50)))
-        paintHistory(JSONObject())
+         paintHistory(JSONObject())
         setContentView(ScrollView(this).apply {
             setBackgroundColor(Color.WHITE)
             fitsSystemWindows = true
@@ -270,6 +275,7 @@ class GreedyGameActivity : Activity() {
 
     private fun paintChips() = chips.forEachIndexed { i, chip ->
         val on = values[i] == points
+        chip.setTextColor(if (on) Color.WHITE else Color.WHITE)
         chip.background = box(if (on) gold else cream, 30, if (on) coral else 0)
     }
 
@@ -311,7 +317,8 @@ class GreedyGameActivity : Activity() {
                 if (!active) return@runOnUiThread
                 if (accepted && round == roundId) mine[id] = (mine[id] ?: 0L) + amount
                 paintTotal()
-                Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+                // لا نظهر رسالة منبثقة بعد تسجيل الرهان حتى لا تقاطع اللعب.
+                statusView.text = if (accepted) "تم تسجيل مشاركتك" else message
                 loadState()
                 loadWallet()
             }
