@@ -213,7 +213,7 @@ class GreedyGameActivity : Activity() {
         }
         refreshButton.isEnabled = false
         resultText.text = "جارٍ تحميل بيانات الجولة من السيرفر…"
-        debugText.text = "كاشف الأخطاء\\nالطلب: GET /api/games/vegetable/state\\nالحالة: جارٍ الاتصال…\\nرمز الدخول: " + if (token.isBlank()) "غير موجود" else "موجود (لن يتم عرضه)"
+        debugText.text = "كاشف الأخطاء\nالطلب: GET /api/games/vegetable/state\nالحالة: جارٍ الاتصال…\nرمز الدخول: " + if (token.isBlank()) "غير موجود" else "موجود (لن يتم عرضه)"
         io.execute {
             try {
                 val response = AuthApi.get("/api/games/vegetable/state", token)
@@ -248,12 +248,12 @@ class GreedyGameActivity : Activity() {
                     submitButton.isEnabled = false
                     renderOptions()
                     debugText.text = buildString {
-                        append("كاشف الأخطاء\\n")
-                        append("HTTP: ").append(response.status).append('\\n')
-                        append("عدد الخيارات: ").append(newFoods.size).append('\\n')
-                        append("مفتاح round موجود: ").append(body.has("round")).append('\\n')
-                        append("round نوعه: ").append(if (body.isNull("round")) "null" else body.opt("round")?.javaClass?.simpleName ?: "غير معروف").append('\\n')
-                        append("مفاتيح الاستجابة: ").append(body.keys().asSequence().toList().joinToString(", ")).append('\\n')
+                        append("كاشف الأخطاء\n")
+                        append("HTTP: ").append(response.status).append('\n')
+                        append("عدد الخيارات: ").append(newFoods.size).append('\n')
+                        append("مفتاح round موجود: ").append(body.has("round")).append('\n')
+                        append("round نوعه: ").append(if (body.isNull("round")) "null" else body.opt("round")?.javaClass?.simpleName ?: "غير معروف").append('\n')
+                        append("مفاتيح الاستجابة: ").append(body.keys().asSequence().toList().joinToString(", ")).append('\n')
                         append("الاستجابة الخام: ").append(rawResponse.take(1800))
                     }
                     if (round == null) {
@@ -284,7 +284,7 @@ class GreedyGameActivity : Activity() {
                 runOnUiThread {
                     if (!isFinishing) {
                         resultText.text = "تعذر تحميل اللعبة من السيرفر: ${e.message}"
-                        debugText.text = "كاشف الأخطاء\\nالطلب: GET /api/games/vegetable/state\\nالاستثناء: ${e.javaClass.simpleName}\\nالرسالة: ${e.message}\\nالتفاصيل: ${e.stackTraceToString().take(1200)}"
+                        debugText.text = "كاشف الأخطاء\nالطلب: GET /api/games/vegetable/state\nالاستثناء: ${e.javaClass.simpleName}\nالرسالة: ${e.message}\nالتفاصيل: ${e.stackTraceToString().take(1200)}"
                         refreshButton.isEnabled = true
                     }
                 }
