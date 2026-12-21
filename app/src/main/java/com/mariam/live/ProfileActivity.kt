@@ -329,7 +329,7 @@ class ProfileActivity : Activity() {
             isFocusable = true
             setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
             setOnClickListener {
-                if (isOwnProfile) startActivity(Intent(this@ProfileActivity, GreedyGameActivity::class.java))
+                if (isOwnProfile) startActivity(Intent(this@ProfileActivity, GamesActivity::class.java))
             }
         }
         val gamesIcon = TextView(this).apply {
@@ -345,7 +345,7 @@ class ProfileActivity : Activity() {
             setPadding(dp(12f), 0, 0, 0)
         }
         gamesLabels.addView(text("الألعاب", 16f, ink, true))
-        gamesLabels.addView(text("لعبة Greedy • لعبة الخضار", 12f, muted, false))
+        gamesLabels.addView(text("لعبة الخضار • النسخة القديمة", 12f, muted, false))
         gamesCard.addView(gamesLabels, LinearLayout.LayoutParams(0, -2, 1f))
         gamesCard.addView(text("‹", 27f, muted, true))
         gamesCard.pressable()
