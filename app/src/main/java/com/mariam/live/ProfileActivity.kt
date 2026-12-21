@@ -317,6 +317,39 @@ class ProfileActivity : Activity() {
             last = true
         ) { openAction("svip") }
         body.addView(svipCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12f) })
+
+        // ---- Games entry: directly below SVIP membership -------------------------------
+        val gamesCard = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            gravity = Gravity.CENTER_VERTICAL
+            background = cardBackground(22f)
+            elevation = dp(2f).toFloat()
+            isClickable = true
+            isFocusable = true
+            setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
+            setOnClickListener {
+                if (isOwnProfile) startActivity(Intent(this@ProfileActivity, GreedyGameActivity::class.java))
+            }
+        }
+        val gamesIcon = TextView(this).apply {
+            text = "🎮"
+            textSize = 25f
+            gravity = Gravity.CENTER
+            background = rounded(Color.rgb(235, 247, 255), 14f, Color.rgb(207, 228, 245))
+        }
+        gamesCard.addView(gamesIcon, LinearLayout.LayoutParams(dp(54f), dp(54f)))
+        val gamesLabels = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12f), 0, 0, 0)
+        }
+        gamesLabels.addView(text("الألعاب", 16f, ink, true))
+        gamesLabels.addView(text("لعبة Greedy • لعبة الخضار", 12f, muted, false))
+        gamesCard.addView(gamesLabels, LinearLayout.LayoutParams(0, -2, 1f))
+        gamesCard.addView(text("‹", 27f, muted, true))
+        gamesCard.pressable()
+        body.addView(gamesCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10f) })
         // ---- Shortcuts: family, store, my look, agency, host -------------------------------
         val shortcutCard = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
