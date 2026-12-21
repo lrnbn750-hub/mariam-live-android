@@ -277,6 +277,27 @@ class HomeActivity : Activity() {
 
         content.addView(welcome)
 
+        // لعبة الخضار
+        val vegetableGameCard = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = rounded(Color.WHITE, 18)
+            setPadding(dp(16), dp(15), dp(16), dp(15))
+        }
+        val gameInfo = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        gameInfo.addView(text("🥕 لعبة الخضار", 18f, dark, true))
+        gameInfo.addView(text("جولة مباشرة • 8 خيارات", 12f, gray))
+        vegetableGameCard.addView(gameInfo, LinearLayout.LayoutParams(0, -2, 1f))
+        vegetableGameCard.addView(makeButton("العب الآن", purple, Color.WHITE))
+        vegetableGameCard.setOnClickListener {
+            startActivity(Intent(this, VegetableGameActivity::class.java))
+        }
+        val gameParams = LinearLayout.LayoutParams(-1, -2)
+        gameParams.bottomMargin = dp(18)
+        content.addView(vegetableGameCard, gameParams)
+
         // البطاقة الرئيسية
         val banner = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
