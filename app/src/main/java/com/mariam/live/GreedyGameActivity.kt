@@ -20,6 +20,7 @@ import android.widget.Toast
 import org.json.JSONObject
 import java.text.NumberFormat
 import java.util.Locale
+import java.util.UUID
 import java.time.Instant
 import java.util.concurrent.Executors
 
@@ -41,12 +42,16 @@ class GreedyGameActivity : Activity() {
     private var diamonds = 0L
     private var roundId: Long? = null
     private var roundStatus = "unknown"
+    private var selectedPoints = 2
+    private var submittingChoice = false
     private lateinit var balanceText: TextView
     private lateinit var timerText: TextView
     private lateinit var resultText: TextView
     private lateinit var scoreText: TextView
     private lateinit var wheel: FoodWheelView
     private lateinit var refreshButton: Button
+    private lateinit var submitButton: Button
+    private lateinit var pointsRow: LinearLayout
     private lateinit var options: GridLayout
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -123,6 +128,17 @@ class GreedyGameActivity : Activity() {
             useDefaultMargins = false
         }
         body.addView(options, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+
+        body.addView(label("قيمة المشاركة", 14f, Color.rgb(72, 61, 96), true),
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        pointsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        body.addView(pointsRow, LinearLayout.LayoutParams(-1, dp(52)))
+        renderPoints()
+        submitButton = Button(this).apply {
+            text = "تأكيد الاختيار"; isAllCaps = false; textSize = 15f; isEnabled = false
+            setOnClickListener { submitChoice() }
+        }
+        body.addView(submitButton, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(6) })
 
         resultText = label("جارٍ الاتصال بسيرفر اللعبة…", 14f, Color.rgb(72, 61, 96), true)
         body.addView(resultText, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(8) })
@@ -213,6 +229,7 @@ class GreedyGameActivity : Activity() {
                     optionIds.addAll(newOptionIds)
                     selected = -1
                     wheel.selectedIndex = -1
+                    submitButton.isEnabled = false
                     renderOptions()
                     if (round == null) {
                         roundId = null
@@ -232,7 +249,7 @@ class GreedyGameActivity : Activity() {
                         timerText.text = "الجولة #$number"
                         scoreText.text = "حالة الجولة: $roundStatus"
                         resultText.text = if (roundStatus == "open")
-                            "الجولة مفتوحة • اختر قطاعاً من العجلة أو من الأزرار"
+                            "الجولة مفتوحة • اختر الخضار وقيمة المشاركة ثم أكد الاختيار"
                         else "حالة الجولة على السيرفر: $roundStatus"
                     }
                     refreshButton.isEnabled = true
@@ -258,9 +275,57 @@ class GreedyGameActivity : Activity() {
         selected = index
         wheel.selectedIndex = index
         renderOptions()
-        resultText.text = "تم تحديد " + foods[index] + " • هذا تحديد فقط وليس رهاناً أو خصماً من المحفظة"
+        submitButton.isEnabled = !submittingChoice
+        resultText.text = "تم تحديد " + foods[index] + " • قيمة المشاركة: " + selectedPoints
     }
 
+    private fun renderPoints() {
+        pointsRow.removeAllViews()
+        listOf(2, 10, 100, 1000, 10000).forEach { points ->
+            val b = Button(this).apply {
+                text = points.toString(); isAllCaps = false; textSize = 11f
+                setPadding(dp(2), 0, dp(2), 0)
+                alpha = if (selectedPoints == points) 1f else .65f
+                setOnClickListener { selectedPoints = points; renderPoints() }
+            }
+            pointsRow.addView(b, LinearLayout.LayoutParams(0, dp(44), 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
+        }
+    }
+
+    private fun submitChoice() {
+        val index = selected
+        val token = authToken()
+        if (index !in optionIds.indices || roundId == null || roundStatus != "open") { resultText.text = "اختر خضاراً من جولة مفتوحة أولاً"; return }
+        if (token.isBlank()) { resultText.text = "انتهت جلسة الدخول. سجّل الدخول مجدداً."; return }
+        if (submittingChoice) return
+        val payload = JSONObject().put("option_id", optionIds[index]).put("points", selectedPoints).put("request_key", UUID.randomUUID().toString())
+        submittingChoice = true; submitButton.isEnabled = false; refreshButton.isEnabled = false
+        resultText.text = "جارٍ إرسال اختيارك إلى السيرفر…"
+        io.execute {
+            try {
+                val response = AuthApi.post("/api/games/vegetable/choose", payload, token)
+                val body = response.body
+                runOnUiThread {
+                    if (isFinishing) return@runOnUiThread
+                    submittingChoice = false; refreshButton.isEnabled = true
+                    if (response.status in 200..299 && body.optBoolean("success", false)) {
+                        resultText.text = body.optString("message", "تم تسجيل اختيارك بنجاح")
+                        submitButton.isEnabled = false
+                        loadGameState()
+                    } else {
+                        resultText.text = body.optString("error", body.optString("message", "تعذر تسجيل الاختيار (HTTP " + response.status + ")"))
+                        submitButton.isEnabled = selected >= 0 && roundStatus == "open"
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { if (!isFinishing) {
+                    submittingChoice = false; refreshButton.isEnabled = true
+                    submitButton.isEnabled = selected >= 0 && roundStatus == "open"
+                    resultText.text = "تعذر إرسال الاختيار: " + e.message
+                } }
+            }
+        }
+    }
     private fun updateCountdown() {
         val end = roundEndsAt
         if (roundStatus != "open" || end.isNullOrBlank()) {
