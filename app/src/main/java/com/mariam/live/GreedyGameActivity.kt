@@ -7,6 +7,9 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.MotionEvent
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
@@ -17,6 +20,7 @@ import android.widget.Toast
 import org.json.JSONObject
 import java.text.NumberFormat
 import java.util.Locale
+import java.time.Instant
 import java.util.concurrent.Executors
 
 /**
@@ -27,6 +31,10 @@ import java.util.concurrent.Executors
 class GreedyGameActivity : Activity() {
     private val io = Executors.newSingleThreadExecutor()
     private val foods = mutableListOf<String>()
+    private val optionIds = mutableListOf<Long>()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var roundEndsAt: String? = null
+    private var expiryRefreshRequested = false
     private val multipliers = mutableListOf<Int>()
     private var selected = -1
     private var walletCoins = 0L
@@ -106,6 +114,7 @@ class GreedyGameActivity : Activity() {
         body.addView(timerText, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(8) })
 
         wheel = FoodWheelView()
+        wheel.onOptionTapped = { index -> selectOption(index) }
         body.addView(wheel, LinearLayout.LayoutParams(dp(300), dp(300)).apply { topMargin = dp(4) })
 
         options = GridLayout(this).apply {
@@ -184,11 +193,13 @@ class GreedyGameActivity : Activity() {
                 val serverOptions = body.optJSONArray("options")
                 val newFoods = mutableListOf<String>()
                 val newMultipliers = mutableListOf<Int>()
+                val newOptionIds = mutableListOf<Long>()
                 if (serverOptions != null) {
                     for (i in 0 until serverOptions.length()) {
                         val item = serverOptions.optJSONObject(i) ?: continue
                         newFoods.add(item.optString("title"))
                         newMultipliers.add(item.optInt("multiplier"))
+                        newOptionIds.add(item.optLong("id"))
                     }
                 }
                 val round = body.optJSONObject("round")
@@ -198,12 +209,16 @@ class GreedyGameActivity : Activity() {
                     foods.addAll(newFoods)
                     multipliers.clear()
                     multipliers.addAll(newMultipliers)
+                    optionIds.clear()
+                    optionIds.addAll(newOptionIds)
                     selected = -1
                     wheel.selectedIndex = -1
                     renderOptions()
                     if (round == null) {
                         roundId = null
                         roundStatus = "none"
+                        roundEndsAt = null
+                        expiryRefreshRequested = false
                         timerText.text = "--"
                         scoreText.text = "لا توجد جولة منشأة حالياً"
                         resultText.text = "تم تحميل ${foods.size} خياراً من السيرفر؛ بانتظار إنشاء الجولة."
@@ -212,13 +227,16 @@ class GreedyGameActivity : Activity() {
                         roundStatus = round.optString("status", "unknown")
                         val number = round.optLong("round_number")
                         val end = round.optString("ends_at")
+                        roundEndsAt = end
+                        expiryRefreshRequested = false
                         timerText.text = "الجولة #$number"
                         scoreText.text = "حالة الجولة: $roundStatus"
                         resultText.text = if (roundStatus == "open")
-                            "الجولة مفتوحة على السيرفر • تنتهي: $end"
+                            "الجولة مفتوحة • اختر قطاعاً من العجلة أو من الأزرار"
                         else "حالة الجولة على السيرفر: $roundStatus"
                     }
                     refreshButton.isEnabled = true
+                    updateCountdown()
                 }
             } catch (e: Exception) {
                 runOnUiThread {
@@ -231,6 +249,40 @@ class GreedyGameActivity : Activity() {
         }
     }
 
+    private fun selectOption(index: Int) {
+        if (index !in foods.indices) return
+        if (roundStatus != "open") {
+            resultText.text = "لا يمكن الاختيار: الجولة غير مفتوحة حالياً"
+            return
+        }
+        selected = index
+        wheel.selectedIndex = index
+        renderOptions()
+        resultText.text = "تم تحديد " + foods[index] + " • هذا تحديد فقط وليس رهاناً أو خصماً من المحفظة"
+    }
+
+    private fun updateCountdown() {
+        val end = roundEndsAt
+        if (roundStatus != "open" || end.isNullOrBlank()) {
+            timerText.text = "--"
+            return
+        }
+        try {
+            val remaining = (Instant.parse(end).toEpochMilli() - System.currentTimeMillis()).coerceAtLeast(0L)
+            val seconds = (remaining + 999L) / 1000L
+            timerText.text = "الوقت المتبقي: " + seconds + "s"
+            if (remaining == 0L && !expiryRefreshRequested) {
+                expiryRefreshRequested = true
+                timerText.text = "انتهت الجولة"
+                mainHandler.postDelayed({ if (!isFinishing) loadGameState() }, 900L)
+            } else if (remaining > 0L) {
+                mainHandler.postDelayed({ if (!isFinishing) updateCountdown() }, 250L)
+            }
+        } catch (_: Exception) {
+            timerText.text = "الجولة مفتوحة"
+        }
+    }
+
     private fun renderOptions() {
         options.removeAllViews()
         foods.forEachIndexed { index, food ->
@@ -240,12 +292,7 @@ class GreedyGameActivity : Activity() {
                 textSize = 13f
                 setTextColor(Color.rgb(48, 39, 68))
                 alpha = if (selected == index) 1f else .82f
-                setOnClickListener {
-                    selected = index
-                    wheel.selectedIndex = index
-                    renderOptions()
-                    resultText.text = "تم تحديد: $food"
-                }
+                setOnClickListener { selectOption(index) }
             }
             val params = GridLayout.LayoutParams().apply {
                 width = 0
@@ -260,6 +307,7 @@ class GreedyGameActivity : Activity() {
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
         io.shutdownNow()
         super.onDestroy()
     }
@@ -267,12 +315,33 @@ class GreedyGameActivity : Activity() {
     private inner class FoodWheelView : View(this@GreedyGameActivity) {
         var selectedIndex = -1
             set(value) { field = value; invalidate() }
+        var onOptionTapped: ((Int) -> Unit)? = null
         private val colors = intArrayOf(
             0xFFFFD166.toInt(), 0xFFEF8354.toInt(), 0xFF8ECF88.toInt(), 0xFF72C5D8.toInt(),
             0xFFB69AE8.toInt(), 0xFFFF9FBA.toInt(), 0xFF9AC7A5.toInt(), 0xFFFFB45C.toInt()
         )
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val bounds = RectF()
+        override fun performClick(): Boolean {
+            super.performClick()
+            return true
+        }
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            if (event.action == MotionEvent.ACTION_UP) {
+                val dx = event.x - width / 2f
+                val dy = event.y - height / 2f
+                val radius = minOf(width, height) * .47f
+                if (dx * dx + dy * dy <= radius * radius && foods.isNotEmpty()) {
+                    val angle = (Math.toDegrees(kotlin.math.atan2(dy.toDouble(), dx.toDouble())) + 450.0) % 360.0
+                    val count = foods.size.coerceAtMost(8)
+                    val index = (angle / (360.0 / count)).toInt().coerceIn(0, count - 1)
+                    performClick()
+                    onOptionTapped?.invoke(index)
+                }
+                return true
+            }
+            return event.action == MotionEvent.ACTION_DOWN || super.onTouchEvent(event)
+        }
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             val side = minOf(width, height).toFloat()
