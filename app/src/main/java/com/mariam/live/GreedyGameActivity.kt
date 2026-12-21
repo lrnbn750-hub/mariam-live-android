@@ -34,6 +34,9 @@ class GreedyGameActivity : Activity() {
     private var loading = false
     private var active = false
     private var ticks = 0
+    private var previousTotal = 0L
+    private lateinit var totalView: TextView
+    private val store by lazy { getSharedPreferences("lantern_results", MODE_PRIVATE) }
 
     private val night = 0xFF17123A.toInt()
     private val plum = 0xFF34276B.toInt()
@@ -90,6 +93,9 @@ class GreedyGameActivity : Activity() {
         statusView = label("جارٍ الاتصال...", 13f, cream)
         root.addView(statusView, lp(-1, dp(36)))
 
+        totalView = label("مشاركتك في هذه الجولة: 0", 15f, gold)
+        root.addView(totalView, lp(-1, dp(32)))
+
         val chipRow = LinearLayout(this)
         values.forEach { value ->
             val chip = label(value.toString(), 13f, night)
@@ -105,6 +111,11 @@ class GreedyGameActivity : Activity() {
         root.addView(label("آخر النتائج", 14f, gold), lp(-1, dp(30)))
         historyRow = LinearLayout(this).apply { gravity = Gravity.CENTER }
         root.addView(historyRow, lp(-1, dp(62)))
+        root.addView(label("📋 نتيجتي في آخر جولة", 15f, night).apply {
+            background = box(gold, 24)
+            setOnClickListener { showLast() }
+        }, lp(-1, dp(50)))
+        paintHistory(JSONObject())
         setContentView(ScrollView(this).apply { setBackgroundColor(night); addView(root) })
     }
 
@@ -174,7 +185,10 @@ class GreedyGameActivity : Activity() {
     private fun apply(state: JSONObject) {
         val round = state.optJSONObject("round")
         val id = round?.optLong("id") ?: 0L
-        if (id != roundId) mine.clear()
+        if (id != roundId) {
+            if (roundId != 0L) previousTotal = mine.values.sum()
+            mine.clear()
+        }
         roundId = id
         open = round?.optString("status") == "open"
         endsAt = when {
@@ -184,19 +198,52 @@ class GreedyGameActivity : Activity() {
         }
         val profit = if (state.has("today_profit")) "  •  ربح اليوم ${state.optLong("today_profit")}" else ""
         roundView.text = "الجولة ${round?.optLong("round_number") ?: "—"}$profit"
-        statusView.text = if (open) "اختر القيمة ثم اضغط على فانوس" else "بانتظار الجولة التالية"
+        statusView.text = if (open) "اختر القيمة ثم اضغط على الفانوس" else "بانتظار الجولة التالية"
         val array = state.optJSONArray("options")
         options = (0 until minOf(array?.length() ?: 0, 8)).mapNotNull { array?.optJSONObject(it) }
         options.forEach { if (it.has("my_stake")) mine[it.optLong("id")] = it.optLong("my_stake") }
-        paintHistory(state)
+        paintTotal()
 
         val last = state.optJSONObject("last_result")
         val number = last?.optLong("round_number") ?: 0L
-        if (seen == -1L) seen = number
-        else if (last != null && number > seen && !spinning) {
+        if (seen == -1L) {
             seen = number
+            if (last != null) remember(last)
+        } else if (last != null && number > seen && !spinning) {
+            seen = number
+            if (!last.has("stake")) last.put("stake", previousTotal)
             spin(last)
         }
+        paintHistory(state)
+    }
+
+    private fun paintTotal() {
+        totalView.text = "مشاركتك في هذه الجولة: ${mine.values.sum()}"
+    }
+
+    private fun savedIds() = store.getString("ids", "").orEmpty().split(",").mapNotNull { it.toLongOrNull() }
+
+    private fun remember(result: JSONObject) {
+        val number = result.optLong("round_number")
+        if (number <= store.getLong("round", 0L)) return
+        val ids = (listOf(result.optLong("option_id")) + savedIds()).take(8)
+        store.edit().putLong("round", number).putString("ids", ids.joinToString(","))
+            .putString("last", result.toString()).apply()
+    }
+
+    private fun showLast() {
+        val text = store.getString("last", null)
+        if (text == null) {
+            dialog("نتيجتي", "لم تصل نتيجة من الخادم بعد")
+            return
+        }
+        val result = JSONObject(text)
+        val option = options.find { it.optLong("id") == result.optLong("option_id") }
+        val winner = option?.let { "${emoji(it)} ${it.optString("title")}" } ?: "—"
+        val stake = if (result.has("stake")) result.optLong("stake").toString() else "غير متوفر"
+        val payout = if (result.has("payout")) result.optLong("payout").toString() else "غير متوفر"
+        dialog("الجولة ${result.optLong("round_number")}",
+            "النتيجة: $winner\nمجموع مشاركتك: $stake\nربحك: $payout")
     }
 
     private fun emoji(option: JSONObject): String {
@@ -214,19 +261,18 @@ class GreedyGameActivity : Activity() {
     }
 
     private fun paintHistory(state: JSONObject) {
+        val server = state.optJSONArray("history")
+        val ids = if (server != null && server.length() > 0)
+            (0 until server.length()).mapNotNull { server.optJSONObject(it)?.optLong("option_id") }
+        else savedIds()
         historyRow.removeAllViews()
-        val list = state.optJSONArray("history")
-        if (list == null || list.length() == 0) {
-            historyRow.addView(label("لا توجد نتائج بعد", 12f, cream))
-            return
-        }
-        for (i in 0 until minOf(list.length(), 8)) {
-            val id = list.optJSONObject(i)?.optLong("option_id")
-            val option = options.find { it.optLong("id") == id } ?: continue
-            val text = emoji(option) + if (i == 0) "\nجديد" else ""
-            historyRow.addView(label(text, if (i == 0) 12f else 18f, gold).apply {
-                background = box(plum, 18, if (i == 0) gold else 0)
-            }, lp(0, dp(52), 1f))
+        for (i in 0 until 8) {
+            val option = ids.getOrNull(i)?.let { id -> options.find { it.optLong("id") == id } }
+            val icon = option?.let { emoji(it) } ?: "؟"
+            val fresh = i == 0 && option != null
+            historyRow.addView(label(if (fresh) "$icon\nجديد" else icon, if (fresh) 11f else 17f, gold).apply {
+                background = box(plum, 18, if (fresh) gold else 0)
+            }, LinearLayout.LayoutParams(0, dp(52), 1f).apply { setMargins(dp(1), 0, dp(1), 0) })
         }
     }
 
@@ -251,6 +297,7 @@ class GreedyGameActivity : Activity() {
                 sending = false
                 if (!active) return@runOnUiThread
                 if (accepted && round == roundId) mine[id] = (mine[id] ?: 0L) + amount
+                paintTotal()
                 Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
                 loadState()
                 loadWallet()
@@ -275,8 +322,10 @@ class GreedyGameActivity : Activity() {
                 }
                 dialog("الفائز ${emoji(options.getOrNull(winner) ?: JSONObject())}",
                     "مشاركتك: ${result.optLong("stake")}\nربحك: ${result.optLong("payout")}\n\n$names")
+                remember(result)
                 spinning = false
                 lit = -1
+                paintHistory(JSONObject())
             }, 900)
         }
         step(0)
