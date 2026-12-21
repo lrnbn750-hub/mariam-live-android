@@ -38,11 +38,11 @@ class GreedyGameActivity : Activity() {
     private lateinit var totalView: TextView
     private val store by lazy { getSharedPreferences("lantern_results", MODE_PRIVATE) }
 
-    private val night = 0xFF17123A.toInt()
-    private val plum = 0xFF34276B.toInt()
-    private val gold = 0xFFFFC247.toInt()
-    private val coral = 0xFFFF5C72.toInt()
-    private val cream = 0xFFFFF4DE.toInt()
+    private val night = 0xFF1F2340.toInt()   // نص
+    private val plum = 0xFFF5F6FA.toInt()    // خلفية البطاقات
+    private val gold = 0xFFE08600.toInt()
+    private val coral = 0xFFFF5A5F.toInt()
+    private val cream = 0xFF1F2340.toInt()
 
     private lateinit var board: Board
     private lateinit var roundView: TextView
@@ -70,8 +70,10 @@ class GreedyGameActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         token = getSharedPreferences("MariamLive", MODE_PRIVATE).getString("token", "").orEmpty()
-        window.statusBarColor = night
-        window.navigationBarColor = night
+        window.statusBarColor = Color.WHITE
+        window.navigationBarColor = Color.WHITE
+        window.decorView.systemUiVisibility =
+            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -116,7 +118,12 @@ class GreedyGameActivity : Activity() {
             setOnClickListener { showLast() }
         }, lp(-1, dp(50)))
         paintHistory(JSONObject())
-        setContentView(ScrollView(this).apply { setBackgroundColor(night); addView(root) })
+        setContentView(ScrollView(this).apply {
+            setBackgroundColor(Color.WHITE)
+            fitsSystemWindows = true
+            clipToPadding = false
+            addView(root)
+        })
     }
 
     private val loop = object : Runnable {
@@ -154,7 +161,7 @@ class GreedyGameActivity : Activity() {
             val res = AuthApi.get("/api/wallet", token)
             val w = res.body.optJSONObject("wallet") ?: res.body
             if (res.status in 200..299) runOnUiThread {
-                balanceView.text = "🪙 ${w.optLong("recharge_coins")}    💎 ${w.optLong("earned_diamonds")}"
+                balanceView.text = "🪙 ${w.optLong("recharge_coins")}"
             }
         } catch (_: Exception) {
         }
@@ -249,6 +256,12 @@ class GreedyGameActivity : Activity() {
     private fun emoji(option: JSONObject): String {
         val given = option.optString("emoji")
         if (given.isNotBlank()) return given
+        when (option.optInt("multiplier")) {
+            10 -> return "🌭"
+            15 -> return "🍢"
+            25 -> return "🍗"
+            45 -> return "🥩"
+        }
         val title = option.optString("title")
         val known = listOf("طماط" to "🍅", "جزر" to "🥕", "ذرة" to "🌽", "خيار" to "🥒", "ملفوف" to "🥬",
             "خس" to "🥬", "فلفل" to "🫑", "باذنج" to "🍆", "بطاط" to "🥔", "بصل" to "🧅", "بروكل" to "🥦")
@@ -315,13 +328,7 @@ class GreedyGameActivity : Activity() {
             board.invalidate()
             if (n < total) ui.postDelayed({ step(n + 1) }, 50L + n * n / 3)
             else ui.postDelayed({
-                val top = result.optJSONArray("top_winners")
-                val names = (0 until minOf(top?.length() ?: 0, 3)).joinToString("\n") {
-                    val p = top!!.getJSONObject(it)
-                    "${listOf("🥇", "🥈", "🥉")[it]} ${p.optString("name")}  ${p.optLong("payout")}"
-                }
-                dialog("الفائز ${emoji(options.getOrNull(winner) ?: JSONObject())}",
-                    "مشاركتك: ${result.optLong("stake")}\nربحك: ${result.optLong("payout")}\n\n$names")
+                showSheet(result, options.getOrNull(winner))
                 remember(result)
                 spinning = false
                 lit = -1
@@ -336,8 +343,46 @@ class GreedyGameActivity : Activity() {
             .setPositiveButton("متابعة", null).show()
     }
 
+    private fun showSheet(result: JSONObject, option: JSONObject?) {
+        if (isFinishing || option == null) return
+        val sheet = android.app.Dialog(this)
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(18), dp(14), dp(18), dp(20))
+            background = box(Color.WHITE, 28, 0xFFFF8A3D.toInt())
+        }
+        card.addView(label(emoji(option), 56f, night))
+        card.addView(label("نتيجة الجولة ${result.optLong("round_number")}", 18f, night), lp(-1, -2))
+        card.addView(label("مشاركتك: 🪙 ${result.optLong("stake")}", 15f, night), lp(-1, -2))
+        card.addView(label("ربحك: 🪙 ${result.optLong("payout")}", 20f, gold), lp(-1, -2))
+        val top = result.optJSONArray("top_winners")
+        val row = LinearLayout(this)
+        for (i in 0 until minOf(top?.length() ?: 0, 3)) {
+            val p = top!!.getJSONObject(i)
+            val medal = listOf("🥇", "🥈", "🥉")[i]
+            row.addView(label("$medal\n${p.optString("name")}\n🪙 ${p.optLong("payout")}", 13f, night),
+                lp(0, -2, 1f))
+        }
+        card.addView(row, lp(-1, -2))
+        card.addView(label("متابعة", 16f, Color.WHITE).apply {
+            background = box(coral, 24)
+            setOnClickListener { sheet.dismiss() }
+        }, lp(-1, dp(48)))
+        sheet.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        sheet.setContentView(card)
+        sheet.show()
+        sheet.window?.apply {
+            setBackgroundDrawableResource(android.R.color.transparent)
+            setGravity(Gravity.BOTTOM)
+            setLayout(-1, -2)
+        }
+    }
+
     private inner class Board : View(this@GreedyGameActivity) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+        init { setLayerType(LAYER_TYPE_SOFTWARE, null) }
 
         private fun center(i: Int): PointF {
             val a = Math.toRadians(i * 45.0 - 90)
@@ -362,23 +407,42 @@ class GreedyGameActivity : Activity() {
 
         override fun onDraw(canvas: Canvas) {
             val w = width.toFloat()
+            val cx = w / 2
+            val cy = height / 2f
             val r = w * .125f
-            circle(canvas, w / 2, height / 2f, w * .37f, plum, w * .012f)
+            circle(canvas, cx, cy, w * .37f, 0xFFFFE3B3.toInt(), w * .014f)
             options.forEachIndexed { i, option ->
                 val p = center(i)
                 val stake = mine[option.optLong("id")] ?: 0L
-                circle(canvas, p.x, p.y, r, if (i == lit) gold else plum)
-                circle(canvas, p.x, p.y, r, if (stake > 0) coral else gold, w * .01f)
-                write(canvas, emoji(option), p.x, p.y - r * .15f, r * .65f, cream)
-                val ink = if (i == lit) night else cream
-                write(canvas, "×${option.optString("multiplier")}", p.x, p.y + r * .42f, r * .34f, ink)
-                if (stake > 0) write(canvas, "لك $stake", p.x, p.y + r * .78f, r * .25f, ink)
+                val rim = when (option.optInt("multiplier")) {
+                    10 -> 0xFF2F80ED.toInt()
+                    15 -> 0xFF9B51E0.toInt()
+                    25 -> 0xFFFF7A1A.toInt()
+                    45 -> 0xFFE5383B.toInt()
+                    else -> 0xFF27AE60.toInt()
+                }
+                paint.setShadowLayer(w * .02f, 0f, w * .01f, 0x33000000)
+                circle(canvas, p.x, p.y, r, if (i == lit) 0xFFFFD45C.toInt() else Color.WHITE)
+                paint.clearShadowLayer()
+                circle(canvas, p.x, p.y, r, rim, w * if (stake > 0) .018f else .009f)
+                write(canvas, emoji(option), p.x, p.y - r * .08f, r * .72f, night)
+                write(canvas, "×${option.optString("multiplier")}", p.x, p.y + r * .46f, r * .34f, rim)
+                if (stake > 0) write(canvas, "🪙$stake", p.x, p.y + r * .80f, r * .25f, night)
             }
             val left = ((endsAt - System.currentTimeMillis() + 999) / 1000).coerceAtLeast(0)
-            circle(canvas, w / 2, height / 2f, w * .19f, coral)
-            circle(canvas, w / 2, height / 2f, w * .19f, gold, w * .018f)
-            write(canvas, if (spinning) "السحب" else if (open) "اختر الآن" else "انتظر", w / 2, height / 2f - w * .06f, w * .042f, cream)
-            write(canvas, if (spinning) "✨" else if (open) left.toString() else "⏳", w / 2, height / 2f + w * .09f, w * .13f, cream)
+            val big = w * .19f
+            paint.shader = LinearGradient(cx, cy - big, cx, cy + big,
+                0xFFFF8A3D.toInt(), 0xFFFF4D6D.toInt(), Shader.TileMode.CLAMP)
+            circle(canvas, cx, cy, big, Color.WHITE)
+            paint.shader = null
+            paint.color = 0xFFFFC233.toInt()
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = w * .018f
+            val sweep = if (open) 360f * (left / 20f).coerceAtMost(1f) else 360f
+            canvas.drawArc(cx - big, cy - big, cx + big, cy + big, -90f, sweep, false, paint)
+            paint.style = Paint.Style.FILL
+            write(canvas, if (spinning) "السحب" else if (open) "اختر الآن" else "انتظر", cx, cy - w * .06f, w * .042f, Color.WHITE)
+            write(canvas, if (spinning) "✨" else if (open) left.toString() else "⏳", cx, cy + w * .09f, w * .13f, Color.WHITE)
         }
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
