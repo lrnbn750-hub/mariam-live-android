@@ -259,7 +259,7 @@ class HomeActivity : Activity() {
     private var searchQuery = ""
     private var pendingRoomName = ""
     private val roomImagePicker = 7314
-    private val tabsData = listOf(0 to "شائع", 2 to "المميزات", 1 to "استكشف", 3 to "أتابعهم")
+    private val tabsData = listOf(0 to "شائع", 2 to "المميزات", 1 to "استكشف", 3 to "أتابعهم", 4 to "الألعاب")
     private data class RoomItem(val id:String,val name:String,val count:Int,val max:Int,val imageUrl:String?,val roomMode:String="audio",val ownerId:String="",val isPublicStream:Boolean=false,val ownerDisplayName:String="")
     private val liveRooms= mutableListOf<RoomItem>()
     private val followingUserIds = mutableSetOf<String>()
@@ -532,6 +532,32 @@ class HomeActivity : Activity() {
     }
 
     private fun buildCards(){
+        if(tabMode==4){
+            lastCardsSignature="games"
+            grid.removeAllViews()
+            roomStatus.visibility=View.GONE
+            val game=LinearLayout(this).apply{
+                orientation=LinearLayout.VERTICAL
+                gravity=Gravity.CENTER
+                setPadding(dp(14),dp(18),dp(14),dp(18))
+                background=GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(Color.rgb(255,220,92),Color.rgb(255,177,35))).apply{
+                    cornerRadius=dp(20).toFloat()
+                    setStroke(dp(2),Color.rgb(44,105,190))
+                }
+                isClickable=true
+                setOnClickListener{startActivity(Intent(this@HomeActivity,GreedyGameActivity::class.java))}
+            }
+            game.addView(TextView(this).apply{text="🥕  🍅  🥬  🌽";textSize=30f;gravity=Gravity.CENTER})
+            game.addView(TextView(this).apply{text="Greedy";textSize=22f;setTextColor(Color.rgb(38,45,62));typeface=Typeface.DEFAULT_BOLD;gravity=Gravity.CENTER})
+            game.addView(TextView(this).apply{text="لعبة الخضار • العب واربح";textSize=13f;setTextColor(Color.rgb(60,60,60));gravity=Gravity.CENTER})
+            game.addView(TextView(this).apply{text="افتح اللعبة ←";textSize=14f;setTextColor(Color.WHITE);typeface=Typeface.DEFAULT_BOLD;gravity=Gravity.CENTER;background=shape(Color.rgb(32,139,101),18);setPadding(dp(18),dp(9),dp(18),dp(9))})
+            val params=GridLayout.LayoutParams(GridLayout.spec(0),GridLayout.spec(0,2)).apply{
+                width=-1;height=dp(190);setMargins(dp(4),dp(6),dp(4),dp(10))
+            }
+            grid.addView(game,params)
+            return
+        }
         val avail=resources.displayMetrics.widthPixels-dp(24)
         val cardW=(avail/2-dp(8)).coerceAtLeast(dp(120))
         var list:List<RoomItem> = liveRooms.filter{it.name.contains(searchQuery,true)}
