@@ -9,6 +9,7 @@
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="true">
 
+        <activity android:name=".VegetableGameActivity" android:exported="false" />
         <activity android:name=".RoomActivity" android:exported="false" />
         <activity android:name=".HomeActivity" android:exported="false" />
         <activity android:name=".RegisterActivity" android:exported="false" />
