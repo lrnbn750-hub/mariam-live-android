@@ -22,6 +22,9 @@ import java.text.NumberFormat
 import java.util.Locale
 import java.util.UUID
 import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.LocalDateTime
+import java.time.ZoneOffset
 import java.util.concurrent.Executors
 
 /**
@@ -326,25 +329,51 @@ class GreedyGameActivity : Activity() {
             }
         }
     }
+    private fun parseRoundEndMillis(value: String): Long? {
+        val text = value.trim()
+        if (text.isEmpty()) return null
+        // PostgreSQL/Node may serialize timestamps with Z, an explicit offset,
+        // or as a SQL-style timestamp without a zone.
+        return try {
+            Instant.parse(text).toEpochMilli()
+        } catch (_: Exception) {
+            try {
+                OffsetDateTime.parse(text).toInstant().toEpochMilli()
+            } catch (_: Exception) {
+                try {
+                    LocalDateTime.parse(text.replace(' ', 'T'))
+                        .toInstant(ZoneOffset.UTC).toEpochMilli()
+                } catch (_: Exception) {
+                    text.toLongOrNull()?.let { if (it < 10_000_000_000L) it * 1000L else it }
+                }
+            }
+        }
+    }
+
     private fun updateCountdown() {
         val end = roundEndsAt
-        if (roundStatus != "open" || end.isNullOrBlank()) {
-            timerText.text = "--"
+        if (roundStatus != "open") {
+            timerText.text = "الجولة: $roundStatus"
             return
         }
-        try {
-            val remaining = (Instant.parse(end).toEpochMilli() - System.currentTimeMillis()).coerceAtLeast(0L)
-            val seconds = (remaining + 999L) / 1000L
-            timerText.text = "الوقت المتبقي: " + seconds + "s"
-            if (remaining == 0L && !expiryRefreshRequested) {
-                expiryRefreshRequested = true
-                timerText.text = "انتهت الجولة"
-                mainHandler.postDelayed({ if (!isFinishing) loadGameState() }, 900L)
-            } else if (remaining > 0L) {
-                mainHandler.postDelayed({ if (!isFinishing) updateCountdown() }, 250L)
-            }
-        } catch (_: Exception) {
-            timerText.text = "الجولة مفتوحة"
+        if (end.isNullOrBlank()) {
+            timerText.text = "بانتظار وقت الجولة"
+            return
+        }
+        val endMillis = parseRoundEndMillis(end)
+        if (endMillis == null) {
+            timerText.text = "تعذر قراءة وقت الجولة"
+            return
+        }
+        val remaining = (endMillis - System.currentTimeMillis()).coerceAtLeast(0L)
+        val seconds = (remaining + 999L) / 1000L
+        timerText.text = "الوقت المتبقي: " + seconds + " ثانية"
+        if (remaining == 0L && !expiryRefreshRequested) {
+            expiryRefreshRequested = true
+            timerText.text = "انتهت الجولة"
+            mainHandler.postDelayed({ if (!isFinishing) loadGameState() }, 900L)
+        } else if (remaining > 0L) {
+            mainHandler.postDelayed({ if (!isFinishing) updateCountdown() }, 250L)
         }
     }
 
