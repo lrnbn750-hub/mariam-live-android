@@ -9,6 +9,7 @@ on:
       - feature/bak-live-audio-8-15-seats
       - feature/svip-perks-latest-audio-8-15
       - fix/child-safety-play-review-2026-12-18
+      - test/restore-old-vegetable-game
   pull_request:
     branches:
       - main
