@@ -51,6 +51,7 @@ class GreedyGameActivity : Activity() {
     private lateinit var timerText: TextView
     private lateinit var resultText: TextView
     private lateinit var scoreText: TextView
+    private lateinit var debugText: TextView
     private lateinit var wheel: FoodWheelView
     private lateinit var refreshButton: Button
     private lateinit var submitButton: Button
@@ -148,6 +149,16 @@ class GreedyGameActivity : Activity() {
         scoreText = label("الجولة: —", 13f, Color.rgb(107, 87, 153), true)
         body.addView(scoreText, LinearLayout.LayoutParams(-1, dp(28)))
 
+        debugText = label("كاشف الأخطاء: بانتظار أول فحص", 11f, Color.rgb(55, 55, 65))
+        debugText.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        debugText.setPadding(dp(10), dp(8), dp(10), dp(8))
+        debugText.background = android.graphics.drawable.GradientDrawable().apply {
+            setColor(Color.rgb(235, 233, 241))
+            cornerRadius = dp(8).toFloat()
+            setStroke(dp(1), Color.rgb(190, 185, 205))
+        }
+        body.addView(debugText, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+
         refreshButton = Button(this).apply {
             text = "تحديث حالة اللعبة"
             isAllCaps = false
@@ -202,9 +213,11 @@ class GreedyGameActivity : Activity() {
         }
         refreshButton.isEnabled = false
         resultText.text = "جارٍ تحميل بيانات الجولة من السيرفر…"
+        debugText.text = "كاشف الأخطاء\\nالطلب: GET /api/games/vegetable/state\\nالحالة: جارٍ الاتصال…\\nرمز الدخول: " + if (token.isBlank()) "غير موجود" else "موجود (لن يتم عرضه)"
         io.execute {
             try {
                 val response = AuthApi.get("/api/games/vegetable/state", token)
+                val rawResponse = response.body.toString()
                 if (response.status !in 200..299) {
                     throw IllegalStateException("HTTP ${response.status}")
                 }
@@ -234,6 +247,15 @@ class GreedyGameActivity : Activity() {
                     wheel.selectedIndex = -1
                     submitButton.isEnabled = false
                     renderOptions()
+                    debugText.text = buildString {
+                        append("كاشف الأخطاء\\n")
+                        append("HTTP: ").append(response.status).append('\\n')
+                        append("عدد الخيارات: ").append(newFoods.size).append('\\n')
+                        append("مفتاح round موجود: ").append(body.has("round")).append('\\n')
+                        append("round نوعه: ").append(if (body.isNull("round")) "null" else body.opt("round")?.javaClass?.simpleName ?: "غير معروف").append('\\n')
+                        append("مفاتيح الاستجابة: ").append(body.keys().asSequence().toList().joinToString(", ")).append('\\n')
+                        append("الاستجابة الخام: ").append(rawResponse.take(1800))
+                    }
                     if (round == null) {
                         roundId = null
                         roundStatus = "none"
@@ -262,6 +284,7 @@ class GreedyGameActivity : Activity() {
                 runOnUiThread {
                     if (!isFinishing) {
                         resultText.text = "تعذر تحميل اللعبة من السيرفر: ${e.message}"
+                        debugText.text = "كاشف الأخطاء\\nالطلب: GET /api/games/vegetable/state\\nالاستثناء: ${e.javaClass.simpleName}\\nالرسالة: ${e.message}\\nالتفاصيل: ${e.stackTraceToString().take(1200)}"
                         refreshButton.isEnabled = true
                     }
                 }
