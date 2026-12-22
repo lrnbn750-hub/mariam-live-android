@@ -20,6 +20,7 @@ on:
       - feature/public-live-trend-online-gifts
       - feature/public-live-beauty-gpu-pipeline
       - fix/child-safety-play-review-2026-12-18
+      - fix/bigo-style-selfie-preview
       - fix/prelive-camera-preview-beauty-framing
       - fix/bak-live-public-camera-cleanup-2026-11-29
       - fix/bak-live-room-startup-heartbeat-2026-11-30
