@@ -2849,14 +2849,11 @@ class PublicLiveActivity : ComponentActivity() {
         clearVideo()
         val view = TextureViewRenderer(this)
         liveRoom.initVideoRenderer(view)
-        // Keep the full camera frame visible without stretching it. Mirror only the
-        // host's front-camera preview; remote viewers must see the unmirrored stream.
-        // Host selfie preview fills the portrait canvas using the 4:3 sensor frame;
-        // remote feeds stay fit to avoid unexpectedly cropping other participants.
-        view.setScalingType(
-            if (mirror) RendererCommon.ScalingType.SCALE_ASPECT_FILL
-            else RendererCommon.ScalingType.SCALE_ASPECT_FIT
-        )
+        // Preserve the complete camera frame for both local and remote video.
+        // FILL crops the camera frame when its aspect ratio differs from the
+        // portrait preview; FIT avoids cutting off the forehead, chin, or sides.
+        // Mirroring affects only this local renderer, never the outgoing track.
+        view.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
         view.setMirror(mirror)
         track.addRenderer(view)
         renderer = view; rendererTrack = track
