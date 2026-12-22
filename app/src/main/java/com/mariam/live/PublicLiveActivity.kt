@@ -45,6 +45,7 @@ import io.livekit.android.room.track.LocalVideoTrack
 import io.livekit.android.room.track.LocalVideoTrackOptions
 import io.livekit.android.room.track.CameraPosition
 import io.livekit.android.room.track.VideoPreset169
+import io.livekit.android.room.track.VideoPreset43
 import io.livekit.android.room.track.VideoTrack
 import kotlinx.coroutines.*
 import livekit.org.webrtc.RendererCommon
@@ -701,13 +702,18 @@ class PublicLiveActivity : ComponentActivity() {
         hostCameraTrack?.let { return it }
         val liveRoom = ensureRoom()
         val egl = liveVideoEglBase ?: throw IllegalStateException("EGL not ready")
-        val processor = ProBeautyVideoProcessor(egl, initialStrength = bSmooth, initialFilter = lookId)
-        applyBeautyTo(processor)
+        val processor = beautyProcessor ?: ProBeautyVideoProcessor(
+            egl, initialStrength = bSmooth, initialFilter = lookId
+        ).also {
+            applyBeautyTo(it)
+            beautyProcessor = it
+        }
         val track = liveRoom.localParticipant.createVideoTrack(
             name = "BAK-LIVE-CAMERA",
             options = LocalVideoTrackOptions(
                 position = if (useFrontCamera) CameraPosition.FRONT else CameraPosition.BACK,
-                captureParams = VideoPreset169.H720.capture,
+                // 4:3 capture retains more vertical sensor area for portrait selfie framing.
+                captureParams = VideoPreset43.H720.capture,
             ),
             videoProcessor = processor,
         )
@@ -2845,7 +2851,12 @@ class PublicLiveActivity : ComponentActivity() {
         liveRoom.initVideoRenderer(view)
         // Keep the full camera frame visible without stretching it. Mirror only the
         // host's front-camera preview; remote viewers must see the unmirrored stream.
-        view.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
+        // Host selfie preview fills the portrait canvas using the 4:3 sensor frame;
+        // remote feeds stay fit to avoid unexpectedly cropping other participants.
+        view.setScalingType(
+            if (mirror) RendererCommon.ScalingType.SCALE_ASPECT_FILL
+            else RendererCommon.ScalingType.SCALE_ASPECT_FIT
+        )
         view.setMirror(mirror)
         track.addRenderer(view)
         renderer = view; rendererTrack = track
