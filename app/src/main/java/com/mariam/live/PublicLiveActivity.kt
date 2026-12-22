@@ -439,12 +439,9 @@ class PublicLiveActivity : ComponentActivity() {
                 // Open an existing public stream as a viewer; do not start a camera broadcast.
                 streamTitle = intent.getStringExtra("live_title").orEmpty()
                 joinStream(publicStreamId, hostName)
-            } else if (intent.getBooleanExtra("launch_camera_now", false)) {
-                // The setup screen already collected the title/category.
-                // Do not show the intermediate camera-preview page.
-                requestHostPermissions()
             } else {
-                // The preview screen is built after permissions are granted (see showHostPreview).
+                // Always show the real LiveKit pre-live camera preview before publishing.
+                // This is also where beauty/filter controls operate on the outgoing track.
                 requestHostPermissions()
             }
         }
@@ -532,11 +529,10 @@ class PublicLiveActivity : ComponentActivity() {
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     private fun continueAfterHostPermissions() {
-        if (intent.getBooleanExtra("launch_camera_now", false)) {
-            startHost()
-        } else {
-            showHostPreview()
-        }
+        // Never create/publish a public stream directly from the setup activity.
+        // Prepare one camera track, show its processed local preview, and publish
+        // that same track only after the user taps "بدء البث المباشر".
+        showHostPreview()
     }
 
     private fun showHostPermissionRetry() {
