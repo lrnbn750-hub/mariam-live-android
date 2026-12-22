@@ -330,25 +330,25 @@ class RoomActivity : Activity() {
    },LinearLayout.LayoutParams(-2,-2))
   }.also{ it.minimumHeight=h }
  }
- private fun defaultBackdrop():Drawable=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(Color.rgb(48,26,92),Color.rgb(24,16,54),Color.rgb(10,9,26)))
+ private fun defaultBackdrop():Drawable=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(Color.rgb(52,60,76),Color.rgb(28,32,44),Color.rgb(10,12,18)))
  private fun glassBg(alpha:Int=110,radius:Int=22,strokeAlpha:Int=60)=GradientDrawable().apply{
-  setColor(Color.argb(alpha,34,22,70));cornerRadius=dp(radius).toFloat();setStroke(dp(1),Color.argb(strokeAlpha,255,255,255))
+  setColor(Color.argb(alpha/3,255,255,255));cornerRadius=dp(radius).toFloat();setStroke(dp(1),Color.argb(strokeAlpha,255,255,255))
  }
  private fun label(s:String,n:Float,c:Int,b:Boolean=false)=TextView(this).apply{text=s;textSize=n;setTextColor(c);gravity=Gravity.CENTER;typeface=android.graphics.Typeface.create("sans-serif",if(b)android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)}
  private fun panel(c:Int,r:Int)=GradientDrawable().apply{setColor(c);cornerRadius=dp(r).toFloat();setStroke(dp(1),Color.rgb(85,85,85))}
  private fun ctrlBg(active:Boolean=false,danger:Boolean=false):Drawable=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
   if(danger)intArrayOf(Color.rgb(255,92,110),Color.rgb(222,40,80))
-  else if(active)intArrayOf(Color.rgb(150,105,255),Color.rgb(232,82,180))
-  else intArrayOf(Color.argb(130,58,40,110),Color.argb(130,28,18,62))).apply{
+  else if(active)intArrayOf(Color.argb(190,46,190,130),Color.argb(190,24,140,110))
+  else intArrayOf(Color.argb(55,255,255,255),Color.argb(25,255,255,255))).apply{
   shape=GradientDrawable.OVAL
   setStroke(dp(1),Color.argb(55,255,255,255))
  }
  private fun pillBg(radius:Int=20,alpha:Int=150):Drawable=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-  intArrayOf(Color.argb(alpha,44,28,88),Color.argb(alpha,20,14,46))).apply{
+  intArrayOf(Color.argb(alpha/3,255,255,255),Color.argb(alpha/5,255,255,255))).apply{
   cornerRadius=dp(radius).toFloat();setStroke(dp(1),Color.argb(45,255,255,255))
  }
  private class SheetOption(val text:String,val style:Int,val action:()->Unit)
- private fun sheetBg()=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(Color.rgb(44,30,84),Color.rgb(18,13,40))).apply{
+ private fun sheetBg()=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(Color.argb(235,38,42,50),Color.argb(245,16,18,24))).apply{
   val r=dp(28).toFloat()
   cornerRadii=floatArrayOf(r,r,r,r,0f,0f,0f,0f)
   setStroke(dp(1),Color.argb(60,255,255,255))
@@ -2281,7 +2281,7 @@ class RoomActivity : Activity() {
     val avatar=FrameLayout(this).apply{
      clipChildren=false
      clipToPadding=false
-     background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(if(occupied)Color.rgb(45,32,82) else Color.TRANSPARENT)}
+     background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(if(occupied)Color.argb(70,255,255,255) else Color.TRANSPARENT)}
      if(occupied){
       addView(label(name.take(1).uppercase(),18f,Color.rgb(205,210,225),true),
        FrameLayout.LayoutParams(-1,-1,Gravity.CENTER))
@@ -2327,15 +2327,15 @@ class RoomActivity : Activity() {
      val photoFrame=FrameLayout(this@RoomActivity).apply{
       clipChildren=false
       clipToPadding=false
-      setPadding(dp(2),dp(2),dp(2),dp(2))
-      background=GradientDrawable(GradientDrawable.Orientation.TL_BR,when{
+      setPadding(0,0,0,0)
+      if(!occupied) background=GradientDrawable(GradientDrawable.Orientation.TL_BR,when{
        isHost->intArrayOf(Color.rgb(255,226,138),Color.rgb(240,160,50))
-       occupied->intArrayOf(Color.rgb(176,132,255),Color.rgb(64,214,220))
-       else->intArrayOf(Color.argb(120,128,96,220),Color.argb(60,60,40,130))
+       occupied->intArrayOf(Color.argb(230,255,255,255),Color.argb(80,255,255,255))
+       else->intArrayOf(Color.argb(65,255,255,255),Color.argb(22,255,255,255))
       }).apply{
        shape=GradientDrawable.OVAL
        // Dashed ring invites people to take an empty seat.
-       if(!occupied && !seatLocked)setStroke(dp(1),Color.argb(120,205,185,255))
+       if(!occupied && !seatLocked)setStroke(dp(1),Color.argb(130,255,255,255))
         if(seatLocked)setStroke(dp(1),Color.rgb(255,205,105))
       }
       addView(avatar,FrameLayout.LayoutParams(-1,-1,Gravity.CENTER))
@@ -2364,30 +2364,11 @@ class RoomActivity : Activity() {
       loadSeatFrame(frameView,frameUrl)
      }
      if(occupied && seatSvipLevel==1)addLocalSvipOneFrame(this,sd(ROOM_SEAT_DECOR_FRAME_DP))
-     // Place the mute badge INSIDE the avatar image, centered and translucent.
-     // All viewers receive the same is_muted state from the shared seat snapshot.
-     if(occupied && seatMuted){
-      addView(label("🔇",11f,Color.WHITE).apply{
-       includeFontPadding=false
-       gravity=Gravity.CENTER
-       background=GradientDrawable().apply{
-        shape=GradientDrawable.OVAL
-        setColor(Color.rgb(226,62,96))
-        setStroke(dp(1),Color.WHITE)
-       }
-      },FrameLayout.LayoutParams(dp(18),dp(18),Gravity.BOTTOM or Gravity.LEFT))
-     }
-     if(isHost){
-      addView(label("♛",11f,Color.rgb(70,42,0),true).apply{
-       includeFontPadding=false
-       background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.rgb(255,209,92));setStroke(dp(1),Color.WHITE)}
-      },FrameLayout.LayoutParams(dp(18),dp(18),Gravity.BOTTOM or Gravity.RIGHT))
-     }else if(occupied){
-      // Occupied seats show the avatar and seat number only; no 'جالس' badge.
-      addView(label("$seatNumber",9f,Color.WHITE,true).apply{
-       includeFontPadding=false
-       background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.rgb(84,58,160));setStroke(dp(1),Color.argb(200,255,255,255))}
-      },FrameLayout.LayoutParams(dp(17),dp(17),Gravity.BOTTOM or Gravity.END))
+     // حلقة أنيقة خارج الصورة لمن ليس لديه إطار
+     if(occupied && frameUrl.isNullOrBlank() && seatSvipLevel!=1){
+      addView(View(this@RoomActivity).apply{
+       background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.TRANSPARENT);setStroke(dp(2),if(isHost)Color.rgb(255,209,92) else Color.argb(220,255,255,255))}
+      },FrameLayout.LayoutParams(sd(ROOM_SEAT_PHOTO_FRAME_DP)+dp(6),sd(ROOM_SEAT_PHOTO_FRAME_DP)+dp(6),Gravity.CENTER))
      }
     }
     tile.addView(avatarStage,LinearLayout.LayoutParams(sd(ROOM_SEAT_AVATAR_STAGE_DP),sd(ROOM_SEAT_AVATAR_STAGE_DP)))
@@ -2398,7 +2379,7 @@ class RoomActivity : Activity() {
       gravity=Gravity.CENTER
       layoutDirection=View.LAYOUT_DIRECTION_LTR
      }
-     nameLine.addView(label(name,10.5f,if(seatLevel>=100||isHost)Color.rgb(255,226,150) else Color.WHITE,true).apply{
+     nameLine.addView(label(if(seatMuted)"🔇 $name" else name,10.5f,if(seatLevel>=100||isHost)Color.rgb(255,226,150) else Color.WHITE,true).apply{
       maxLines=1
       ellipsize=android.text.TextUtils.TruncateAt.END
       includeFontPadding=false
@@ -2406,7 +2387,7 @@ class RoomActivity : Activity() {
      },LinearLayout.LayoutParams(0,dp(15),1f))
       val seatSvipLevel=seat.optInt("svip_level",uid?.let{svipLevelsByUser[it]}?:0).coerceIn(0,7)
      if(seatLevel>=100){
-      nameLine.addView(label("♛100",8f,Color.rgb(255,224,151),true).apply{
+      nameLine.addView(label("100",8f,Color.rgb(255,224,151),true).apply{
        background=GradientDrawable().apply{
         cornerRadius=dp(7).toFloat()
         setColor(Color.argb(155,95,65,18))
@@ -2420,7 +2401,7 @@ class RoomActivity : Activity() {
       tile.addView(svipBadge(seatSvipLevel,5.5f,11,false),LinearLayout.LayoutParams(-2,dp(11)).apply{gravity=Gravity.CENTER_HORIZONTAL;topMargin=dp(1)})
      }
     }else{
-     tile.addView(label(if(!seatsLoaded)"···" else if(seatLocked)"مقفل" else if(isHost)"المضيف" else "مقعد $seatNumber",10f,if(seatLocked)Color.rgb(255,205,105) else Color.argb(200,218,208,255),false).apply{
+     tile.addView(label(if(!seatsLoaded)"···" else if(seatLocked)"مقفل" else if(isHost)"المضيف" else "مقعد $seatNumber",10f,if(seatLocked)Color.rgb(255,205,105) else Color.argb(200,208,236,224),false).apply{
       includeFontPadding=false
      },LinearLayout.LayoutParams(-1,dp(16)))
     }
@@ -2661,7 +2642,7 @@ class RoomActivity : Activity() {
     },LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(3)})
    }
    if(seatLevel>=100){
-    bar.addView(label("♛100",8f,Color.rgb(255,224,151),true).apply{
+    bar.addView(label("100",8f,Color.rgb(255,224,151),true).apply{
      includeFontPadding=false
      background=GradientDrawable().apply{cornerRadius=dp(7).toFloat();setColor(Color.argb(155,95,65,18));setStroke(dp(1),Color.rgb(218,174,78))}
      setPadding(dp(3),0,dp(3),0)
@@ -6419,12 +6400,12 @@ private class ComboRingView(context:android.content.Context):View(context){
 
 // ======================= Room layout dimensions (BIGO-style; approved 2026-12-02) =======================
 private const val ROOM_SEAT_SCALE=0.82f
-private const val ROOM_SEAT_TILE_HEIGHT_DP=84
+private const val ROOM_SEAT_TILE_HEIGHT_DP=104
 private const val ROOM_SEAT_HORIZONTAL_MARGIN_DP=3
 private const val ROOM_SEAT_VERTICAL_MARGIN_DP=2
-private const val ROOM_SEAT_PHOTO_FRAME_DP=54
-private const val ROOM_SEAT_AVATAR_STAGE_DP=66
-private const val ROOM_SEAT_DECOR_FRAME_DP=65
+private const val ROOM_SEAT_PHOTO_FRAME_DP=60
+private const val ROOM_SEAT_AVATAR_STAGE_DP=86
+private const val ROOM_SEAT_DECOR_FRAME_DP=86
 private const val ROOM_SEAT_GRID_TOP_MARGIN_DP=8
 
 // ======================= Chat bubble / badge theme helpers =======================
@@ -7581,8 +7562,8 @@ private class RoomSofaView(context:android.content.Context,private val locked:Bo
    box(5f,10f,19f,21f,3f,gold)
    box(11f,13.5f,13f,17.5f,1f,android.graphics.Color.rgb(70,45,20))
   }else{
-   val back=android.graphics.Color.rgb(196,176,255)
-   val arm=android.graphics.Color.WHITE
+   val back=android.graphics.Color.argb(140,255,255,255)
+   val arm=android.graphics.Color.argb(210,255,255,255)
    box(5f,3f,19f,15f,4.5f,back)
    box(2f,10f,6.5f,19f,2.2f,arm)
    box(17.5f,10f,22f,19f,2.2f,arm)
