@@ -997,8 +997,7 @@ class RoomActivity : Activity() {
   val screenHeight=resources.displayMetrics.heightPixels.toFloat()
   when(event.actionMasked){
    MotionEvent.ACTION_DOWN->{
-    dismissComposerFromOutsideTap(event.rawX,event.rawY)
-    swipeDownX=event.rawX
+    dismissComposerFromOutsideTap(event.rawX,event.rawY)    swipeDownX=event.rawX
     swipeDownY=event.rawY
     // Room switching is allowed only when the gesture starts above the chat panel.
     // A touch that starts on a comment is always owned by the chat ScrollView.
@@ -1067,11 +1066,11 @@ class RoomActivity : Activity() {
     layoutDirection=View.LAYOUT_DIRECTION_LTR
     gravity=Gravity.CENTER_VERTICAL
     setPadding(dp(14),dp(3),dp(5),dp(3))
-    background=GradientDrawable().apply{cornerRadius=dp(27).toFloat();setColor(Color.argb(85,0,0,0))}
+    background=GradientDrawable(GradientDrawable.Orientation.RIGHT_LEFT,intArrayOf(Color.argb(150,0,0,0),Color.argb(70,255,255,255))).apply{cornerRadius=dp(27).toFloat();setStroke(dp(1),Color.argb(70,255,255,255))}
    }
    val avatarFrame=FrameLayout(this).apply{
     setPadding(dp(2),dp(2),dp(2),dp(2))
-     background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.TRANSPARENT);setStroke(dp(2),Color.argb(235,255,196,64))}
+     background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(Color.rgb(255,236,170),Color.rgb(214,150,40),Color.rgb(255,220,130))).apply{shape=GradientDrawable.OVAL}
    }
    ownerAvatarView=ImageView(this).apply{
     scaleType=ImageView.ScaleType.CENTER_CROP
@@ -1085,7 +1084,7 @@ class RoomActivity : Activity() {
     gravity=Gravity.CENTER_VERTICAL or Gravity.RIGHT
     layoutDirection=View.LAYOUT_DIRECTION_RTL
    }
-   ownerNameView=label("صاحب البث",12.5f,Color.WHITE,true).apply{
+   ownerNameView=label("صاحب البث",13.5f,Color.WHITE,true).apply{
     maxWidth=dp(150)
     gravity=Gravity.RIGHT or Gravity.CENTER_VERTICAL
     textDirection=View.TEXT_DIRECTION_RTL
@@ -1093,25 +1092,27 @@ class RoomActivity : Activity() {
     ellipsize=android.text.TextUtils.TruncateAt.END
     includeFontPadding=false
    }
-   details.addView(ownerNameView,LinearLayout.LayoutParams(-2,dp(17)))
+   details.addView(ownerNameView,LinearLayout.LayoutParams(-2,dp(19)))
    ownerIdView=label("ID: ...",9f,Color.argb(190,255,255,255),false).apply{
     gravity=Gravity.RIGHT or Gravity.CENTER_VERTICAL
     textDirection=View.TEXT_DIRECTION_LTR
     maxLines=1
     includeFontPadding=false
+    setPadding(dp(6),0,dp(6),0)
+    background=GradientDrawable().apply{cornerRadius=dp(8).toFloat();setColor(Color.argb(90,0,0,0))}
    }
-   details.addView(ownerIdView,LinearLayout.LayoutParams(-2,dp(13)))
+   details.addView(ownerIdView,LinearLayout.LayoutParams(-2,dp(15)).apply{topMargin=dp(2)})
    val follow=TextView(this).apply{
     text="+ متابعة";textSize=10f;gravity=Gravity.CENTER
     setTextColor(Color.WHITE);typeface=android.graphics.Typeface.DEFAULT_BOLD
     includeFontPadding=false
     setPadding(dp(8),0,dp(8),0)
-    background=GradientDrawable().apply{cornerRadius=dp(11).toFloat();setColor(Color.argb(55,255,255,255));setStroke(dp(1),Color.argb(110,255,255,255))}
+    background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,intArrayOf(Color.rgb(46,190,130),Color.rgb(24,140,110))).apply{cornerRadius=dp(13).toFloat()}
     contentDescription="حالة متابعة صاحب البث"
     setOnClickListener{toggleOwnerFollow(this)}
    }
    ownerFollowButton=follow
-   card.addView(follow,LinearLayout.LayoutParams(-2,dp(22)).apply{marginEnd=dp(5)})
+   card.addView(follow,LinearLayout.LayoutParams(-2,dp(26)).apply{marginEnd=dp(8)})
    card.addView(details,LinearLayout.LayoutParams(-2,-1))
    card.addView(avatarFrame,LinearLayout.LayoutParams(dp(46),dp(46)).apply{marginStart=dp(6)})
    card.isClickable=true
@@ -1311,7 +1312,11 @@ class RoomActivity : Activity() {
     setOnClickListener{(welcomeCard.parent as? android.view.ViewGroup)?.removeView(welcomeCard)}
    })
    addView(welcomeCard,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(4)})
-   addView(chatScroll,LinearLayout.LayoutParams(-1,0,1f).apply{topMargin=dp(2)})
+   // غلاف يقص الرسائل داخل منطقة الدردشة حتى لا تغطي المقاعد (شريط الكتابة يلغي القص عن الآباء).
+   addView(FrameLayout(this@RoomActivity).apply{
+    clipChildren=true
+    addView(chatScroll,FrameLayout.LayoutParams(-1,-1))
+   },LinearLayout.LayoutParams(-1,0,1f).apply{topMargin=dp(2)})
    // Composer accessory strip: camera, private messages (envelope), text effects, and reactions.
    val messagesToolbar=LinearLayout(this@RoomActivity).apply{
     orientation=LinearLayout.HORIZONTAL
@@ -1684,7 +1689,7 @@ class RoomActivity : Activity() {
      // Same bubble, fonts and spacing as a normal comment: "level  SVIP  name :  لقد انضممت"
      val joinBubble=FrameLayout(this@RoomActivity).apply{
       layoutDirection=View.LAYOUT_DIRECTION_LTR
-      background=ChatFrameDrawable(noticeTheme,dp(12).toFloat(),dp(1).toFloat())
+      background=ChatFrameDrawable(noticeTheme,dp(16).toFloat(),dp(1).toFloat())
       elevation=dp(2).toFloat()
      }
      val joinRow=LinearLayout(this@RoomActivity).apply{
@@ -1732,7 +1737,7 @@ class RoomActivity : Activity() {
      val theme=chatBubbleTheme(svip)
      val bubble=FrameLayout(this@RoomActivity).apply{
       layoutDirection=View.LAYOUT_DIRECTION_LTR
-      background=ChatFrameDrawable(theme,dp(12).toFloat(),dp(1).toFloat())
+      background=ChatFrameDrawable(theme,dp(16).toFloat(),dp(1).toFloat())
       elevation=dp(2).toFloat()
      }
      val row=LinearLayout(this@RoomActivity).apply{
@@ -1821,7 +1826,7 @@ class RoomActivity : Activity() {
        skinUrl!=null->null
        skinStyle!=null->ChatBubbleStyleDrawable(skinStyle)
        legacySvip1->getDrawable(R.drawable.svip1_gold_chat_bubble)
-       else->ChatFrameDrawable(theme,dp(12).toFloat(),dp(1).toFloat())
+       else->ChatFrameDrawable(theme,dp(16).toFloat(),dp(1).toFloat())
       }
       if(usesAssetSkin)background?.mutate()?.alpha=220
       elevation=dp(2).toFloat()
@@ -1991,8 +1996,7 @@ class RoomActivity : Activity() {
  private fun loadIdentity(){
   // Each identity request applies its result as soon as it arrives. Nothing waits for the slowest one
   // (/api/inventory used to hold back the seats, chat and members for the whole room).
-  val prefs=getSharedPreferences("MariamLive",MODE_PRIVATE)
-  val key=authToken.takeLast(16)
+  val prefs=getSharedPreferences("MariamLive",MODE_PRIVATE)  val key=authToken.takeLast(16)
   fun refreshChatIdentity(){
    if(roomDataStarted){lastRenderedChatSignature="";loadRoomMessages()}  }
   scope.launch{
@@ -2939,6 +2943,11 @@ class RoomActivity : Activity() {
     val r=withContext(Dispatchers.IO){AuthApi.post("/api/voice-rooms/$roomId/seats/$n/claim",JSONObject(),authToken)}
     if(r.status in 200..299){
      Toast.makeText(this@RoomActivity,"جلست على المقعد $n",Toast.LENGTH_SHORT).show()
+     // من يجلس حديثاً يبدأ غير مكتوم؛ صاحب اللايف يقدر يكتمه بعدها.
+     try{
+      val u=withContext(Dispatchers.IO){AuthApi.post("/api/voice-rooms/$roomId/seats/$n/mute",JSONObject().put("muted",false),authToken)}
+      if(u.status !in 200..299)Toast.makeText(this@RoomActivity,u.body.optString("error","تعذر فك الكتم")+" (${u.status})",Toast.LENGTH_LONG).show()
+     }catch(e:CancellationException){throw e}catch(_:Exception){}
      try{room.disconnect()}catch(_:Exception){}
      connected=false
      isSeated=true
@@ -2986,8 +2995,7 @@ class RoomActivity : Activity() {
      }
      if(response.status !in 200..299){
       android.util.Log.w("BAK_SCREEN_SHARE","heartbeat rejected: HTTP ${response.status}")
-      try{room.localParticipant.setScreenShareEnabled(false)}catch(e:Exception){
-       android.util.Log.w("BAK_SCREEN_SHARE","could not disable revoked screen share",e)
+      try{room.localParticipant.setScreenShareEnabled(false)}catch(e:Exception){       android.util.Log.w("BAK_SCREEN_SHARE","could not disable revoked screen share",e)
       }
       screenShareActive=false
       screenShareHeartbeatJob=null
@@ -3986,8 +3994,7 @@ private suspend fun loadSvipPublicProfile(userId:String){
    scope.launch{
     try{
      val response=withContext(Dispatchers.IO){AuthApi.get("/api/voice-rooms/$roomId/moderation",authToken)}
-     if(response.status !in 200..299)throw Exception(response.body.optString("error","تعذر تحميل قائمة القيود"))
-     val restrictions=response.body.optJSONArray("restrictions")?:JSONArray()
+     if(response.status !in 200..299)throw Exception(response.body.optString("error","تعذر تحميل قائمة القيود"))     val restrictions=response.body.optJSONArray("restrictions")?:JSONArray()
      val dialog=android.app.Dialog(this@RoomActivity)
      val root=sheetRoot()
      root.addView(label("المحظورون والمطرودون",18f,Color.WHITE,true),LinearLayout.LayoutParams(-1,dp(34)))
@@ -4986,8 +4993,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   dialog.window?.apply{
    setBackgroundDrawableResource(android.R.color.transparent)
    setLayout(-1,(resources.displayMetrics.heightPixels*0.5f).toInt())
-   setGravity(Gravity.BOTTOM)
-   setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+   setGravity(Gravity.BOTTOM)   setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
    addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
    attributes=attributes.apply{dimAmount=0.4f}
   }
@@ -5683,7 +5689,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   if(leaving)return
   if(isOwner){
    showChoiceSheet("إدارة الغرفة","يمكنك العودة إلى الصفحة الرئيسية من زر البيت مع استمرار الغرفة، أو إغلاقها نهائياً.",listOf(
-    SheetOption("إغلاق الغرفة نهائياً",1){closeRoomNow()},
+    SheetOption("تأكيد إغلاق الغرفة نهائياً",1){closeRoomNow()},
     SheetOption("إلغاء",2){}))
   }else{
    showChoiceSheet("مغادرة الغرفة","هل تريد الخروج من الغرفة؟",listOf(
@@ -5715,8 +5721,6 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
  }
  private fun closeRoomNow(){
   if(leaving)return
-  showChoiceSheet("إغلاق الغرفة نهائياً؟","سيتم إنهاء البث وإخراج جميع الموجودين. لا يمكن إعادة فتح هذه الجلسة.",listOf(
-   SheetOption("تأكيد الإغلاق",1){
     leaving=true
     scope.launch{
      try{
@@ -5741,12 +5745,11 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
      stopService(Intent(this@RoomActivity,VoiceForegroundService::class.java))
      val prefs=getSharedPreferences("MariamLive",MODE_PRIVATE)
      if(prefs.getString("active_room_id",null)==roomId)prefs.edit().remove("active_room_id").apply()
+     // يمسح كل شاشات الغرفة المتراكمة حتى لا يرجع إليها.
+     startActivity(Intent(this@RoomActivity,HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
      finish()
     }
-   },
-   SheetOption("رجوع",2){}))
  }
-
  override fun onBackPressed(){leaveRoom()}
 
  private fun startTrendHeartbeat(){
@@ -5989,8 +5992,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
       setPadding(px(4),px(14),px(4),px(10))
       background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(topColors[index],bottomColors[index])).apply{cornerRadius=px(16).toFloat()}
      }
-     if(item!=null){
-      val badge=if(index==0)30 else 26
+     if(item!=null){      val badge=if(index==0)30 else 26
       card.addView(text((index+1).toString(),if(index==0)15f else 13f,Color.WHITE,true).apply{
        background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(ringColors[index])}
       },LinearLayout.LayoutParams(px(badge),px(badge)).apply{bottomMargin=px(8)})
@@ -6431,13 +6433,13 @@ private fun chatBubbleTheme(level:Int):ChatBubbleTheme{
  val noGlow=Color.argb(0,0,0,0)
  val badgeText=Color.rgb(255,232,170)
  return when{
-  level>=6->ChatBubbleTheme(Color.argb(215,78,12,26),Color.argb(215,38,6,14),Color.rgb(255,226,151),Color.rgb(206,64,40),noGlow,false,
+  level>=6->ChatBubbleTheme(Color.argb(150,28,30,38),Color.argb(150,12,14,20),Color.rgb(255,226,151),Color.rgb(206,64,40),noGlow,false,
    Color.rgb(255,190,160),Color.rgb(255,232,170), Color.rgb(122,16,42),Color.rgb(206,64,40),Color.rgb(255,226,151),badgeText)
-  level>=4->ChatBubbleTheme(Color.argb(215,46,18,92),Color.argb(215,22,8,48),Color.rgb(255,215,120),Color.rgb(146,72,176),noGlow,false,
+  level>=4->ChatBubbleTheme(Color.argb(150,28,30,38),Color.argb(150,12,14,20),Color.rgb(255,215,120),Color.rgb(146,72,176),noGlow,false,
    Color.rgb(232,196,255),Color.rgb(255,226,150), Color.rgb(78,34,118),Color.rgb(146,72,176),Color.rgb(255,215,120),badgeText)
-  level>=1->ChatBubbleTheme(Color.argb(215,58,40,18),Color.argb(215,30,20,9),Color.rgb(218,174,78),Color.rgb(112,76,35),noGlow,false,
+  level>=1->ChatBubbleTheme(Color.argb(150,28,30,38),Color.argb(150,12,14,20),Color.rgb(218,174,78),Color.rgb(112,76,35),noGlow,false,
    Color.rgb(255,226,150),Color.rgb(255,244,200), Color.rgb(73,52,27),Color.rgb(112,76,35),Color.rgb(218,174,78),badgeText)
-  else->ChatBubbleTheme(Color.argb(150,30,24,70),Color.argb(150,16,12,40),Color.argb(110,255,255,255),Color.argb(60,255,255,255),noGlow,false,
+  else->ChatBubbleTheme(Color.argb(150,28,30,38),Color.argb(150,12,14,20),Color.argb(110,255,255,255),Color.argb(60,255,255,255),noGlow,false,
    Color.rgb(176,226,255),Color.rgb(176,226,255), Color.rgb(60,60,60),Color.rgb(90,90,90),Color.rgb(200,200,200),Color.WHITE)
  }
 }
@@ -6458,8 +6460,8 @@ private class ChatFrameDrawable(
   val inset=strokeW*2.2f
   rect.set(b.left+inset,b.top+inset,b.right-inset,b.bottom-inset)
   fill.shader=LinearGradient(0f,rect.top,0f,rect.bottom,theme.fillTop,theme.fillBottom,Shader.TileMode.CLAMP)
-  gloss.shader=LinearGradient(0f,rect.top,0f,rect.top+rect.height()*0.55f,Color.argb(48,255,255,255),Color.argb(0,255,255,255),Shader.TileMode.CLAMP)
-  stroke.strokeWidth=strokeW*1.4f
+  gloss.shader=LinearGradient(0f,rect.top,0f,rect.top+rect.height()*0.55f,Color.argb(24,255,255,255),Color.argb(0,255,255,255),Shader.TileMode.CLAMP)
+  stroke.strokeWidth=strokeW
   stroke.shader=LinearGradient(rect.left,rect.top,rect.right,rect.bottom,
    intArrayOf(theme.strokeA,theme.strokeB,theme.strokeA),floatArrayOf(0f,0.5f,1f),Shader.TileMode.CLAMP)
   glowPaint.strokeWidth=strokeW*3.6f
@@ -6989,8 +6991,7 @@ class GiftAnimationPlayer(
             try {
                 val stream = BufferedInputStream(FileInputStream(file))
                 SVGAParser(appContext).decodeFromInputStream(
-                    stream,
-                    key,
+                    stream,                    key,
                     object : SVGAParser.ParseCompletion {
                         override fun onComplete(videoItem: SVGAVideoEntity) {
                             if (cont.isActive) cont.resume(videoItem)
