@@ -439,12 +439,9 @@ class PublicLiveActivity : ComponentActivity() {
                 // Open an existing public stream as a viewer; do not start a camera broadcast.
                 streamTitle = intent.getStringExtra("live_title").orEmpty()
                 joinStream(publicStreamId, hostName)
-            } else if (intent.getBooleanExtra("launch_camera_now", false)) {
-                // The setup screen already collected the title/category.
-                // Do not show the intermediate camera-preview page.
-                requestHostPermissions()
             } else {
-                // The preview screen is built after permissions are granted (see showHostPreview).
+                // Always show the real LiveKit pre-live camera preview before publishing.
+                // This is also where beauty/filter controls operate on the outgoing track.
                 requestHostPermissions()
             }
         }
@@ -532,11 +529,10 @@ class PublicLiveActivity : ComponentActivity() {
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     private fun continueAfterHostPermissions() {
-        if (intent.getBooleanExtra("launch_camera_now", false)) {
-            startHost()
-        } else {
-            showHostPreview()
-        }
+        // Never create/publish a public stream directly from the setup activity.
+        // Prepare one camera track, show its processed local preview, and publish
+        // that same track only after the user taps "بدء البث المباشر".
+        showHostPreview()
     }
 
     private fun showHostPermissionRetry() {
@@ -2849,14 +2845,11 @@ class PublicLiveActivity : ComponentActivity() {
         clearVideo()
         val view = TextureViewRenderer(this)
         liveRoom.initVideoRenderer(view)
-        // Keep the full camera frame visible without stretching it. Mirror only the
-        // host's front-camera preview; remote viewers must see the unmirrored stream.
-        // Host selfie preview fills the portrait canvas using the 4:3 sensor frame;
-        // remote feeds stay fit to avoid unexpectedly cropping other participants.
-        view.setScalingType(
-            if (mirror) RendererCommon.ScalingType.SCALE_ASPECT_FILL
-            else RendererCommon.ScalingType.SCALE_ASPECT_FIT
-        )
+        // Preserve the complete camera frame for both local and remote video.
+        // FILL crops the camera frame when its aspect ratio differs from the
+        // portrait preview; FIT avoids cutting off the forehead, chin, or sides.
+        // Mirroring affects only this local renderer, never the outgoing track.
+        view.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
         view.setMirror(mirror)
         track.addRenderer(view)
         renderer = view; rendererTrack = track
