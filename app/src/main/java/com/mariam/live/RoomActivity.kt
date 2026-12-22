@@ -997,7 +997,8 @@ class RoomActivity : Activity() {
   val screenHeight=resources.displayMetrics.heightPixels.toFloat()
   when(event.actionMasked){
    MotionEvent.ACTION_DOWN->{
-    dismissComposerFromOutsideTap(event.rawX,event.rawY)    swipeDownX=event.rawX
+    dismissComposerFromOutsideTap(event.rawX,event.rawY)
+     swipeDownX=event.rawX
     swipeDownY=event.rawY
     // Room switching is allowed only when the gesture starts above the chat panel.
     // A touch that starts on a comment is always owned by the chat ScrollView.
@@ -1996,7 +1997,8 @@ class RoomActivity : Activity() {
  private fun loadIdentity(){
   // Each identity request applies its result as soon as it arrives. Nothing waits for the slowest one
   // (/api/inventory used to hold back the seats, chat and members for the whole room).
-  val prefs=getSharedPreferences("MariamLive",MODE_PRIVATE)  val key=authToken.takeLast(16)
+  val prefs=getSharedPreferences("MariamLive",MODE_PRIVATE)
+   val key=authToken.takeLast(16)
   fun refreshChatIdentity(){
    if(roomDataStarted){lastRenderedChatSignature="";loadRoomMessages()}  }
   scope.launch{
@@ -3994,7 +3996,8 @@ private suspend fun loadSvipPublicProfile(userId:String){
    scope.launch{
     try{
      val response=withContext(Dispatchers.IO){AuthApi.get("/api/voice-rooms/$roomId/moderation",authToken)}
-     if(response.status !in 200..299)throw Exception(response.body.optString("error","تعذر تحميل قائمة القيود"))     val restrictions=response.body.optJSONArray("restrictions")?:JSONArray()
+     if(response.status !in 200..299)throw Exception(response.body.optString("error","تعذر تحميل قائمة القيود"))
+      val restrictions=response.body.optJSONArray("restrictions")?:JSONArray()
      val dialog=android.app.Dialog(this@RoomActivity)
      val root=sheetRoot()
      root.addView(label("المحظورون والمطرودون",18f,Color.WHITE,true),LinearLayout.LayoutParams(-1,dp(34)))
@@ -4993,7 +4996,8 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   dialog.window?.apply{
    setBackgroundDrawableResource(android.R.color.transparent)
    setLayout(-1,(resources.displayMetrics.heightPixels*0.5f).toInt())
-   setGravity(Gravity.BOTTOM)   setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+   setGravity(Gravity.BOTTOM)
+    setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
    addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
    attributes=attributes.apply{dimAmount=0.4f}
   }
