@@ -2816,8 +2816,10 @@ class PublicLiveActivity : ComponentActivity() {
         clearVideo()
         val view = TextureViewRenderer(this)
         liveRoom.initVideoRenderer(view)
+        // Keep the full camera frame visible without stretching it. Mirror only the
+        // host's front-camera preview; remote viewers must see the unmirrored stream.
         view.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
-        view.setMirror(false)
+        view.setMirror(mirror)
         track.addRenderer(view)
         renderer = view; rendererTrack = track
         video.addView(view, FrameLayout.LayoutParams(-1, -1))
