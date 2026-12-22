@@ -484,6 +484,19 @@ class PublicLiveActivity : ComponentActivity() {
         }
         body.addView(announcementSwitch)
 
+        body.addView(section("تحسين مظهر الكاميرا"))
+        val beautyAction = actionButton("✦  التجميل والفلاتر") {
+            showBeautyStudio(1)
+        }.apply {
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(0xFF263C50.toInt(), 0xFF176B70.toInt())
+            ).apply { cornerRadius = dp(16).toFloat() }
+        }
+        body.addView(beautyAction, LinearLayout.LayoutParams(-1, dp(50)))
+
         body.addView(section("معاينة"))
         val preview = FrameLayout(this).apply {
             background = rounded(Color.rgb(45, 34, 27), 18)
@@ -800,10 +813,24 @@ class PublicLiveActivity : ComponentActivity() {
         return box to seek
     }
 
-    /** Bottom sheet that does NOT dim the video, so every change is visible live. tab 0 = looks, 1 = beauty. */
+    /**
+     * Opens the same GPU beauty pipeline used by the live camera.
+     * It can be prepared from setup before capture starts; selected values
+     * are persisted and applied when the camera track is created.
+     */
     private fun showBeautyStudio(startTab: Int = 0) {
         val processor = beautyProcessor ?: run {
-            Toast.makeText(this, "الكاميرا غير جاهزة بعد", Toast.LENGTH_SHORT).show(); return
+            try {
+                ensureRoom()
+                val egl = liveVideoEglBase ?: throw IllegalStateException("EGL not ready")
+                ProBeautyVideoProcessor(egl, initialStrength = bSmooth, initialFilter = lookId).also {
+                    applyBeautyTo(it)
+                    beautyProcessor = it
+                }
+            } catch (_: Exception) {
+                Toast.makeText(this, "تعذر تجهيز أدوات التجميل", Toast.LENGTH_SHORT).show()
+                return
+            }
         }
         val dialog = Dialog(this)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
