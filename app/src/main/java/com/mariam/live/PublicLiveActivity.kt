@@ -717,7 +717,7 @@ class PublicLiveActivity : ComponentActivity() {
         hostCameraTrack = track
         track.start()
         track.startCapture()
-        if (::video.isInitialized) showVideo(track, false)
+        if (::video.isInitialized) showVideo(track, true)
         return track
     }
 
@@ -1900,7 +1900,7 @@ class PublicLiveActivity : ComponentActivity() {
                 beautyProcessor = null
                 throw IllegalStateException("تعذر نشر كاميرا البث")
             }
-            if (rendererTrack !== cameraTrack) showVideo(cameraTrack, false)
+            if (rendererTrack !== cameraTrack) showVideo(cameraTrack, true)
         }
         status.visibility = View.GONE
         startLivePolling()
