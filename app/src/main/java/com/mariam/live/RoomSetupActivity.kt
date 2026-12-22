@@ -1564,6 +1564,7 @@ class RoomSetupActivity : Activity() {
                 when (kind) {
                     "seat" -> showAudioSeatCapacityDialog()
                     "flip" -> liveCamera.flipCamera()
+                    "beauty" -> openPublicCameraPreview()
                     else -> toast("قريباً")
                 }
             }
@@ -1705,20 +1706,30 @@ class RoomSetupActivity : Activity() {
         }
     }
 
+    /**
+     * Enter the LiveKit pre-live camera screen. The setup preview uses Camera2 only;
+     * the actual broadcast preview and beauty processor must share the same LiveKit
+     * camera track that will later be published.
+     */
+    private fun openPublicCameraPreview() {
+        val token = getSharedPreferences("MariamLive", MODE_PRIVATE)
+            .getString("token", null).orEmpty()
+        if (token.isBlank()) { toast("سجّل الدخول أولاً"); finish(); return }
+        val liveTitle = camTitleInput.text.toString().trim().ifBlank { "بث مباشر" }
+        val category = listOf("emotional", "interests", "games", "dating", "chat")
+            .getOrElse(selectedCategory) { "chat" }
+        clearTitleFocus()
+        liveCamera.stopCamera()
+        startActivity(Intent(this, PublicLiveActivity::class.java)
+            .putExtra("live_title", liveTitle)
+            .putExtra("live_category", category)
+            .putExtra("live_announcement", announcement.isNotBlank()))
+        finish()
+    }
+
     private fun createAndStart(token: String) {
         if (selectedBroadcastMode == "public_camera") {
-            val liveTitle = camTitleInput.text.toString().trim().ifBlank { "بث مباشر" }
-            if (token.isBlank()) { toast("سجّل الدخول أولاً"); finish(); return }
-            clearTitleFocus()
-            liveCamera.stopCamera()
-            val category = listOf("emotional", "interests", "games", "dating", "chat")
-                .getOrElse(selectedCategory) { "chat" }
-            startActivity(Intent(this, PublicLiveActivity::class.java)
-                .putExtra("launch_camera_now", true)
-                .putExtra("live_title", liveTitle)
-                .putExtra("live_category", category)
-                .putExtra("live_announcement", announcement.isNotBlank()))
-            finish()
+            openPublicCameraPreview()
             return
         }
         val name = titleInput.text.toString().trim()
