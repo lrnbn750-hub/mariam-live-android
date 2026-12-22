@@ -330,25 +330,25 @@ class RoomActivity : Activity() {
    },LinearLayout.LayoutParams(-2,-2))
   }.also{ it.minimumHeight=h }
  }
- private fun defaultBackdrop():Drawable=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(Color.rgb(28,17,17),Color.rgb(18,13,16),Color.rgb(9,8,12)))
+ private fun defaultBackdrop():Drawable=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(Color.rgb(48,26,92),Color.rgb(24,16,54),Color.rgb(10,9,26)))
  private fun glassBg(alpha:Int=110,radius:Int=22,strokeAlpha:Int=60)=GradientDrawable().apply{
-  setColor(Color.argb(alpha,16,12,30));cornerRadius=dp(radius).toFloat();setStroke(dp(1),Color.argb(strokeAlpha,255,255,255))
+  setColor(Color.argb(alpha,34,22,70));cornerRadius=dp(radius).toFloat();setStroke(dp(1),Color.argb(strokeAlpha,255,255,255))
  }
  private fun label(s:String,n:Float,c:Int,b:Boolean=false)=TextView(this).apply{text=s;textSize=n;setTextColor(c);gravity=Gravity.CENTER;typeface=android.graphics.Typeface.create("sans-serif",if(b)android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)}
  private fun panel(c:Int,r:Int)=GradientDrawable().apply{setColor(c);cornerRadius=dp(r).toFloat();setStroke(dp(1),Color.rgb(85,85,85))}
  private fun ctrlBg(active:Boolean=false,danger:Boolean=false):Drawable=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
   if(danger)intArrayOf(Color.rgb(255,92,110),Color.rgb(222,40,80))
-  else if(active)intArrayOf(Color.rgb(255,140,60),Color.rgb(255,64,140))
-  else intArrayOf(Color.argb(115,0,0,0),Color.argb(115,0,0,0))).apply{
+  else if(active)intArrayOf(Color.rgb(150,105,255),Color.rgb(232,82,180))
+  else intArrayOf(Color.argb(130,58,40,110),Color.argb(130,28,18,62))).apply{
   shape=GradientDrawable.OVAL
-  setStroke(dp(1),Color.argb(0,255,255,255))
+  setStroke(dp(1),Color.argb(55,255,255,255))
  }
  private fun pillBg(radius:Int=20,alpha:Int=150):Drawable=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-  intArrayOf(Color.argb(alpha,0,0,0),Color.argb(alpha,0,0,0))).apply{
-  cornerRadius=dp(radius).toFloat();setStroke(dp(1),Color.argb(0,255,255,255))
+  intArrayOf(Color.argb(alpha,44,28,88),Color.argb(alpha,20,14,46))).apply{
+  cornerRadius=dp(radius).toFloat();setStroke(dp(1),Color.argb(45,255,255,255))
  }
  private class SheetOption(val text:String,val style:Int,val action:()->Unit)
- private fun sheetBg()=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(Color.rgb(38,38,42),Color.rgb(20,20,24))).apply{
+ private fun sheetBg()=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(Color.rgb(44,30,84),Color.rgb(18,13,40))).apply{
   val r=dp(28).toFloat()
   cornerRadii=floatArrayOf(r,r,r,r,0f,0f,0f,0f)
   setStroke(dp(1),Color.argb(60,255,255,255))
@@ -2281,15 +2281,12 @@ class RoomActivity : Activity() {
     val avatar=FrameLayout(this).apply{
      clipChildren=false
      clipToPadding=false
-     background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(if(occupied)Color.rgb(41,41,41) else Color.TRANSPARENT)}
+     background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(if(occupied)Color.rgb(45,32,82) else Color.TRANSPARENT)}
      if(occupied){
       addView(label(name.take(1).uppercase(),18f,Color.rgb(205,210,225),true),
        FrameLayout.LayoutParams(-1,-1,Gravity.CENTER))
      }else{
-      addView(ImageView(this@RoomActivity).apply{
-       setImageDrawable(VectorIcon(if(seatLocked)"lock" else "plus",if(seatLocked)Color.rgb(255,205,105) else Color.argb(215,255,255,255),dp(if(seatLocked)20 else 22)))
-       scaleType=ImageView.ScaleType.CENTER
-      },FrameLayout.LayoutParams(-1,-1,Gravity.CENTER))
+      addView(RoomSofaView(this@RoomActivity,seatLocked),FrameLayout.LayoutParams(-1,-1,Gravity.CENTER))
      }
     }
     val avatarUrl=resolveSeatAvatarUrl(seat)
@@ -2333,12 +2330,12 @@ class RoomActivity : Activity() {
       setPadding(dp(2),dp(2),dp(2),dp(2))
       background=GradientDrawable(GradientDrawable.Orientation.TL_BR,when{
        isHost->intArrayOf(Color.rgb(255,226,138),Color.rgb(240,160,50))
-       occupied->intArrayOf(Color.rgb(255,92,170),Color.rgb(255,140,60))
-       else->intArrayOf(Color.argb(40,255,255,255),Color.argb(40,255,255,255))
+       occupied->intArrayOf(Color.rgb(176,132,255),Color.rgb(64,214,220))
+       else->intArrayOf(Color.argb(120,128,96,220),Color.argb(60,60,40,130))
       }).apply{
        shape=GradientDrawable.OVAL
        // Dashed ring invites people to take an empty seat.
-       if(!occupied && !seatLocked)setStroke(dp(1),Color.argb(150,255,255,255),dp(4).toFloat(),dp(3).toFloat())
+       if(!occupied && !seatLocked)setStroke(dp(1),Color.argb(120,205,185,255))
         if(seatLocked)setStroke(dp(1),Color.rgb(255,205,105))
       }
       addView(avatar,FrameLayout.LayoutParams(-1,-1,Gravity.CENTER))
@@ -2375,18 +2372,21 @@ class RoomActivity : Activity() {
        gravity=Gravity.CENTER
        background=GradientDrawable().apply{
         shape=GradientDrawable.OVAL
-        setColor(Color.argb(165,0,0,0))
-        setStroke(dp(1),Color.argb(105,255,255,255))
+        setColor(Color.rgb(226,62,96))
+        setStroke(dp(1),Color.WHITE)
        }
-      },FrameLayout.LayoutParams(dp(23),dp(23),Gravity.CENTER))
+      },FrameLayout.LayoutParams(dp(18),dp(18),Gravity.BOTTOM or Gravity.LEFT))
      }
      if(isHost){
-      // host seat: no extra label
-     }else{
+      addView(label("♛",11f,Color.rgb(70,42,0),true).apply{
+       includeFontPadding=false
+       background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.rgb(255,209,92));setStroke(dp(1),Color.WHITE)}
+      },FrameLayout.LayoutParams(dp(18),dp(18),Gravity.BOTTOM or Gravity.RIGHT))
+     }else if(occupied){
       // Occupied seats show the avatar and seat number only; no 'جالس' badge.
       addView(label("$seatNumber",9f,Color.WHITE,true).apply{
        includeFontPadding=false
-       background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.argb(215,22,14,48));setStroke(dp(1),Color.argb(130,255,255,255))}
+       background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.rgb(84,58,160));setStroke(dp(1),Color.argb(200,255,255,255))}
       },FrameLayout.LayoutParams(dp(17),dp(17),Gravity.BOTTOM or Gravity.END))
      }
     }
@@ -2420,7 +2420,7 @@ class RoomActivity : Activity() {
       tile.addView(svipBadge(seatSvipLevel,5.5f,11,false),LinearLayout.LayoutParams(-2,dp(11)).apply{gravity=Gravity.CENTER_HORIZONTAL;topMargin=dp(1)})
      }
     }else{
-     tile.addView(label(if(!seatsLoaded)"···" else if(seatLocked)"مقفل" else "اجلس",9f,if(seatLocked)Color.rgb(255,205,105) else Color.argb(170,225,235,245),false).apply{
+     tile.addView(label(if(!seatsLoaded)"···" else if(seatLocked)"مقفل" else if(isHost)"المضيف" else "مقعد $seatNumber",10f,if(seatLocked)Color.rgb(255,205,105) else Color.argb(200,218,208,255),false).apply{
       includeFontPadding=false
      },LinearLayout.LayoutParams(-1,dp(16)))
     }
@@ -7560,4 +7560,36 @@ private class ComposerPlaneDrawable:Drawable(){
  override fun setAlpha(a:Int){}
  override fun setColorFilter(cf:ColorFilter?){}
  @Suppress("OVERRIDE_DEPRECATION") override fun getOpacity()=PixelFormat.TRANSLUCENT
+}
+
+/** مقعد على شكل أريكة (أو قفل) مرسوم بدون صور. */
+private class RoomSofaView(context:android.content.Context,private val locked:Boolean):android.view.View(context){
+ private val p=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+ override fun onDraw(c:android.graphics.Canvas){
+  val side=minOf(width,height)*0.62f
+  c.save()
+  c.translate((width-side)/2f,(height-side)/2f)
+  c.scale(side/24f,side/24f)
+  fun box(l:Float,t:Float,r:Float,b:Float,round:Float,color:Int){
+   p.style=android.graphics.Paint.Style.FILL;p.color=color
+   c.drawRoundRect(android.graphics.RectF(l,t,r,b),round,round,p)
+  }
+  if(locked){
+   val gold=android.graphics.Color.rgb(255,205,105)
+   p.style=android.graphics.Paint.Style.STROKE;p.strokeWidth=2.2f;p.color=gold
+   c.drawArc(android.graphics.RectF(7.5f,3f,16.5f,15f),180f,180f,false,p)
+   box(5f,10f,19f,21f,3f,gold)
+   box(11f,13.5f,13f,17.5f,1f,android.graphics.Color.rgb(70,45,20))
+  }else{
+   val back=android.graphics.Color.rgb(196,176,255)
+   val arm=android.graphics.Color.WHITE
+   box(5f,3f,19f,15f,4.5f,back)
+   box(2f,10f,6.5f,19f,2.2f,arm)
+   box(17.5f,10f,22f,19f,2.2f,arm)
+   box(5.5f,13f,18.5f,18.5f,2f,arm)
+   box(5f,18.5f,7f,21.5f,1f,back)
+   box(17f,18.5f,19f,21.5f,1f,back)
+  }
+  c.restore()
+ }
 }
