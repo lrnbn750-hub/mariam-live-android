@@ -1569,7 +1569,7 @@ class RoomSetupActivity : Activity() {
         val tabLabels = listOf("وجه", "قالب", "فلتر").map { name ->
             TextView(this).apply { text = name; textSize = 14f; gravity = Gravity.CENTER; setTextColor(Color.WHITE); setPadding(u(18f),u(8f),u(18f),u(8f)) }
         }
-        tabLabels.forEachIndexed { i, v -> v.setOnClickListener { tab = i; render() }; tabs.addView(v) }
+        tabLabels.forEach { v -> tabs.addView(v) }
         sheet.addView(tabs, LinearLayout.LayoutParams(-1, u(42f)))
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         sheet.addView(content, LinearLayout.LayoutParams(-1, -2))
@@ -1636,6 +1636,7 @@ class RoomSetupActivity : Activity() {
                 }
             }
         }
+        tabLabels.forEachIndexed { i, v -> v.setOnClickListener { tab = i; render() } }
         render()
         dialog.setContentView(sheet)
         dialog.setCanceledOnTouchOutside(true)
