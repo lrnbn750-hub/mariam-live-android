@@ -4,6 +4,7 @@ import android.animation.ValueAnimator
 import android.app.Activity
 import android.Manifest
 import android.app.AlertDialog
+import android.app.Dialog
 import android.content.pm.PackageManager
 import android.graphics.SurfaceTexture
 import android.hardware.camera2.CameraCaptureSession
@@ -36,6 +37,7 @@ import android.graphics.Shader
 import android.graphics.SweepGradient
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.media.ExifInterface
@@ -49,6 +51,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.view.WindowManager
+import android.view.Window
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.LinearInterpolator
 import android.view.animation.OvershootInterpolator
@@ -1536,6 +1539,115 @@ class RoomSetupActivity : Activity() {
         }
     }
 
+    /** Inline beauty/filter sheet. Values are consumed by the LiveKit preview and broadcast processor. */
+    private fun showBeautyOptions() {
+        val prefs = getSharedPreferences("MariamLive", MODE_PRIVATE)
+        var look = prefs.getInt("pb_look", 1)
+        var tab = 0
+        var smooth = prefs.getFloat("pb_smooth", 0.45f)
+        var whiten = prefs.getFloat("pb_whiten", 0.20f)
+        var rosy = prefs.getFloat("pb_rosy", 0.12f)
+        var sharp = prefs.getFloat("pb_sharp", 0.25f)
+        var bright = prefs.getFloat("pb_bright", 0f)
+        var intensity = prefs.getFloat("pb_look_int", 1f)
+        var enabled = prefs.getBoolean("pb_on", true)
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val sheet = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(u(14f), u(10f), u(14f), u(18f))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#F0141418"))
+                cornerRadii = floatArrayOf(u(22f).toFloat(),u(22f).toFloat(),u(22f).toFloat(),u(22f).toFloat(),0f,0f,0f,0f)
+            }
+        }
+        sheet.addView(View(this).apply { background = GradientDrawable().apply {
+            setColor(0x66FFFFFF); cornerRadius = u(3f).toFloat()
+        } }, LinearLayout.LayoutParams(u(38f), u(4f)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = u(10f) })
+        val tabs = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
+        val tabLabels = listOf("وجه", "قالب", "فلتر").map { name ->
+            TextView(this).apply { text = name; textSize = 14f; gravity = Gravity.CENTER; setTextColor(Color.WHITE); setPadding(u(18f),u(8f),u(18f),u(8f)) }
+        }
+        tabLabels.forEachIndexed { i, v -> v.setOnClickListener { tab = i; render() }; tabs.addView(v) }
+        sheet.addView(tabs, LinearLayout.LayoutParams(-1, u(42f)))
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        sheet.addView(content, LinearLayout.LayoutParams(-1, -2))
+        fun save() {
+            prefs.edit().putBoolean("pb_on", enabled).putFloat("pb_smooth", smooth)
+                .putFloat("pb_whiten", whiten).putFloat("pb_rosy", rosy).putFloat("pb_sharp", sharp)
+                .putFloat("pb_bright", bright).putInt("pb_look", look).putFloat("pb_look_int", intensity).apply()
+        }
+        fun slider(title: String, value: Float, update: (Float) -> Unit) {
+            val block = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(u(5f),u(3f),u(5f),u(3f)) }
+            block.addView(TextView(this).apply { text = title; textSize = 12f; setTextColor(Color.WHITE) })
+            block.addView(android.widget.SeekBar(this).apply {
+                max = 100; progress = (value.coerceIn(0f,1f)*100).toInt()
+                progressTintList = ColorStateList.valueOf(Color.parseColor("#24D8D0"))
+                thumbTintList = ColorStateList.valueOf(Color.parseColor("#24D8D0"))
+                setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(bar: android.widget.SeekBar?, p: Int, fromUser: Boolean) { update(p/100f); save() }
+                    override fun onStartTrackingTouch(bar: android.widget.SeekBar?) = Unit
+                    override fun onStopTrackingTouch(bar: android.widget.SeekBar?) = Unit
+                })
+            })
+            content.addView(block)
+        }
+        fun render() {
+            content.removeAllViews()
+            tabLabels.forEachIndexed { i, v ->
+                v.setTextColor(if (i == tab) Color.parseColor("#20DCCB") else 0xBBFFFFFF.toInt())
+                v.background = if (i == tab) GradientDrawable().apply { setColor(0x3320DCCB); cornerRadius = u(18f).toFloat() } else null
+            }
+            if (tab == 2) {
+                val names = listOf("طبيعي" to 0, "دافئ" to 1, "بارد" to 2, "وردي" to 3, "نقي" to 4, "سينمائي" to 5, "كلاسيك" to 6, "باستيل" to 7, "ذهبي" to 8, "أبيض وأسود" to 9)
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                val scroller = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+                names.forEach { (name, id) ->
+                    val a = when(id) {2->0xFF4FC3F7.toInt();3->0xFFF8BBD0.toInt();4->0xFFE0F7FA.toInt();5->0xFF004D5E.toInt();6->0xFFD7B98E.toInt();7->0xFFE1BEE7.toInt();8->0xFFFFD54F.toInt();9->0xFF424242.toInt();else->0xFFFFB74D.toInt()}
+                    val b = when(id) {2->0xFF5C6BC0.toInt();3->0xFFF06292.toInt();4->0xFF80DEEA.toInt();5->0xFFFF9A56.toInt();6->0xFF8D6E63.toInt();7->0xFFB3E5FC.toInt();8->0xFFFF8F00.toInt();9->0xFFEEEEEE.toInt();else->0xFFE57373.toInt()}
+                    val item = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(u(5f),u(5f),u(5f),u(5f)) }
+                    val swatch = View(this).apply {
+                        background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(a,b)).apply {
+                            cornerRadius = u(13f).toFloat()
+                            if (id == look) setStroke(u(3f), Color.parseColor("#20DCCB"))
+                        }
+                    }
+                    item.addView(swatch, LinearLayout.LayoutParams(u(62f),u(72f)))
+                    item.addView(TextView(this).apply { text=name; textSize=10f; setTextColor(Color.WHITE) })
+                    item.setOnClickListener { look=id; save(); render() }
+                    row.addView(item)
+                }
+                scroller.addView(row); content.addView(scroller)
+                slider("شدة الفلتر", intensity) { intensity=it }
+            } else {
+                content.addView(android.widget.Switch(this).apply {
+                    text = "تفعيل التجميل"; textSize = 14f; setTextColor(Color.WHITE); isChecked = enabled
+                    setOnCheckedChangeListener { _, checked -> enabled=checked; save() }
+                })
+                if (tab == 0) {
+                    slider("تنعيم البشرة", smooth) { smooth=it }
+                    slider("تفتيح البشرة", whiten) { whiten=it }
+                    slider("لمسة الخدود", rosy) { rosy=it }
+                    slider("الإضاءة", ((bright+0.15f)/0.30f).coerceIn(0f,1f)) { bright=it*0.30f-0.15f }
+                } else {
+                    slider("وضوح الصورة", sharp) { sharp=it }
+                    slider("تنعيم المظهر", smooth) { smooth=it }
+                }
+            }
+        }
+        render()
+        dialog.setContentView(sheet)
+        dialog.setCanceledOnTouchOutside(true)
+        dialog.show()
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setGravity(Gravity.BOTTOM)
+            setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT)
+            clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        }
+    }
+
     private fun showAudioSeatCapacityDialog() {
         if (selectedBroadcastMode != "audio") {
             toast("مقاعد الكاميرا تبقى 4 أو 6")
@@ -1564,7 +1676,7 @@ class RoomSetupActivity : Activity() {
                 when (kind) {
                     "seat" -> showAudioSeatCapacityDialog()
                     "flip" -> liveCamera.flipCamera()
-                    "beauty" -> openPublicCameraPreview()
+                    "beauty" -> showBeautyOptions()
                     else -> toast("قريباً")
                 }
             }
