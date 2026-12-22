@@ -290,17 +290,11 @@ class HomeActivity : Activity() {
         // ───────────── الهيدر: العنوان يمين + بحث/غرفتي يسار ─────────────
         val header=FrameLayout(this).apply{
             layoutDirection=View.LAYOUT_DIRECTION_LTR
-            background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.WHITE,Color.WHITE))
         }
-        val goldLine=View(this).apply{
-            background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(0x00DDE3E0,0xFFE3E8E5.toInt(),0x00DDE3E0))
-        }
-        header.addView(goldLine,FrameLayout.LayoutParams(-1,dp(2),Gravity.BOTTOM))
-        fun headerIcon(kind:String,description:String)=LineIcon(this,kind,gold).apply{
+        fun headerIcon(kind:String,description:String)=LineIcon(this,kind,Color.rgb(31,36,48)).apply{
             setPadding(dp(11),dp(11),dp(11),dp(11))
-            background=shape(0x66FFFFFF,23)
+            background=shape(Color.rgb(244,245,248),23)
+            translationY=dp(8).toFloat() // إنزال الزر قليلاً
             contentDescription=description
             isClickable=true
         }
@@ -319,21 +313,31 @@ class HomeActivity : Activity() {
         }
         header.addView(returnRoomButton,FrameLayout.LayoutParams(dp(46),dp(46),Gravity.LEFT or Gravity.CENTER_VERTICAL).apply{leftMargin=dp(64)})
         
-        column.addView(header,LinearLayout.LayoutParams(-1,dp(70)))
+        // حاوية علوية بيضاء بزوايا سفلية دائرية، مطابقة للقائمة السفلية.
+        val topBar=LinearLayout(this).apply{
+            orientation=LinearLayout.VERTICAL
+            background=GradientDrawable().apply{
+                setColor(Color.WHITE)
+                val r=dp(22).toFloat()
+                cornerRadii=floatArrayOf(0f,0f,0f,0f,r,r,r,r)
+            }
+            elevation=dp(10).toFloat()
+            setPadding(dp(6),0,dp(6),dp(4))
+        }
+        topBar.addView(header,LinearLayout.LayoutParams(-1,dp(70)))
+        column.addView(topBar,LinearLayout.LayoutParams(-1,-2))
 
         // ───────────── التبويبات ─────────────
         tabsRow=LinearLayout(this).apply{
             orientation=LinearLayout.HORIZONTAL;layoutDirection=View.LAYOUT_DIRECTION_RTL
-            setBackgroundColor(pageBg)
         }
-        tabsRow.translationY=dp(5).toFloat()
-        column.addView(tabsRow,LinearLayout.LayoutParams(-1,dp(48)))
+        topBar.addView(tabsRow,LinearLayout.LayoutParams(-1,dp(48)))
         buildTabs()
 
         // ───────────── المحتوى القابل للتمرير ─────────────
         val content=LinearLayout(this).apply{
             orientation=LinearLayout.VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_RTL
-            setPadding(dp(12),dp(6),dp(12),dp(110));setBackgroundColor(pageBg)
+            setPadding(dp(12),dp(10),dp(12),dp(110));setBackgroundColor(pageBg)
         }
         val scroll=ScrollView(this).apply{
             isVerticalScrollBarEnabled=false;isFillViewport=false;clipToPadding=false;addView(content)
@@ -418,7 +422,7 @@ class HomeActivity : Activity() {
             val wrapLp=view.layoutParams
             if(wrapLp.height!=dp(88)+b){wrapLp.height=dp(88)+b;view.layoutParams=wrapLp}
             navigation.translationY= -b.toFloat()
-            content.setPadding(dp(12),dp(6),dp(12),dp(106)+b)
+            content.setPadding(dp(12),dp(10),dp(12),dp(106)+b)
             insets
         }
         setContentView(root)
@@ -518,15 +522,16 @@ class HomeActivity : Activity() {
                     tabMode=mode;buildTabs();buildCards()
                 }
             }
+            val color=if(selected)Color.rgb(31,36,48) else Color.rgb(150,155,168)
             col.addView(TextView(this).apply{
-                text=title;textSize=if(selected)17f else 15f;gravity=Gravity.CENTER
-                setTextColor(if(selected)gold else muted)
+                text=title;textSize=14.5f;gravity=Gravity.CENTER;maxLines=1
+                setTextColor(color)
                 typeface=if(selected)Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             },LinearLayout.LayoutParams(-2,-2))
             col.addView(View(this).apply{
-                background=shape(gold,2)
+                background=shape(color,2)
                 visibility=if(selected)View.VISIBLE else View.INVISIBLE
-            },LinearLayout.LayoutParams(dp(22),dp(3)).apply{topMargin=dp(3)})
+            },LinearLayout.LayoutParams(dp(18),dp(3)).apply{topMargin=dp(6)})
             tabsRow.addView(col,LinearLayout.LayoutParams(0,-1,1f))
         }
     }
