@@ -948,7 +948,7 @@ class RoomSetupActivity : Activity() {
     private var announcement = ""
     private var cardAlpha = 76
     private var selectedBroadcastMode = "audio" // audio, camera6 (multi-guest), public_camera
-    private var selectedCapacity = 8
+    private var selectedCapacity = 9
 
     private companion object {
         const val REQ_PICK = 4101
@@ -1450,7 +1450,7 @@ class RoomSetupActivity : Activity() {
         val voice = mode == "audio"
         val publicCamera = mode == "public_camera"
         selectedBroadcastMode = mode
-        selectedCapacity = if (voice) 8 else 6
+        selectedCapacity = if (voice) 9 else 6
         val dur = if (animate) 320L else 0L
 
         multiBackdrop.animate().alpha(if (publicCamera) 0f else 1f).setDuration(dur).start()
@@ -1654,14 +1654,14 @@ class RoomSetupActivity : Activity() {
             toast("مقاعد الكاميرا تبقى 4 أو 6")
             return
         }
-        val options = arrayOf("8 مقاعد — التوزيع العادي", "15 مقعداً — 5 أعمدة × 3 صفوف")
+        val options = arrayOf("9 مقاعد — التوزيع العادي", "15 مقعداً — 5 أعمدة × 3 صفوف")
         val selectedIndex = if (selectedCapacity == 15) 1 else 0
         AlertDialog.Builder(this)
             .setTitle("عدد مقاعد الغرفة الصوتية")
             .setSingleChoiceItems(options, selectedIndex) { dialog, which ->
-                selectedCapacity = if (which == 1) 15 else 8
+                selectedCapacity = if (which == 1) 15 else 9
                 dialog.dismiss()
-                toast(if (selectedCapacity == 15) "تم اختيار 15 مقعداً" else "تم اختيار 8 مقاعد")
+                toast(if (selectedCapacity == 15) "تم اختيار 15 مقعداً" else "تم اختيار 9 مقاعد")
             }
             .setNegativeButton("إلغاء", null)
             .show()
