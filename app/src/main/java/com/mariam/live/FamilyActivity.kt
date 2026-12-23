@@ -15,9 +15,12 @@ import java.util.concurrent.Executors
 
 class FamilyActivity : Activity() {
     private val executor = Executors.newSingleThreadExecutor()
-    private val green = Color.rgb(37, 166, 112)
-    private val ink = Color.rgb(35, 45, 39)
-    private val muted = Color.rgb(125, 132, 140)
+    private val green = Color.rgb(108, 77, 246)   // اللون الرئيسي
+    private val ink = Color.rgb(22, 22, 37)
+    private val muted = Color.rgb(138, 138, 158)
+    private val soft = Color.rgb(246, 245, 251)
+    private val pink = Color.rgb(236, 72, 153)
+    private val red = Color.rgb(225, 55, 80)
     private lateinit var body: LinearLayout
     private var myFamily: JSONObject? = null
     private var familyMembers = JSONArray()
@@ -28,23 +31,29 @@ class FamilyActivity : Activity() {
         setColor(color)
         cornerRadius = dp(radius).toFloat()
     }
+    private fun gradient(radius: Int, a: Int = green, b: Int = pink) =
+        GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(a, b)).apply {
+            cornerRadius = dp(radius).toFloat()
+        }
+    private fun card(radius: Int = 20) = shape(Color.WHITE, radius).apply {
+        setStroke(dp(1), Color.rgb(236, 234, 244))
+    }
+    private fun ripple(bg: GradientDrawable) = android.graphics.drawable.RippleDrawable(
+        android.content.res.ColorStateList.valueOf(Color.argb(40, 108, 77, 246)), bg, null)
     private fun text(value: String, size: Float, color: Int = ink, bold: Boolean = false) =
         TextView(this).apply {
             text = value
             textSize = size
             setTextColor(color)
             gravity = Gravity.CENTER_VERTICAL
-            if (bold) typeface = Typeface.DEFAULT_BOLD
+            includeFontPadding = true
+            if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         }
     private fun actionButton(value: String, primary: Boolean = true) =
-        TextView(this).apply {
-            text = value
-            textSize = 14f
-            typeface = Typeface.DEFAULT_BOLD
+        text(value, 14f, if (primary) Color.WHITE else green, true).apply {
             gravity = Gravity.CENTER
-            setTextColor(if (primary) Color.WHITE else green)
-            background = shape(if (primary) green else Color.rgb(232, 247, 239), 12)
-            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = ripple(if (primary) gradient(26) else shape(Color.rgb(241, 238, 255), 26))
+            setPadding(dp(18), dp(11), dp(18), dp(11))
             isClickable = true
         }
     private fun gap(parent: LinearLayout, height: Int) {
@@ -115,8 +124,8 @@ class FamilyActivity : Activity() {
         }
     }
 
-    // ======== تصميم قائمة العوائل (لمن ليس في عائلة) ========
-    private val gold = Color.rgb(226, 167, 86)
+    // ======== التصميم ========
+    private val gold = Color.rgb(245, 176, 46)
     private val imageExecutor = Executors.newFixedThreadPool(3)
     private var sortBattle = false
     private var searchQuery = ""
@@ -135,122 +144,45 @@ class FamilyActivity : Activity() {
     private fun rightText(value: String, size: Float, color: Int = ink, bold: Boolean = false) =
         text(value, size, color, bold).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL }
 
-    private inner class HexView(ctx: android.content.Context, private val strokeColor: Int) : View(ctx) {
-        var bitmap: android.graphics.Bitmap? = null
-            set(v) { field = v; invalidate() }
-        var letter: String = "♛"
-        private val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(20, 20, 20) }
-        private val line = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            style = android.graphics.Paint.Style.STROKE; color = strokeColor; strokeWidth = dp(2).toFloat()
-        }
-        private val txt = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            color = gold; textAlign = android.graphics.Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD
-        }
-        override fun onDraw(c: android.graphics.Canvas) {
-            val w = width.toFloat(); val h = height.toFloat(); val s = line.strokeWidth
-            val p = android.graphics.Path().apply {
-                moveTo(w / 2, s); lineTo(w - s, h * 0.25f); lineTo(w - s, h * 0.75f)
-                lineTo(w / 2, h - s); lineTo(s, h * 0.75f); lineTo(s, h * 0.25f); close()
-            }
-            c.drawPath(p, fill)
-            val b = bitmap
-            if (b != null) {
-                c.save(); c.clipPath(p)
-                c.drawBitmap(b, null, android.graphics.RectF(0f, 0f, w, h), null)
-                c.restore()
-            } else {
-                txt.textSize = h * 0.4f
-                c.drawText(letter, w / 2, h / 2 + txt.textSize / 3, txt)
-            }
-            c.drawPath(p, line)
-        }
+    private fun column(center: Boolean = false) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        layoutDirection = View.LAYOUT_DIRECTION_LTR
+        if (center) gravity = Gravity.CENTER_HORIZONTAL
+    }
+    private fun line() = LinearLayout(this).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        layoutDirection = View.LAYOUT_DIRECTION_LTR
+    }
+    private fun oneLine(v: TextView) = v.apply {
+        maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
     }
 
-    // لافتة بجناحين لأفضل 3 عوائل
-    private inner class BannerView(
-        ctx: android.content.Context,
-        private val topColor: Int, private val bottomColor: Int,
-        private val edgeColor: Int, private val wingColor: Int,
-        private val ribbon: Boolean
-    ) : LinearLayout(ctx) {
-        private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-        init {
-            orientation = VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            layoutDirection = View.LAYOUT_DIRECTION_LTR
-            setWillNotDraw(false)
-            setPadding(dp(20), dp(6), dp(20), dp(34))
+    // صورة دائرية بإطار ملوّن
+    private fun avatar(f: JSONObject, size: Int, ring: Int): View {
+        val frame = FrameLayout(this).apply {
+            background = shape(Color.WHITE, size).apply { setStroke(dp(2), ring) }
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
         }
-        override fun onDraw(c: android.graphics.Canvas) {
-            val w = width.toFloat(); val h = height.toFloat()
-            val inset = dp(15).toFloat(); val l = inset; val r = w - inset
-            val t0 = dp(26).toFloat(); val pt = dp(28).toFloat()
-            // الجناحان
-            fun wing() {
-                val path = android.graphics.Path().apply {
-                    moveTo(l + dp(4), t0 + dp(10))
-                    quadTo(dp(2).toFloat(), t0 - dp(4), 0f, t0 - dp(20))
-                    quadTo(dp(2).toFloat(), t0 + dp(14), dp(5).toFloat(), t0 + dp(22))
-                    quadTo(dp(1).toFloat(), t0 + dp(30), dp(7).toFloat(), t0 + dp(42))
-                    quadTo(dp(4).toFloat(), t0 + dp(50), l, t0 + dp(54))
-                    close()
-                }
-                p.style = android.graphics.Paint.Style.FILL
-                p.shader = android.graphics.LinearGradient(0f, t0 - dp(20), 0f, t0 + dp(54),
-                    Color.WHITE, wingColor, android.graphics.Shader.TileMode.CLAMP)
-                c.drawPath(path, p); p.shader = null
-                p.style = android.graphics.Paint.Style.STROKE; p.color = edgeColor; p.strokeWidth = dp(1).toFloat()
-                c.drawPath(path, p)
-            }
-            wing()
-            c.save(); c.scale(-1f, 1f, w / 2, 0f); wing(); c.restore()
-            // اللافتة
-            fun banner(inl: Float): android.graphics.Path = android.graphics.Path().apply {
-                moveTo(l + inl, t0 + inl); lineTo(r - inl, t0 + inl)
-                lineTo(r - inl, h - pt - inl); lineTo(w / 2, h - inl * 1.5f)
-                lineTo(l + inl, h - pt - inl); close()
-            }
-            p.style = android.graphics.Paint.Style.FILL
-            p.shader = android.graphics.LinearGradient(0f, t0, 0f, h, topColor, bottomColor,
-                android.graphics.Shader.TileMode.CLAMP)
-            c.drawPath(banner(0f), p); p.shader = null
-            if (ribbon) {
-                p.color = Color.rgb(170, 30, 40)
-                val y0 = h - pt - dp(16)
-                for (side in 0..1) {
-                    val x = if (side == 0) l - dp(2) else r + dp(2)
-                    val d = if (side == 0) 1 else -1
-                    val rp = android.graphics.Path().apply {
-                        moveTo(x, y0); lineTo(x + d * dp(14), y0)
-                        lineTo(x + d * dp(14), y0 + dp(24)); lineTo(x + d * dp(7), y0 + dp(18))
-                        lineTo(x, y0 + dp(24)); close()
-                    }
-                    c.drawPath(rp, p)
-                }
-            }
-            p.style = android.graphics.Paint.Style.STROKE
-            p.color = edgeColor; p.strokeWidth = dp(1).toFloat()
-            c.drawPath(banner(0f), p)
-            p.alpha = 150
-            c.drawPath(banner(dp(5).toFloat()), p)
-            p.alpha = 255
+        val name = f.optString("name", f.optString("display_name", f.optString("username")))
+        frame.addView(text(name.take(1).ifBlank { "♛" }, size / 3f, green, true).apply {
+            gravity = Gravity.CENTER; background = shape(Color.rgb(241, 238, 255), size)
+        }, FrameLayout.LayoutParams(-1, -1))
+        val image = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = shape(Color.TRANSPARENT, size)
+            clipToOutline = true
         }
-    }
-
-    private fun hexAvatar(f: JSONObject, size: Int, stroke: Int): HexView {
-        val v = HexView(this, stroke)
-        val name = f.optString("name", "")
-        if (name.isNotBlank()) v.letter = name.take(1)
+        frame.addView(image, FrameLayout.LayoutParams(-1, -1))
         val url = listOf("avatar", "logo", "image", "avatar_url").map { f.optString(it) }
             .firstOrNull { it.startsWith("http") }
         if (url != null) imageExecutor.execute {
             try {
-                val bmp = android.graphics.BitmapFactory.decodeStream(java.net.URL(url).openStream())
-                runOnUiThread { v.bitmap = bmp }
+                val bmp = java.net.URL(url).openStream().use { android.graphics.BitmapFactory.decodeStream(it) }
+                runOnUiThread { image.setImageBitmap(bmp) }
             } catch (_: Exception) {}
         }
-        v.layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
-        return v
+        return frame
     }
 
     private fun joinFamily(f: JSONObject, button: View) {
@@ -274,58 +206,41 @@ class FamilyActivity : Activity() {
     }
 
     private fun podiumCard(f: JSONObject, rank: Int): View {
-        val card = when (rank) {
-            1 -> BannerView(this, Color.rgb(247, 224, 150), Color.rgb(196, 158, 60),
-                Color.rgb(255, 238, 180), Color.rgb(240, 200, 90), true)
-            2 -> BannerView(this, Color.rgb(165, 205, 255), Color.rgb(90, 130, 235),
-                Color.rgb(205, 228, 255), Color.rgb(160, 205, 255), false)
-            else -> BannerView(this, Color.rgb(228, 154, 110), Color.rgb(172, 98, 62),
-                Color.rgb(245, 195, 155), Color.rgb(240, 190, 150), false)
+        val ring = when (rank) { 1 -> gold; 2 -> Color.rgb(124, 156, 214); else -> Color.rgb(205, 134, 90) }
+        val tint = when (rank) {
+            1 -> Color.rgb(255, 247, 228); 2 -> Color.rgb(239, 244, 255); else -> Color.rgb(253, 241, 234)
         }
-        card.addView(hexAvatar(f, if (rank == 1) 70 else 60, Color.rgb(255, 224, 130)))
-        gap(card, 4)
-        card.addView(text("TOP$rank", 13f, Color.WHITE, true).apply { gravity = Gravity.CENTER })
-        card.addView(text(f.optString("name", "عائلة"), 12f, Color.WHITE, true).apply {
-            gravity = Gravity.CENTER; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
-        })
-        card.addView(text("🔥 " + fmt(scoreOf(f)), 11f, Color.WHITE).apply { gravity = Gravity.CENTER })
-        gap(card, 6)
-        card.addView(TextView(this).apply {
-            text = "+"; textSize = 20f; gravity = Gravity.CENTER; setTextColor(Color.rgb(120, 120, 120))
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.argb(210, 255, 255, 255)) }
-            setOnClickListener { joinFamily(f, this) }
-        }, LinearLayout.LayoutParams(dp(34), dp(34)))
-        return card
+        return column(true).apply {
+            background = shape(tint, 22)
+            setPadding(dp(6), dp(if (rank == 1) 18 else 12), dp(6), dp(12))
+            addView(text(if (rank == 1) "👑" else "#$rank", 16f, ring, true))
+            addView(avatar(f, if (rank == 1) 76 else 62, ring))
+            gap(this, 8)
+            addView(oneLine(text(f.optString("name", "عائلة"), 13f, ink, true)))
+            addView(text("🔥 " + fmt(scoreOf(f)), 12f, muted))
+            gap(this, 8)
+            addView(actionButton("انضمام").apply {
+                textSize = 12f; setPadding(dp(14), dp(7), dp(14), dp(7))
+                setOnClickListener { joinFamily(f, this) }
+            })
+        }
     }
 
     private fun familyRow(f: JSONObject, rank: Int): View {
-        // من اليسار لليمين: زر الانضمام | المعلومات | الشعار | الترتيب
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_LTR
-            setPadding(0, dp(10), 0, dp(10))
-        }
-        row.addView(actionButton("انضم  ＋").apply {
-            background = shape(gold, 22)
-            setPadding(dp(16), dp(8), dp(16), dp(8))
-            setOnClickListener { joinFamily(f, this) }
+        val row = line().apply { background = card(); setPadding(dp(12), dp(12), dp(8), dp(12)) }
+        row.addView(actionButton("انضمام", false).apply {
+            textSize = 12f; setOnClickListener { joinFamily(f, this) }
         })
-        val info = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), 0, dp(10), 0)
-        }
-        info.addView(rightText(f.optString("name", "عائلة"), 15f, ink, true).apply {
-            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
-        })
+        val info = column().apply { setPadding(dp(10), 0, dp(10), 0) }
         val count = f.optInt("members_count", f.optInt("member_count", 0))
         val max = f.optInt("max_members", f.optInt("capacity", 0))
-        info.addView(rightText("عضو: " + count + (if (max > 0) "/$max" else ""), 13f, muted))
-        info.addView(rightText("إجمالي نقاط النزال: " + fmt(scoreOf(f)), 12f, muted))
+        info.addView(oneLine(rightText(f.optString("name", "عائلة"), 15f, ink, true)), LinearLayout.LayoutParams(-1, -2))
+        info.addView(rightText("👥 " + count + (if (max > 0) "/$max" else "") + "   🔥 " + fmt(scoreOf(f)), 12f, muted),
+            LinearLayout.LayoutParams(-1, -2))
         row.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
-        row.addView(hexAvatar(f, 62, gold))
-        row.addView(text(rank.toString(), 16f, muted).apply { gravity = Gravity.CENTER },
-            LinearLayout.LayoutParams(dp(30), -2))
+        row.addView(avatar(f, 54, green))
+        row.addView(text(rank.toString(), 15f, muted, true).apply { gravity = Gravity.CENTER },
+            LinearLayout.LayoutParams(dp(28), -2))
         return row
     }
 
@@ -334,54 +249,49 @@ class FamilyActivity : Activity() {
         val list = listBox ?: return
         podium.removeAllViews(); list.removeAllViews()
         val sorted = sortedFamilies()
-        if (sorted.isEmpty()) {
-            list.addView(rightText("لا توجد عوائل متاحة حالياً", 14f, muted)); return
-        }
-        // من اليسار لليمين: TOP3 ثم TOP1 ثم TOP2 (دائماً ثلاث خانات بعرض متساوٍ)
-        for (idx in listOf(2, 0, 1)) {
-            val lp = LinearLayout.LayoutParams(0, -2, 1f).apply { gravity = Gravity.CENTER_VERTICAL }
-            if (idx < sorted.size) podium.addView(podiumCard(sorted[idx], idx + 1), lp)
-            else podium.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        }
         val q = searchQuery.trim().lowercase()
-        for (i in 3 until sorted.size) {
+        podium.visibility = if (q.isEmpty() && sorted.isNotEmpty()) View.VISIBLE else View.GONE
+        if (q.isEmpty()) for (idx in listOf(2, 0, 1)) {
+            val lp = LinearLayout.LayoutParams(0, -2, 1f).apply {
+                gravity = Gravity.BOTTOM; setMargins(dp(4), 0, dp(4), 0)
+            }
+            podium.addView(if (idx < sorted.size) podiumCard(sorted[idx], idx + 1) else View(this), lp)
+        }
+        var shown = 0
+        for (i in (if (q.isEmpty()) 3 else 0) until sorted.size) {
             val f = sorted[i]
             if (q.isNotEmpty() && !f.optString("name").lowercase().contains(q) &&
                 !f.optString("family_code").lowercase().contains(q)) continue
-            list.addView(familyRow(f, i + 1))
-            list.addView(View(this).apply { setBackgroundColor(Color.rgb(238, 238, 238)) },
-                LinearLayout.LayoutParams(-1, dp(1)))
+            list.addView(familyRow(f, i + 1), LinearLayout.LayoutParams(-1, -2))
+            gap(list, 10)
+            shown++
         }
+        if (shown == 0 && (q.isNotEmpty() || sorted.isEmpty()))
+            list.addView(text("لا توجد عوائل", 14f, muted).apply { gravity = Gravity.CENTER },
+                LinearLayout.LayoutParams(-1, dp(80)))
     }
 
-    private fun tab(label: String, selected: Boolean, onClick: () -> Unit) = TextView(this).apply {
-        text = label; textSize = 14f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
-        setTextColor(if (selected) Color.WHITE else muted)
-        background = shape(if (selected) gold else Color.rgb(240, 242, 245), 22)
-        setPadding(dp(20), dp(10), dp(20), dp(10))
-        setOnClickListener { onClick() }
-    }
+    private fun tab(label: String, selected: Boolean, onClick: () -> Unit) =
+        text(label, 14f, if (selected) green else muted, true).apply {
+            gravity = Gravity.CENTER
+            background = shape(if (selected) Color.WHITE else Color.TRANSPARENT, 22)
+            elevation = if (selected) dp(2).toFloat() else 0f
+            setOnClickListener { onClick() }
+        }
 
     private fun render(rows: JSONArray) {
         body.removeAllViews()
         val mine = myFamily
         if (mine != null) { renderMine(mine); return }
         allRows = rows
+        searchQuery = ""
 
-        // الصف الأول: البحث (يسار) + العنوان + الشريط البرتقالي (يمين)
-        val titleRow = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_LTR
-        }
         val search = EditText(this).apply {
-            hint = "بحث عن عائلة"; textSize = 14f; maxLines = 1; setSingleLine(true)
+            hint = "🔍  ابحث عن عائلة أو رمزها"; textSize = 14f; setSingleLine(true)
             setHintTextColor(muted); setTextColor(ink)
-            background = null
-            gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            val ic = resources.getDrawable(android.R.drawable.ic_menu_search, null).mutate()
-            ic.setTint(muted)
-            setCompoundDrawablesWithIntrinsicBounds(null, null, ic, null)
-            compoundDrawablePadding = dp(6)
+            background = shape(soft, 26)
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            setPadding(dp(18), 0, dp(18), 0)
             addTextChangedListener(object : android.text.TextWatcher {
                 override fun afterTextChanged(s: android.text.Editable?) {
                     searchQuery = s?.toString() ?: ""; refreshLists()
@@ -390,58 +300,32 @@ class FamilyActivity : Activity() {
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             })
         }
-        titleRow.addView(search, LinearLayout.LayoutParams(0, dp(44), 1f))
-        titleRow.addView(text("قائمة العائلة", 21f, ink, true).apply { setPadding(dp(8), 0, dp(8), 0) })
-        titleRow.addView(View(this).apply { background = shape(gold, 3) }, LinearLayout.LayoutParams(dp(4), dp(24)))
-        body.addView(titleRow)
+        body.addView(search, LinearLayout.LayoutParams(-1, dp(48)))
         gap(body, 12)
 
-        // التبويبات: «هيبة العائلة» أقصى اليمين
-        val tabs = LinearLayout(this).apply {
-            gravity = Gravity.END
-            layoutDirection = View.LAYOUT_DIRECTION_LTR
-        }
+        val tabs = line().apply { background = shape(soft, 26); setPadding(dp(4), dp(4), dp(4), dp(4)) }
         fun rebuildTabs() {
             tabs.removeAllViews()
-            tabs.addView(tab("ترتيب النزال", sortBattle) { sortBattle = true; rebuildTabs(); refreshLists() })
-            tabs.addView(View(this), LinearLayout.LayoutParams(dp(8), 1))
-            tabs.addView(tab("هيبة العائلة", !sortBattle) { sortBattle = false; rebuildTabs(); refreshLists() })
+            tabs.addView(tab("ترتيب النزال", sortBattle) { sortBattle = true; rebuildTabs(); refreshLists() },
+                LinearLayout.LayoutParams(0, dp(40), 1f))
+            tabs.addView(tab("هيبة العائلة", !sortBattle) { sortBattle = false; rebuildTabs(); refreshLists() },
+                LinearLayout.LayoutParams(0, dp(40), 1f))
         }
         rebuildTabs()
         body.addView(tabs, LinearLayout.LayoutParams(-1, -2))
-        gap(body, 14)
+        gap(body, 16)
 
         if (canCreate) {
-            val create = actionButton("＋ إنشاء عائلة").apply { background = shape(gold, 12) }
-            body.addView(create, LinearLayout.LayoutParams(-1, dp(46)))
+            val create = actionButton("＋ إنشاء عائلة")
+            body.addView(create, LinearLayout.LayoutParams(-1, dp(50)))
             create.setOnClickListener { createDialog() }
-            gap(body, 14)
+            gap(body, 16)
         }
-
-        // المنصّة
-        val outer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_LTR
-            background = shape(Color.rgb(253, 247, 238), 20)
-            setPadding(dp(8), dp(10), dp(8), dp(14))
-        }
-        outer.addView(text("‹ المزيد", 12f, muted).apply { setPadding(dp(8), 0, 0, dp(4)) })
-        val podium = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutDirection = View.LAYOUT_DIRECTION_LTR
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        podiumBox = podium
-        outer.addView(podium, LinearLayout.LayoutParams(-1, -2))
-        body.addView(outer, LinearLayout.LayoutParams(-1, -2))
-        gap(body, 8)
-
-        val list = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_LTR
-        }
-        listBox = list
-        body.addView(list, LinearLayout.LayoutParams(-1, -2))
+        podiumBox = line()
+        body.addView(podiumBox, LinearLayout.LayoutParams(-1, -2))
+        gap(body, 16)
+        listBox = column()
+        body.addView(listBox, LinearLayout.LayoutParams(-1, -2))
         refreshLists()
     }
 
@@ -495,23 +379,26 @@ class FamilyActivity : Activity() {
     }
 
     private fun renderMine(f: JSONObject) {
-        body.addView(text("عائلتي", 25f, ink, true))
-        gap(body, 14)
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = shape(Color.WHITE, 18)
-            setPadding(dp(17), dp(17), dp(17), dp(17))
+        val hero = column(true).apply {
+            background = gradient(28)
+            setPadding(dp(18), dp(22), dp(18), dp(18))
         }
-        card.addView(text("♛  " + f.optString("name", "عائلتي"), 21f, ink, true))
-        gap(card, 8)
-        card.addView(text("المستوى: " + f.optInt("level", 1), 14f, muted))
-        card.addView(text("النقاط: " + f.optLong("points", 0), 14f, muted))
+        hero.addView(avatar(f, 88, Color.WHITE))
+        gap(hero, 10)
+        hero.addView(text(f.optString("name", "عائلتي"), 22f, Color.WHITE, true))
         val code = f.optString("family_code")
-        if (code.isNotBlank()) card.addView(text("رمز العائلة: " + code, 14f, muted))
-        body.addView(card, LinearLayout.LayoutParams(-1, -2))
-        gap(body, 17)
-        body.addView(text("أعضاء العائلة", 18f, ink, true))
-        gap(body, 8)
+        if (code.isNotBlank()) hero.addView(text("رمز العائلة: " + code, 13f, Color.argb(220, 255, 255, 255)))
+        gap(hero, 14)
+        val stats = line().apply { background = shape(Color.argb(45, 255, 255, 255), 18); setPadding(0, dp(10), 0, dp(10)) }
+        for ((label, value) in listOf("النقاط" to fmt(f.optLong("points", 0)), "المستوى" to f.optInt("level", 1).toString())) {
+            stats.addView(text(value + "\n" + label, 15f, Color.WHITE, true).apply { gravity = Gravity.CENTER },
+                LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        hero.addView(stats, LinearLayout.LayoutParams(-1, -2))
+        body.addView(hero, LinearLayout.LayoutParams(-1, -2))
+        gap(body, 20)
+        body.addView(rightText("أعضاء العائلة", 18f, ink, true), LinearLayout.LayoutParams(-1, -2))
+        gap(body, 10)
         val familyId = f.optLong("id")
         val myRole = f.optString("role")
         val isOwner = myRole == "owner"
@@ -532,21 +419,15 @@ class FamilyActivity : Activity() {
                 }
                 val name = m.optString("display_name",
                     m.optString("username", m.optString("public_id", "عضو")))
-                val row = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                }
-                row.addView(text("• " + name + " — " + roleLabel, 14f, ink),
-                    LinearLayout.LayoutParams(0, dp(44), 1f))
+                val row = line().apply { background = card(18); setPadding(dp(12), dp(10), dp(12), dp(10)) }
                 val publicId = m.optString("public_id")
                 val canRemoveTarget = isManager && targetRole != "owner" &&
                     (isOwner || targetRole == "member") && publicId.isNotBlank()
                 if (canRemoveTarget) {
                     val remove = actionButton("إزالة", false).apply {
                         textSize = 12f
-                        setPadding(dp(12), dp(7), dp(12), dp(7))
-                        setTextColor(Color.rgb(190, 45, 60))
-                        background = shape(Color.rgb(255, 235, 238), 9)
+                        setTextColor(red)
+                        background = ripple(shape(Color.rgb(255, 237, 240), 26))
                     }
                     remove.setOnClickListener {
                         AlertDialog.Builder(this@FamilyActivity)
@@ -562,20 +443,26 @@ class FamilyActivity : Activity() {
                     }
                     row.addView(remove)
                 }
-                body.addView(row)
-                gap(body, 5)
+                val info = column().apply { setPadding(dp(10), 0, dp(10), 0) }
+                info.addView(oneLine(rightText(name, 15f, ink, true)), LinearLayout.LayoutParams(-1, -2))
+                info.addView(rightText(roleLabel, 12f, if (targetRole == "member") muted else green),
+                    LinearLayout.LayoutParams(-1, -2))
+                row.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
+                row.addView(avatar(m, 46, if (targetRole == "owner") gold else green))
+                body.addView(row, LinearLayout.LayoutParams(-1, -2))
+                gap(body, 8)
             }
         }
         if (isManager && familyId > 0) {
             gap(body, 14)
             val requestsButton = actionButton("طلبات الانضمام", false)
-            body.addView(requestsButton, LinearLayout.LayoutParams(-1, dp(44)))
+            body.addView(requestsButton, LinearLayout.LayoutParams(-1, dp(50)))
             requestsButton.setOnClickListener { showJoinRequests(familyId) }
         }
         if (isOwner && familyId > 0) {
             gap(body, 8)
             val deputyButton = actionButton("إدارة النواب", false)
-            body.addView(deputyButton, LinearLayout.LayoutParams(-1, dp(44)))
+            body.addView(deputyButton, LinearLayout.LayoutParams(-1, dp(50)))
             deputyButton.setOnClickListener {
                 AlertDialog.Builder(this).setTitle("إدارة النواب")
                     .setItems(arrayOf("تعيين نائب", "عزل نائب")) { _, which ->
@@ -588,7 +475,7 @@ class FamilyActivity : Activity() {
             }
             gap(body, 8)
             val transferButton = actionButton("نقل قيادة العائلة", false)
-            body.addView(transferButton, LinearLayout.LayoutParams(-1, dp(44)))
+            body.addView(transferButton, LinearLayout.LayoutParams(-1, dp(50)))
             transferButton.setOnClickListener {
                 promptPublicId("نقل القيادة إلى نائب", "Public ID للنائب") { publicId ->
                     AlertDialog.Builder(this).setTitle("تأكيد نقل القيادة")
@@ -603,14 +490,15 @@ class FamilyActivity : Activity() {
         }
         gap(body, 18)
         val refreshButton = actionButton("تحديث البيانات", false)
-        body.addView(refreshButton, LinearLayout.LayoutParams(-1, dp(46)))
+        body.addView(refreshButton, LinearLayout.LayoutParams(-1, dp(50)))
         refreshButton.setOnClickListener { refresh() }
         gap(body, 10)
+        gap(body, 8)
         val leave = actionButton("مغادرة العائلة", false).apply {
-            setTextColor(Color.rgb(190, 45, 60))
-            background = shape(Color.rgb(255, 235, 238), 12)
+            setTextColor(red)
+            background = ripple(shape(Color.rgb(255, 237, 240), 26))
         }
-        body.addView(leave, LinearLayout.LayoutParams(-1, dp(46)))
+        body.addView(leave, LinearLayout.LayoutParams(-1, dp(50)))
         leave.setOnClickListener {
             AlertDialog.Builder(this)
                 .setTitle("مغادرة العائلة")
@@ -666,7 +554,7 @@ class FamilyActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
-            setBackgroundColor(Color.rgb(248, 250, 248))
+            setBackgroundColor(Color.WHITE)
             // يمنع تداخل المحتوى مع شريط الحالة وأزرار النظام
             setOnApplyWindowInsetsListener { v, insets ->
                 @Suppress("DEPRECATION")
@@ -674,17 +562,15 @@ class FamilyActivity : Activity() {
                 insets
             }
         }
-        val header = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL or Gravity.END
-            layoutDirection = View.LAYOUT_DIRECTION_LTR
-            setPadding(dp(16), dp(4), dp(16), dp(4))
-            background = ColorDrawableCompat.white()
-        }
-        val back = text("›", 34f, ink, false).apply {
+        val header = line().apply { setPadding(dp(12), dp(6), dp(17), dp(6)) }
+        header.addView(View(this), LinearLayout.LayoutParams(dp(42), 1))
+        header.addView(text("العائلة", 19f, ink, true).apply { gravity = Gravity.CENTER },
+            LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(text("›", 30f, ink).apply {
             gravity = Gravity.CENTER
+            background = ripple(shape(soft, 21))
             setOnClickListener { finish() }
-        }
-        header.addView(back, LinearLayout.LayoutParams(dp(42), dp(44)))
+        }, LinearLayout.LayoutParams(dp(42), dp(42)))
         root.addView(header, LinearLayout.LayoutParams(-1, -2))
         val scroll = ScrollView(this).apply { isFillViewport = true }
         body = LinearLayout(this).apply {
@@ -704,11 +590,6 @@ class FamilyActivity : Activity() {
         imageExecutor.shutdown()
         super.onDestroy()
     }
-}
-
-private object ColorDrawableCompat {
-    fun white(): android.graphics.drawable.ColorDrawable =
-        android.graphics.drawable.ColorDrawable(Color.WHITE)
 }
 
 // Trigger the BAK LIVE Android CI build for this family feature branch.
