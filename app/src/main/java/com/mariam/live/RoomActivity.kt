@@ -2265,11 +2265,11 @@ class RoomActivity : Activity() {
     gravity=Gravity.CENTER
      layoutDirection=View.LAYOUT_DIRECTION_RTL
    }
-   if(hostTop) repeat(perRow-minOf(perRow,visibleCount-row*perRow)){line.addView(View(this),LinearLayout.LayoutParams(0,1,1f).apply{setMargins(dp(ROOM_SEAT_HORIZONTAL_MARGIN_DP),0,dp(ROOM_SEAT_HORIZONTAL_MARGIN_DP),0)})}
+   val rowStart=row*perRow
+   val rowCount=minOf(perRow,visibleCount-rowStart)
+   if(hostTop) repeat(perRow-rowCount){line.addView(View(this),LinearLayout.LayoutParams(0,1,1f).apply{setMargins(dp(ROOM_SEAT_HORIZONTAL_MARGIN_DP),0,dp(ROOM_SEAT_HORIZONTAL_MARGIN_DP),0)})}
    for(col in 0 until (if(hostTop)rowCount else perRow)){
     // Keep seat 1 (room owner) on the visual right; server seat numbers remain unchanged.
-     val rowStart=row*perRow
-     val rowCount=minOf(perRow,visibleCount-rowStart)
      val i=rowStart+(rowCount-1-col)
      if(i>=visibleCount) continue
     val seat=visibleSeats.optJSONObject(i)?:JSONObject()
@@ -2995,7 +2995,8 @@ class RoomActivity : Activity() {
 
 
  private fun startScreenShareHeartbeat(){
-  screenShareHeartbeatJob?.cancel()  screenShareHeartbeatJob=scope.launch{
+  screenShareHeartbeatJob?.cancel()
+  screenShareHeartbeatJob=scope.launch{
    while(isActive && screenShareActive && !leaving){
     delay(10000)
     try{
@@ -5992,7 +5993,8 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
     val podiumIndexes=listOf(1,0,2)
     val heights=listOf(196,226,196)
     val ringColors=listOf(Color.rgb(255,196,40),Color.rgb(150,178,232),Color.rgb(218,142,104))
-    val topColors=listOf(Color.rgb(255,230,138),Color.rgb(214,227,255),Color.rgb(255,222,210))    val bottomColors=listOf(Color.rgb(255,249,222),Color.rgb(244,247,255),Color.rgb(255,244,240))
+    val topColors=listOf(Color.rgb(255,230,138),Color.rgb(214,227,255),Color.rgb(255,222,210))
+    val bottomColors=listOf(Color.rgb(255,249,222),Color.rgb(244,247,255),Color.rgb(255,244,240))
     for((slot,index) in podiumIndexes.withIndex()){
      val item=items.getOrNull(index)
      val card=LinearLayout(this@RoomActivity).apply{
@@ -6991,7 +6993,8 @@ class GiftAnimationPlayer(
     private fun trimCache() {
         val all = cacheDir.listFiles { f -> f.isFile && f.name.endsWith(".svga") } ?: return
         var total = 0L
-        for (f in all) total += f.length()        if (total <= GiftPolicy.MAX_CACHE_BYTES) return
+        for (f in all) total += f.length()
+        if (total <= GiftPolicy.MAX_CACHE_BYTES) return
         for (f in all.sortedBy { it.lastModified() }) {
             if (total <= GiftPolicy.MAX_CACHE_BYTES) break
             total -= f.length()
