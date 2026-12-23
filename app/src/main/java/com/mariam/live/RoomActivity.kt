@@ -2260,6 +2260,8 @@ class RoomActivity : Activity() {
   val perRow=if(hostTop)5 else columns
   val rows=(visibleCount+perRow-1)/perRow
   for(row in 0 until rows){
+   val rowStart=row*perRow
+   val rowCount=minOf(perRow,visibleCount-rowStart)
    val line=LinearLayout(this).apply{
     orientation=LinearLayout.HORIZONTAL
     gravity=Gravity.CENTER
@@ -2268,8 +2270,6 @@ class RoomActivity : Activity() {
    if(hostTop) repeat(perRow-minOf(perRow,visibleCount-row*perRow)){line.addView(View(this),LinearLayout.LayoutParams(0,1,1f).apply{setMargins(dp(ROOM_SEAT_HORIZONTAL_MARGIN_DP),0,dp(ROOM_SEAT_HORIZONTAL_MARGIN_DP),0)})}
    for(col in 0 until (if(hostTop)rowCount else perRow)){
     // Keep seat 1 (room owner) on the visual right; server seat numbers remain unchanged.
-     val rowStart=row*perRow
-     val rowCount=minOf(perRow,visibleCount-rowStart)
      val i=rowStart+(rowCount-1-col)
      if(i>=visibleCount) continue
     val seat=visibleSeats.optJSONObject(i)?:JSONObject()
@@ -2995,7 +2995,8 @@ class RoomActivity : Activity() {
 
 
  private fun startScreenShareHeartbeat(){
-  screenShareHeartbeatJob?.cancel()  screenShareHeartbeatJob=scope.launch{
+  screenShareHeartbeatJob?.cancel()
+   screenShareHeartbeatJob=scope.launch{
    while(isActive && screenShareActive && !leaving){
     delay(10000)
     try{
@@ -4993,7 +4994,8 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   }
   dialog.setContentView(root)
   dialog.setOnDismissListener{
-   pageJob?.cancel()   if(dmDialog===dialog)dmDialog=null
+   pageJob?.cancel()
+    if(dmDialog===dialog)dmDialog=null
    dmMarkSeen()
   }
   if(openId.isNotBlank())showChat(openId,openName,openUserId) else showList()
