@@ -2260,10 +2260,10 @@ class RoomActivity : Activity() {
    }
    val lineColumns=if(!hostTop)columns else if(row==0)1 else 4
    if(hostTop && row>0) repeat(4-minOf(4,visibleCount-(1+(row-1)*4))){line.addView(View(this),LinearLayout.LayoutParams(0,1,1f).apply{setMargins(dp(ROOM_SEAT_HORIZONTAL_MARGIN_DP),0,dp(ROOM_SEAT_HORIZONTAL_MARGIN_DP),0)})}
+   val rowStart=if(!hostTop)row*columns else if(row==0)0 else 1+(row-1)*4
+   val rowCount=if(hostTop && row==0)1 else minOf(if(hostTop)4 else columns,visibleCount-rowStart)
    for(col in 0 until (if(hostTop)rowCount else columns)){
     // Keep seat 1 (room owner) on the visual right; server seat numbers remain unchanged.
-     val rowStart=if(!hostTop)row*columns else if(row==0)0 else 1+(row-1)*4
-     val rowCount=if(hostTop && row==0)1 else minOf(if(hostTop)4 else columns,visibleCount-rowStart)
      val i=rowStart+(rowCount-1-col)
      if(i>=visibleCount) continue
     val seat=visibleSeats.optJSONObject(i)?:JSONObject()
@@ -3994,7 +3994,8 @@ private suspend fun loadSvipPublicProfile(userId:String){
   }
 
   private fun showRoomModerationList(){
-   if(!isOwner)return   scope.launch{
+   if(!isOwner)return
+   scope.launch{
     try{
      val response=withContext(Dispatchers.IO){AuthApi.get("/api/voice-rooms/$roomId/moderation",authToken)}
      if(response.status !in 200..299)throw Exception(response.body.optString("error","تعذر تحميل قائمة القيود"))
@@ -4993,7 +4994,8 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
    dmMarkSeen()
   }
   if(openId.isNotBlank())showChat(openId,openName,openUserId) else showList()
-  dialog.show()  dialog.window?.apply{
+  dialog.show()
+  dialog.window?.apply{
    setBackgroundDrawableResource(android.R.color.transparent)
    setLayout(-1,(resources.displayMetrics.heightPixels*0.5f).toInt())
    setGravity(Gravity.BOTTOM)
@@ -5992,7 +5994,8 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
      val item=items.getOrNull(index)
      val card=LinearLayout(this@RoomActivity).apply{
       orientation=LinearLayout.VERTICAL
-      gravity=Gravity.CENTER_HORIZONTAL      setPadding(px(4),px(14),px(4),px(10))
+      gravity=Gravity.CENTER_HORIZONTAL
+      setPadding(px(4),px(14),px(4),px(10))
       background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(topColors[index],bottomColors[index])).apply{cornerRadius=px(16).toFloat()}
      }
      if(item!=null){
