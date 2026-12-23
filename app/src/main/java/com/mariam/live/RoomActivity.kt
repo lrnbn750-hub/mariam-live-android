@@ -2148,11 +2148,12 @@ class RoomActivity : Activity() {
      (0 until seats.length()).mapNotNull{seats.optJSONObject(it)}
       .firstOrNull{it.optString("user_id")==currentUserId}?.optBoolean("is_muted",false)==true
     }
-    if(!isOwner && connected && (mySeatMuted || !isSeated) && microphoneEnabled){
+    // Ignore a transient stale seat snapshot after claiming a seat; only an explicit server mute may mute the publisher here.
+    if(!isOwner && connected && mySeatMuted && microphoneEnabled){
      microphoneEnabled=false
      try{room.localParticipant.setMicrophoneEnabled(false)}catch(_:Exception){}
      refreshMicControl()
-     status.text=if(mySeatMuted)"تم كتم صوتك من إدارة الغرفة" else "تم إنزالك من المقعد؛ أنت الآن مستمع"
+     status.text="تم كتم صوتك من إدارة الغرفة"
     }
     // Owner identity comes from the room record, never from seat 1.
     // This keeps the creator's profile visible even after they leave the room or seat.
