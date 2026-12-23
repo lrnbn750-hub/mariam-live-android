@@ -2261,10 +2261,10 @@ class RoomActivity : Activity() {
    }
    val lineColumns=if(!hostTop)columns else if(row==0)1 else 4
    if(hostTop && row>0) repeat(4-minOf(4,visibleCount-(1+(row-1)*4))){line.addView(View(this),LinearLayout.LayoutParams(0,1,1f).apply{setMargins(dp(ROOM_SEAT_HORIZONTAL_MARGIN_DP),0,dp(ROOM_SEAT_HORIZONTAL_MARGIN_DP),0)})}
-   for(col in 0 until (if(hostTop)rowCount else columns)){
+   val rowStart=if(!hostTop)row*columns else if(row==0)0 else 1+(row-1)*4
+   val rowCount=if(hostTop && row==0)1 else minOf(if(hostTop)4 else columns,visibleCount-rowStart)
+   for(col in 0 until rowCount){
     // Keep seat 1 (room owner) on the visual right; server seat numbers remain unchanged.
-     val rowStart=if(!hostTop)row*columns else if(row==0)0 else 1+(row-1)*4
-     val rowCount=if(hostTop && row==0)1 else minOf(if(hostTop)4 else columns,visibleCount-rowStart)
      val i=rowStart+(rowCount-1-col)
      if(i>=visibleCount) continue
     val seat=visibleSeats.optJSONObject(i)?:JSONObject()
