@@ -101,6 +101,7 @@ class RoomActivity : Activity() {
  private lateinit var room: Room
  private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main)
  private var connected=false; private var leaving=false; private var microphoneEnabled=true; private var isSeated=false
+ private var missingSeatSnapshots=0
  private var canPublishVideo=false; private var cameraEnabled=false
  private var screenShareActive=false
  private var screenShareHeartbeatJob:Job?=null
@@ -2139,6 +2140,7 @@ class RoomActivity : Activity() {
      if(backgroundUrl.isBlank())applyAudioRoomBackdrop() else applyRoomBackground(backgroundUrl)
     }
     isSeated=if(roomMode=="camera") (0 until cameraSeats.length()).any{cameraSeats.optJSONObject(it)?.optString("user_id")==currentUserId&&currentUserId.isNotBlank()} else (0 until seats.length()).any{seats.optJSONObject(it)?.optString("user_id")==currentUserId&&currentUserId.isNotBlank()}
+     if(isSeated)missingSeatSnapshots=0 else missingSeatSnapshots++
     // Enforce server moderation on the local publisher as soon as the seat snapshot changes.
     // A database mute alone does not stop an already-published LiveKit microphone track.
     val mySeatMuted=if(roomMode=="camera"){
@@ -2148,8 +2150,8 @@ class RoomActivity : Activity() {
      (0 until seats.length()).mapNotNull{seats.optJSONObject(it)}
       .firstOrNull{it.optString("user_id")==currentUserId}?.optBoolean("is_muted",false)==true
     }
-    // Ignore a transient stale seat snapshot after claiming a seat; only an explicit server mute may mute the publisher here.
-    if(!isOwner && connected && mySeatMuted && microphoneEnabled){
+    // Ignore one stale seat snapshot after claiming; stop publishing after two confirmed missing-seat snapshots.
+    if(!isOwner && connected && (mySeatMuted || missingSeatSnapshots>=2) && microphoneEnabled){
      microphoneEnabled=false
      try{room.localParticipant.setMicrophoneEnabled(false)}catch(_:Exception){}
      refreshMicControl()
