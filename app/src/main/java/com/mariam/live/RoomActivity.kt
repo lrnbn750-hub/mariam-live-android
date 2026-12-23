@@ -4143,7 +4143,25 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
     val response=withContext(Dispatchers.IO){AuthApi.get("/api/users/$uid",authToken)}
     if(response.status !in 200..299)throw Exception(response.body.optString("error","تعذر تحميل معلومات صاحب الغرفة"))
     val owner=response.body.optJSONObject("user")?:response.body.optJSONObject("profile")?:response.body
-    showRoomInfoSheet(owner)
+    // The user profile endpoint may omit family membership. The room seats
+    // endpoint includes the authoritative room-owner snapshot with family data.
+    val mergedOwner=JSONObject(owner.toString())
+    val seatsResponse=withContext(Dispatchers.IO){
+     AuthApi.get("/api/voice-rooms/$roomId/seats",authToken)
+    }
+    if(seatsResponse.status in 200..299){
+     val roomOwner=seatsResponse.body.optJSONObject("owner")
+     if(roomOwner!=null && roomOwner.optString("user_id")==uid){
+      for(key in listOf("family_name","family_role","family_id","is_family_owner")){
+       if(roomOwner.has(key) && roomOwner.opt(key)!=JSONObject.NULL){
+        mergedOwner.put(key,roomOwner.opt(key))
+       }
+      }
+      val familyObject=roomOwner.optJSONObject("family")?:roomOwner.optJSONObject("family_info")
+      if(familyObject!=null)mergedOwner.put("family",familyObject)
+     }
+    }
+    showRoomInfoSheet(mergedOwner)
    }catch(e:Exception){
     Toast.makeText(this@RoomActivity,e.message?:"تعذر تحميل معلومات الغرفة",Toast.LENGTH_SHORT).show()
    }
