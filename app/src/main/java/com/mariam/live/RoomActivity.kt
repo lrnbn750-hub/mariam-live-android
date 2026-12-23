@@ -3084,10 +3084,33 @@ class RoomActivity : Activity() {
     canPublishVideo=r.body.optBoolean("canPublishVideo",false)
     cameraEnabled=false
     refreshCameraControl()
-    microphoneEnabled=r.body.optBoolean("canPublish",false)
-    room.localParticipant.setMicrophoneEnabled(microphoneEnabled)
-    android.util.Log.i("BAK_VOICE_PERF","mic_ready_total_ms=${android.os.SystemClock.elapsedRealtime()-connectStartedAt}")
+    // Mark the room connected before publishing audio. Publishing immediately
+    // after connect() but before the local connection state is committed can leave
+    // the participant seated with no active microphone until the user toggles mute.
     connected=true
+    microphoneEnabled=r.body.optBoolean("canPublish",false) &&
+     checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED
+    try{
+     room.localParticipant.setMicrophoneEnabled(microphoneEnabled)
+     if(microphoneEnabled){
+      // Re-assert once after the LiveKit connection settles; this is idempotent
+      // and avoids the first-publish race seen when joining a seat.
+      delay(250)
+      if(connected && microphoneEnabled)room.localParticipant.setMicrophoneEnabled(true)
+     }
+    }catch(micError:Exception){
+     android.util.Log.e("BAK_VOICE","Initial microphone publish failed; retrying",micError)
+     if(microphoneEnabled && connected){
+      delay(350)
+      try{room.localParticipant.setMicrophoneEnabled(true)}
+      catch(retryError:Exception){
+       microphoneEnabled=false
+       android.util.Log.e("BAK_VOICE","Microphone publish retry failed",retryError)
+      }
+     }
+    }
+    refreshMicControl()
+    android.util.Log.i("BAK_VOICE_PERF","mic_ready_total_ms=${android.os.SystemClock.elapsedRealtime()-connectStartedAt}")
     try {
      val service=Intent(this@RoomActivity,VoiceForegroundService::class.java).apply {
       putExtra(VoiceForegroundService.EXTRA_ROOM_ID,roomId)
