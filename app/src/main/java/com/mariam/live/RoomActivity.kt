@@ -4276,8 +4276,15 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
    box.addView(label(text,16f,grayText).apply{gravity=Gravity.START or Gravity.CENTER_VERTICAL;maxLines=1
     ellipsize=android.text.TextUtils.TruncateAt.END;textDirection=View.TEXT_DIRECTION_RTL},LinearLayout.LayoutParams(-2,-2))
   }
+  val familyObject=owner.optJSONObject("family")?:owner.optJSONObject("family_info")
+   ?:owner.optJSONObject("family_data")?:owner.optJSONObject("family_membership")
   val family=owner.optString("family_name").takeIf{it.isNotBlank()&&it!="null"}
-   ?:owner.optString("family").takeIf{it.isNotBlank()&&it!="null"}
+   ?:owner.optString("familyName").takeIf{it.isNotBlank()&&it!="null"}
+   ?:familyObject?.optString("name")?.takeIf{it.isNotBlank()&&it!="null"}
+   ?:familyObject?.optString("family_name")?.takeIf{it.isNotBlank()&&it!="null"}
+   ?:owner.optJSONObject("data")?.optJSONObject("family")?.optString("name")?.takeIf{it.isNotBlank()&&it!="null"}
+  val familyRole=(owner.optString("family_role").ifBlank{owner.optString("familyRole")}.ifBlank{owner.optString("role")}.ifBlank{familyObject?.optString("role").orEmpty()}).lowercase()
+  val isFamilyLeader=owner.optBoolean("is_family_owner")||owner.optBoolean("is_family_leader")||owner.optBoolean("family_owner")||familyObject?.optBoolean("is_owner")==true||familyObject?.optBoolean("is_leader")==true||familyRole in listOf("owner","leader","founder","admin","captain","قائد","مؤسس","مالك")
   // level: plain "Lv.N" followed by a small gem emblem (as in the reference)
   infoRow("مستوى الغرفة",true,false){box->
    box.addView(label("Lv.$level",22f,Color.rgb(40,40,46)).apply{gravity=Gravity.CENTER_VERTICAL;includeFontPadding=false},
@@ -4291,12 +4298,33 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   }
   infoRow("العائلة",true,true){box->
    if(family==null)plainValue(box,"غير منضم إلى عائلة")
-   else box.addView(TextView(this).apply{
-    text=family;textSize=14f;gravity=Gravity.CENTER;setTextColor(Color.WHITE)
-    typeface=android.graphics.Typeface.DEFAULT_BOLD;maxLines=1;setPadding(dp(26),0,dp(26),0)
-    background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-     intArrayOf(Color.rgb(112,128,212),Color.rgb(150,160,232))).apply{cornerRadius=dp(6).toFloat()}
-   },LinearLayout.LayoutParams(-2,dp(30)))
+   else {
+    val ribbon=LinearLayout(this).apply{
+     orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_LTR
+     setPadding(dp(7),dp(4),dp(12),dp(4))
+     background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+      intArrayOf(Color.rgb(255,220,151),Color.rgb(224,137,66),Color.rgb(174,76,57))).apply{
+       cornerRadius=dp(7).toFloat();setStroke(dp(1),Color.rgb(205,151,75))
+      }
+     elevation=dp(2).toFloat()
+    }
+    ribbon.addView(TextView(this).apply{
+     text="♛";textSize=18f;gravity=Gravity.CENTER;setTextColor(Color.rgb(255,246,211))
+     background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.rgb(139,62,48));setStroke(dp(1),Color.rgb(255,221,150))}
+    },LinearLayout.LayoutParams(dp(27),dp(27)).apply{marginEnd=dp(7)})
+    val familyText=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER_VERTICAL}
+    familyText.addView(TextView(this).apply{
+     text=family;textSize=13f;gravity=Gravity.CENTER_VERTICAL;setTextColor(Color.WHITE)
+     typeface=android.graphics.Typeface.create("sans-serif-condensed",android.graphics.Typeface.BOLD)
+     maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END
+    },LinearLayout.LayoutParams(-2,-2))
+    if(isFamilyLeader)familyText.addView(TextView(this).apply{
+     text="قائد العائلة";textSize=9f;gravity=Gravity.CENTER_VERTICAL;setTextColor(Color.rgb(255,239,207))
+     typeface=android.graphics.Typeface.DEFAULT_BOLD;maxLines=1
+    },LinearLayout.LayoutParams(-2,-2))
+    ribbon.addView(familyText,LinearLayout.LayoutParams(-2,-2))
+    box.addView(ribbon,LinearLayout.LayoutParams(-2,dp(if(isFamilyLeader)40 else 34)))
+   }
   }
   infoRow("علامة",false,false){box->plainValue(box,"دون علامة")}
   infoRow("موضوع",false,false){box->plainValue(box,roomTitle)}
