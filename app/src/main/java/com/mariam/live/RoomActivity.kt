@@ -330,7 +330,7 @@ class RoomActivity : Activity() {
    },LinearLayout.LayoutParams(-2,-2))
   }.also{ it.minimumHeight=h }
  }
- private fun defaultBackdrop():Drawable=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(Color.rgb(52,60,76),Color.rgb(28,32,44),Color.rgb(10,12,18)))
+ private fun defaultBackdrop():Drawable=DuskBackdrop()
  private fun glassBg(alpha:Int=110,radius:Int=22,strokeAlpha:Int=60)=GradientDrawable().apply{
   setColor(Color.argb(alpha/3,255,255,255));cornerRadius=dp(radius).toFloat();setStroke(dp(1),Color.argb(strokeAlpha,255,255,255))
  }
@@ -997,8 +997,7 @@ class RoomActivity : Activity() {
   val screenHeight=resources.displayMetrics.heightPixels.toFloat()
   when(event.actionMasked){
    MotionEvent.ACTION_DOWN->{
-    dismissComposerFromOutsideTap(event.rawX,event.rawY)
-    swipeDownX=event.rawX
+    dismissComposerFromOutsideTap(event.rawX,event.rawY)    swipeDownX=event.rawX
     swipeDownY=event.rawY
     // Room switching is allowed only when the gesture starts above the chat panel.
     // A touch that starts on a comment is always owned by the chat ScrollView.
@@ -1997,8 +1996,7 @@ class RoomActivity : Activity() {
  private fun loadIdentity(){
   // Each identity request applies its result as soon as it arrives. Nothing waits for the slowest one
   // (/api/inventory used to hold back the seats, chat and members for the whole room).
-  val prefs=getSharedPreferences("MariamLive",MODE_PRIVATE)
-  val key=authToken.takeLast(16)
+  val prefs=getSharedPreferences("MariamLive",MODE_PRIVATE)  val key=authToken.takeLast(16)
   fun refreshChatIdentity(){
    if(roomDataStarted){lastRenderedChatSignature="";loadRoomMessages()}  }
   scope.launch{
@@ -2193,7 +2191,8 @@ class RoomActivity : Activity() {
  private fun applyAudioRoomBackdrop(){
   loadedBackgroundUrl="__fixed_audio_backdrop__"
   roomBackgroundView.scaleType=ImageView.ScaleType.CENTER_CROP
-  roomBackgroundView.setImageResource(R.drawable.bg_voice_room_gold)
+  roomBackgroundView.setImageDrawable(null)
+  roomBackgroundView.background=defaultBackdrop()
  }
 
  private fun applyRoomBackground(url:String){
@@ -2261,10 +2260,10 @@ class RoomActivity : Activity() {
    }
    val lineColumns=if(!hostTop)columns else if(row==0)1 else 4
    if(hostTop && row>0) repeat(4-minOf(4,visibleCount-(1+(row-1)*4))){line.addView(View(this),LinearLayout.LayoutParams(0,1,1f).apply{setMargins(dp(ROOM_SEAT_HORIZONTAL_MARGIN_DP),0,dp(ROOM_SEAT_HORIZONTAL_MARGIN_DP),0)})}
-   val rowStart=if(!hostTop)row*columns else if(row==0)0 else 1+(row-1)*4
-   val rowCount=if(hostTop && row==0)1 else minOf(if(hostTop)4 else columns,visibleCount-rowStart)
-   for(col in 0 until rowCount){
+   for(col in 0 until (if(hostTop)rowCount else columns)){
     // Keep seat 1 (room owner) on the visual right; server seat numbers remain unchanged.
+     val rowStart=if(!hostTop)row*columns else if(row==0)0 else 1+(row-1)*4
+     val rowCount=if(hostTop && row==0)1 else minOf(if(hostTop)4 else columns,visibleCount-rowStart)
      val i=rowStart+(rowCount-1-col)
      if(i>=visibleCount) continue
     val seat=visibleSeats.optJSONObject(i)?:JSONObject()
@@ -2996,8 +2995,7 @@ class RoomActivity : Activity() {
     delay(10000)
     try{
      val response=withContext(Dispatchers.IO){
-      AuthApi.post("/api/voice-rooms/$roomId/screen-share/heartbeat",JSONObject(),authToken)
-     }
+      AuthApi.post("/api/voice-rooms/$roomId/screen-share/heartbeat",JSONObject(),authToken)     }
      if(response.status !in 200..299){
       android.util.Log.w("BAK_SCREEN_SHARE","heartbeat rejected: HTTP ${response.status}")
       try{room.localParticipant.setScreenShareEnabled(false)}catch(e:Exception){
@@ -3996,8 +3994,7 @@ private suspend fun loadSvipPublicProfile(userId:String){
   }
 
   private fun showRoomModerationList(){
-   if(!isOwner)return
-   scope.launch{
+   if(!isOwner)return   scope.launch{
     try{
      val response=withContext(Dispatchers.IO){AuthApi.get("/api/voice-rooms/$roomId/moderation",authToken)}
      if(response.status !in 200..299)throw Exception(response.body.optString("error","تعذر تحميل قائمة القيود"))
@@ -4996,8 +4993,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
    dmMarkSeen()
   }
   if(openId.isNotBlank())showChat(openId,openName,openUserId) else showList()
-  dialog.show()
-  dialog.window?.apply{
+  dialog.show()  dialog.window?.apply{
    setBackgroundDrawableResource(android.R.color.transparent)
    setLayout(-1,(resources.displayMetrics.heightPixels*0.5f).toInt())
    setGravity(Gravity.BOTTOM)
@@ -5996,8 +5992,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
      val item=items.getOrNull(index)
      val card=LinearLayout(this@RoomActivity).apply{
       orientation=LinearLayout.VERTICAL
-      gravity=Gravity.CENTER_HORIZONTAL
-      setPadding(px(4),px(14),px(4),px(10))
+      gravity=Gravity.CENTER_HORIZONTAL      setPadding(px(4),px(14),px(4),px(10))
       background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(topColors[index],bottomColors[index])).apply{cornerRadius=px(16).toFloat()}
      }
      if(item!=null){
@@ -6996,8 +6991,7 @@ class GiftAnimationPlayer(
 
     // ------------------------------------------------------------------ decode + play
 
-    private suspend fun decode(file: File, key: String): SVGAVideoEntity =        suspendCancellableCoroutine { cont ->
-            try {
+    private suspend fun decode(file: File, key: String): SVGAVideoEntity =        suspendCancellableCoroutine { cont ->            try {
                 val stream = BufferedInputStream(FileInputStream(file))
                 SVGAParser(appContext).decodeFromInputStream(
                     stream,
@@ -7587,4 +7581,59 @@ private class RoomSofaView(context:android.content.Context,private val locked:Bo
   }
   c.restore()
  }
+}
+
+/** خلفية غروب مع ظل قباب ومآذن، مرسومة بالكود. */
+private class DuskBackdrop:Drawable(){
+ private val p=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+ override fun draw(c:android.graphics.Canvas){
+  val w=bounds.width().toFloat()
+  val h=bounds.height().toFloat()
+  p.shader=android.graphics.LinearGradient(0f,0f,0f,h,
+   intArrayOf(Color.rgb(138,121,128),Color.rgb(154,126,130),Color.rgb(176,134,128),Color.rgb(92,76,92)),
+   floatArrayOf(0f,0.4f,0.72f,1f),android.graphics.Shader.TileMode.CLAMP)
+  c.drawRect(0f,0f,w,h,p)
+  p.shader=null
+  // كل القياسات من عرض الشاشة حتى لا يتمدد الشكل
+  val u=w/100f
+  fun rect(l:Float,t:Float,r:Float,color:Int){p.color=color;c.drawRect(l*u,h-t*u,r*u,h,p)}
+  fun dome(x:Float,base:Float,r:Float,color:Int){
+   val y=h-base*u
+   val path=android.graphics.Path().apply{
+    moveTo((x-r*0.8f)*u,y)
+    cubicTo((x-r*1.35f)*u,y-r*0.9f*u,(x-r*0.25f)*u,y-r*1.35f*u,x*u,y-r*1.9f*u)
+    cubicTo((x+r*0.25f)*u,y-r*1.35f*u,(x+r*1.35f)*u,y-r*0.9f*u,(x+r*0.8f)*u,y)
+    close()
+   }
+   p.color=color;c.drawPath(path,p)
+   c.drawRect((x-0.25f)*u,y-(r*1.9f+4f)*u,(x+0.25f)*u,y-r*1.7f*u,p)
+  }
+  val far=Color.rgb(84,70,88)
+  val near=Color.rgb(58,48,66)
+  // المآذن
+  for(x in floatArrayOf(6f,17f,47f,86f)){
+   val top=if(x==6f||x==86f)62f else 48f
+   rect(x-1.3f,top,x+1.3f,far)
+   rect(x-2.2f,top*0.66f,x+2.2f,far)
+   dome(x,top,2.4f,far)
+  }
+  // القبة الرئيسية وجوانبها
+  rect(17f,30f,47f,near)
+  rect(24f,39f,40f,near)
+  dome(32f,39f,12f,near)
+  dome(21f,30f,4.5f,near)
+  dome(43f,30f,4.5f,near)
+  rect(0f,13f,100f,near)
+  // الأقواس
+  p.color=far
+  for(x in floatArrayOf(22f,32f,42f)){
+   val half=if(x==32f)4.5f else 2.8f
+   val tall=if(x==32f)20f else 13f
+   c.drawRoundRect((x-half)*u,h-(13f+tall)*u,(x+half)*u,h-13f*u,half*u,half*u,p)
+  }
+ }
+ override fun setAlpha(alpha:Int){p.alpha=alpha}
+ override fun setColorFilter(filter:android.graphics.ColorFilter?){p.colorFilter=filter}
+ @Deprecated("Deprecated in Java")
+ override fun getOpacity():Int=android.graphics.PixelFormat.OPAQUE
 }
