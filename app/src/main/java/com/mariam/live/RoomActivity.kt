@@ -2267,13 +2267,13 @@ class RoomActivity : Activity() {
     gravity=Gravity.CENTER
      layoutDirection=View.LAYOUT_DIRECTION_RTL
    }
-   if(hostTop) repeat(perRow-minOf(perRow,visibleCount-row*perRow)){line.addView(View(this),LinearLayout.LayoutParams(0,1,1f).apply{setMargins(dp(ROOM_SEAT_HORIZONTAL_MARGIN_DP),0,dp(ROOM_SEAT_HORIZONTAL_MARGIN_DP),0)})}
-   for(col in 0 until (if(hostTop)rowCount else perRow)){
+   val rowStart=row*perRow
+   val rowCount=minOf(perRow,visibleCount-rowStart)
+   if(hostTop) repeat(perRow-rowCount){line.addView(View(this),LinearLayout.LayoutParams(0,1,1f).apply{setMargins(dp(ROOM_SEAT_HORIZONTAL_MARGIN_DP),0,dp(ROOM_SEAT_HORIZONTAL_MARGIN_DP),0)})}
+   for(col in 0 until rowCount){
     // Keep seat 1 (room owner) on the visual right; server seat numbers remain unchanged.
-     val rowStart=row*perRow
-     val rowCount=minOf(perRow,visibleCount-rowStart)
      val i=rowStart+(rowCount-1-col)
-     if(i>=visibleCount) continue
+     if(i<0||i>=visibleCount) continue
     val seat=visibleSeats.optJSONObject(i)?:JSONObject()
     val seatNumber=seat.optInt("seat_number",i+1)
     val uid=seat.optString("user_id").takeIf{it.isNotBlank()&&it!="null"}
