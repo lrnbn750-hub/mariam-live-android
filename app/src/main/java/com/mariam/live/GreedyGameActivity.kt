@@ -250,7 +250,11 @@ class GreedyGameActivity : Activity() {
             if (last != null) remember(last)
         } else if (last != null && number > seen && !spinning) {
             seen = number
-            if (!last.has("stake")) last.put("stake", previousTotal)
+            // Keep the finished-round result consistent with the total that was
+            // actually displayed to this player before the round changed.
+            // The result endpoint's stake can be out of sync with per-option
+            // my_stake snapshots, so use one source for both UI locations.
+            last.put("stake", previousTotal)
             spin(last)
         }
         paintHistory(state)
