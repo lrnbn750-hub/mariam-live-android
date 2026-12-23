@@ -997,7 +997,8 @@ class RoomActivity : Activity() {
   val screenHeight=resources.displayMetrics.heightPixels.toFloat()
   when(event.actionMasked){
    MotionEvent.ACTION_DOWN->{
-    dismissComposerFromOutsideTap(event.rawX,event.rawY)    swipeDownX=event.rawX
+    dismissComposerFromOutsideTap(event.rawX,event.rawY)
+    swipeDownX=event.rawX
     swipeDownY=event.rawY
     // Room switching is allowed only when the gesture starts above the chat panel.
     // A touch that starts on a comment is always owned by the chat ScrollView.
@@ -1996,7 +1997,8 @@ class RoomActivity : Activity() {
  private fun loadIdentity(){
   // Each identity request applies its result as soon as it arrives. Nothing waits for the slowest one
   // (/api/inventory used to hold back the seats, chat and members for the whole room).
-  val prefs=getSharedPreferences("MariamLive",MODE_PRIVATE)  val key=authToken.takeLast(16)
+  val prefs=getSharedPreferences("MariamLive",MODE_PRIVATE)
+  val key=authToken.takeLast(16)
   fun refreshChatIdentity(){
    if(roomDataStarted){lastRenderedChatSignature="";loadRoomMessages()}  }
   scope.launch{
