@@ -31,6 +31,10 @@ class GreedyGameActivity : Activity() {
     private var lit = -1
     private var spinning = false
     private var sending = false
+    private var pendingBets = 0
+    // Optimistic stakes stay visible while their requests are in flight, even if
+    // the periodic state poll returns before the server has processed them.
+    private val pendingMine = mutableMapOf<Pair<Long, Long>, Long>()
     private var loading = false
     private var active = false
     private var ticks = 0
@@ -231,7 +235,12 @@ class GreedyGameActivity : Activity() {
         statusView.text = if (open) "اختر القيمة ثم اضغط على الفانوس" else "بانتظار الجولة التالية"
         val array = state.optJSONArray("options")
         options = (0 until minOf(array?.length() ?: 0, 8)).mapNotNull { array?.optJSONObject(it) }
-        options.forEach { if (it.has("my_stake")) mine[it.optLong("id")] = it.optLong("my_stake") }
+        options.forEach {
+            if (it.has("my_stake")) {
+                val optionId = it.optLong("id")
+                mine[optionId] = it.optLong("my_stake") + (pendingMine[roundId to optionId] ?: 0L)
+            }
+        }
         paintTotal()
 
         val last = state.optJSONObject("last_result")
@@ -314,13 +323,25 @@ class GreedyGameActivity : Activity() {
     }
 
     private fun choose(option: JSONObject) {
-        if (!open || sending || spinning || System.currentTimeMillis() >= endsAt) return
-        sending = true
+        if (!open || spinning || System.currentTimeMillis() >= endsAt) return
+
         val id = option.optLong("id")
         val round = roundId
         val amount = points.toLong()
+        val key = round to id
         val payload = JSONObject().put("option_id", id).put("points", points)
             .put("request_key", UUID.randomUUID().toString())
+
+        // Count every tap immediately. Network calls are queued on the single
+        // background executor, so the server receives them in tap order.
+        pendingBets++
+        pendingMine[key] = (pendingMine[key] ?: 0L) + amount
+        mine[id] = (mine[id] ?: 0L) + amount
+        sending = true
+        paintTotal()
+        statusView.text = "جارٍ تسجيل المشاركات..."
+        statusView.setTextColor(muted)
+
         io.execute {
             var accepted = false
             val message = try {
@@ -331,15 +352,33 @@ class GreedyGameActivity : Activity() {
                 "لم يصل تأكيد، تحقق من رصيدك"
             }
             runOnUiThread {
-                sending = false
+                pendingBets = (pendingBets - 1).coerceAtLeast(0)
+                val remainingForOption = ((pendingMine[key] ?: 0L) - amount).coerceAtLeast(0L)
+                if (remainingForOption == 0L) pendingMine.remove(key)
+                else pendingMine[key] = remainingForOption
+
+                if (!accepted && round == roundId) {
+                    mine[id] = ((mine[id] ?: 0L) - amount).coerceAtLeast(0L)
+                    if (mine[id] == 0L) mine.remove(id)
+                }
+                sending = pendingBets > 0
                 if (!active) return@runOnUiThread
-                if (accepted && round == roundId) mine[id] = (mine[id] ?: 0L) + amount
+
                 paintTotal()
-                // لا نظهر رسالة منبثقة بعد تسجيل الرهان حتى لا تقاطع اللعب.
-                statusView.text = if (accepted) "اختر القيمة ثم اضغط على الفانوس" else message
-                statusView.setTextColor(if (accepted) muted else coral)
-                loadState()
-                loadWallet()
+                if (!accepted) {
+                    statusView.text = message
+                    statusView.setTextColor(coral)
+                } else if (pendingBets == 0) {
+                    statusView.text = "اختر القيمة ثم اضغط على الفانوس"
+                    statusView.setTextColor(muted)
+                }
+
+                // Refresh authoritative totals once after the queued taps finish,
+                // not after every tap (which used to slow down the next selection).
+                if (pendingBets == 0) {
+                    loadState()
+                    loadWallet()
+                }
             }
         }
     }
@@ -472,9 +511,13 @@ class GreedyGameActivity : Activity() {
         }
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
-            if (event.action == MotionEvent.ACTION_UP) options.forEachIndexed { i, option ->
-                val p = center(i)
-                if (hypot(event.x - p.x, event.y - p.y) <= width * .115f) choose(option)
+            if (event.action == MotionEvent.ACTION_UP) {
+                val hit = options.firstOrNull { option ->
+                    val index = options.indexOf(option)
+                    val p = center(index)
+                    hypot(event.x - p.x, event.y - p.y) <= width * .115f
+                }
+                if (hit != null) choose(hit)
             }
             return true
         }
