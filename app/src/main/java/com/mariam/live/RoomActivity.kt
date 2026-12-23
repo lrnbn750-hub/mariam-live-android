@@ -137,7 +137,6 @@ class RoomActivity : Activity() {
  private lateinit var roomBackgroundFillView:ImageView
  private lateinit var ownerAvatarView:ImageView
  private lateinit var ownerNameView:TextView
- private lateinit var ownerFamilyView:TextView
  private lateinit var ownerIdView:TextView
  private var ownerProfileRequestedForUser=""
  private var roomOwnerUserId=""
@@ -1093,16 +1092,6 @@ class RoomActivity : Activity() {
     includeFontPadding=false
    }
    details.addView(ownerNameView,LinearLayout.LayoutParams(-2,dp(19)))
-   ownerFamilyView=label("",9.5f,Color.rgb(255,220,150),true).apply{
-    gravity=Gravity.RIGHT or Gravity.CENTER_VERTICAL
-    textDirection=View.TEXT_DIRECTION_RTL
-    maxLines=1
-    maxWidth=dp(150)
-    ellipsize=android.text.TextUtils.TruncateAt.END
-    includeFontPadding=false
-    visibility=View.GONE
-   }
-   details.addView(ownerFamilyView,LinearLayout.LayoutParams(-2,dp(15)).apply{topMargin=dp(1)})
    ownerIdView=label("ID: ...",9f,Color.argb(190,255,255,255),false).apply{
     gravity=Gravity.RIGHT or Gravity.CENTER_VERTICAL
     textDirection=View.TEXT_DIRECTION_LTR
@@ -1207,17 +1196,6 @@ class RoomActivity : Activity() {
    ?:ownerProfile?.optString("display_name")?.takeIf{it.isNotBlank()&&it!="null"}
    ?:ownerProfile?.optString("username")?.takeIf{it.isNotBlank()&&it!="null"}
   if(!name.isNullOrBlank())ownerNameView.text=name
-
-  // Show the family name only in the owner header; never show a family role/title.
-  val familyObject=owner.optJSONObject("family")?:owner.optJSONObject("family_info")
-   ?:owner.optJSONObject("family_data")?:ownerProfile?.optJSONObject("family")
-   ?:ownerProfile?.optJSONObject("family_info")
-  val familyName=owner.optString("family_name").takeIf{it.isNotBlank()&&it!="null"}
-   ?:owner.optString("familyName").takeIf{it.isNotBlank()&&it!="null"}
-   ?:familyObject?.optString("name")?.takeIf{it.isNotBlank()&&it!="null"}
-   ?:familyObject?.optString("family_name")?.takeIf{it.isNotBlank()&&it!="null"}
-  ownerFamilyView.text=familyName.orEmpty()
-  ownerFamilyView.visibility=if(familyName.isNullOrBlank())View.GONE else View.VISIBLE
 
   val accountId=owner.optString("public_id").takeIf{it.isNotBlank()&&it!="null"}
    ?:owner.optString("account_id").takeIf{it.isNotBlank()&&it!="null"}
@@ -4300,13 +4278,11 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   }
   val familyObject=owner.optJSONObject("family")?:owner.optJSONObject("family_info")
    ?:owner.optJSONObject("family_data")?:owner.optJSONObject("family_membership")
+   ?:owner.optJSONObject("data")?.optJSONObject("family")
   val family=owner.optString("family_name").takeIf{it.isNotBlank()&&it!="null"}
    ?:owner.optString("familyName").takeIf{it.isNotBlank()&&it!="null"}
    ?:familyObject?.optString("name")?.takeIf{it.isNotBlank()&&it!="null"}
    ?:familyObject?.optString("family_name")?.takeIf{it.isNotBlank()&&it!="null"}
-   ?:owner.optJSONObject("data")?.optJSONObject("family")?.optString("name")?.takeIf{it.isNotBlank()&&it!="null"}
-  val familyRole=(owner.optString("family_role").ifBlank{owner.optString("familyRole")}.ifBlank{owner.optString("role")}.ifBlank{familyObject?.optString("role").orEmpty()}).lowercase()
-  val isFamilyLeader=owner.optBoolean("is_family_owner")||owner.optBoolean("is_family_leader")||owner.optBoolean("family_owner")||familyObject?.optBoolean("is_owner")==true||familyObject?.optBoolean("is_leader")==true||familyRole in listOf("owner","leader","founder","admin","captain","قائد","مؤسس","مالك")
   // level: plain "Lv.N" followed by a small gem emblem (as in the reference)
   infoRow("مستوى الغرفة",true,false){box->
    box.addView(label("Lv.$level",22f,Color.rgb(40,40,46)).apply{gravity=Gravity.CENTER_VERTICAL;includeFontPadding=false},
@@ -4319,34 +4295,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
    },LinearLayout.LayoutParams(dp(32),dp(32)))
   }
   infoRow("العائلة",true,true){box->
-   if(family==null)plainValue(box,"غير منضم إلى عائلة")
-   else {
-    val ribbon=LinearLayout(this).apply{
-     orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_LTR
-     setPadding(dp(7),dp(4),dp(12),dp(4))
-     background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-      intArrayOf(Color.rgb(255,220,151),Color.rgb(224,137,66),Color.rgb(174,76,57))).apply{
-       cornerRadius=dp(7).toFloat();setStroke(dp(1),Color.rgb(205,151,75))
-      }
-     elevation=dp(2).toFloat()
-    }
-    ribbon.addView(TextView(this).apply{
-     text="♛";textSize=18f;gravity=Gravity.CENTER;setTextColor(Color.rgb(255,246,211))
-     background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.rgb(139,62,48));setStroke(dp(1),Color.rgb(255,221,150))}
-    },LinearLayout.LayoutParams(dp(27),dp(27)).apply{marginEnd=dp(7)})
-    val familyText=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER_VERTICAL}
-    familyText.addView(TextView(this).apply{
-     text=family;textSize=13f;gravity=Gravity.CENTER_VERTICAL;setTextColor(Color.WHITE)
-     typeface=android.graphics.Typeface.create("sans-serif-condensed",android.graphics.Typeface.BOLD)
-     maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END
-    },LinearLayout.LayoutParams(-2,-2))
-    if(isFamilyLeader)familyText.addView(TextView(this).apply{
-     text="قائد العائلة";textSize=9f;gravity=Gravity.CENTER_VERTICAL;setTextColor(Color.rgb(255,239,207))
-     typeface=android.graphics.Typeface.DEFAULT_BOLD;maxLines=1
-    },LinearLayout.LayoutParams(-2,-2))
-    ribbon.addView(familyText,LinearLayout.LayoutParams(-2,-2))
-    box.addView(ribbon,LinearLayout.LayoutParams(-2,dp(if(isFamilyLeader)40 else 34)))
-   }
+   plainValue(box,family ?: "غير منضم إلى عائلة")
   }
   infoRow("علامة",false,false){box->plainValue(box,"دون علامة")}
   infoRow("موضوع",false,false){box->plainValue(box,roomTitle)}
