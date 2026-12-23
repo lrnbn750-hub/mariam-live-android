@@ -193,6 +193,7 @@ class RoomActivity : Activity() {
  private lateinit var roomGiftButton:FrameLayout
  private lateinit var roomToolsButton:View
  private lateinit var controlsSpacer:View
+ private var chatOpenButton:View?=null
  private var composerExpanded=false
  private lateinit var membersButton:LinearLayout
  private lateinit var memberAvatars:LinearLayout
@@ -339,9 +340,9 @@ class RoomActivity : Activity() {
  private fun ctrlBg(active:Boolean=false,danger:Boolean=false):Drawable=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
   if(danger)intArrayOf(Color.rgb(255,92,110),Color.rgb(222,40,80))
   else if(active)intArrayOf(Color.argb(190,46,190,130),Color.argb(190,24,140,110))
-  else intArrayOf(Color.argb(55,255,255,255),Color.argb(25,255,255,255))).apply{
+  else intArrayOf(Color.argb(60,0,0,0),Color.argb(60,0,0,0))).apply{
   shape=GradientDrawable.OVAL
-  setStroke(dp(1),Color.argb(55,255,255,255))
+  setStroke(0,Color.TRANSPARENT)
  }
  private fun pillBg(radius:Int=20,alpha:Int=150):Drawable=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
   intArrayOf(Color.argb(alpha/3,255,255,255),Color.argb(alpha/5,255,255,255))).apply{
@@ -478,7 +479,7 @@ class RoomActivity : Activity() {
    addView(ImageView(this@RoomActivity).apply{
     setImageDrawable(VectorIcon(kind,Color.WHITE,dp(18)))
     scaleType=ImageView.ScaleType.CENTER_INSIDE
-    setPadding(dp(10),dp(10),dp(10),dp(10))
+    setPadding(dp(7),dp(7),dp(7),dp(7))
     contentDescription=description
    },FrameLayout.LayoutParams(-1,-1,Gravity.CENTER))
    contentDescription=description
@@ -486,15 +487,11 @@ class RoomActivity : Activity() {
   }
   val top=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_LTR}
   val topRow=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_LTR}
-  topRow.addView(headerIcon("share","مشاركة البث"){shareRoom()},LinearLayout.LayoutParams(dp(38),dp(38)).apply{marginEnd=dp(6)})
-  topRow.addView(headerIcon("leave","خروج من الغرفة"){leaveRoom()},LinearLayout.LayoutParams(dp(38),dp(38)).apply{marginEnd=dp(6)})
-  topRow.addView(label("⌂",22f,Color.WHITE,true).apply{
-   background=ctrlBg();isClickable=true;isFocusable=true
-   contentDescription="العودة إلى الصفحة الرئيسية مع استمرار الغرفة"
-   setOnClickListener{
-    startActivity(Intent(this@RoomActivity,HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
-   }
-  },LinearLayout.LayoutParams(dp(38),dp(38)).apply{marginEnd=dp(6)})
+  topRow.addView(headerIcon("close","إغلاق البث أو الخروج"){leaveRoom()},LinearLayout.LayoutParams(dp(31),dp(31)).apply{marginEnd=dp(8)})
+  topRow.addView(headerIcon("minimize","تصغير الغرفة"){
+   startActivity(Intent(this@RoomActivity,HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+  },LinearLayout.LayoutParams(dp(31),dp(31)).apply{marginEnd=dp(8)})
+  topRow.addView(headerIcon("share","مشاركة البث"){shareRoom()},LinearLayout.LayoutParams(dp(31),dp(31)))
   topRow.addView(View(this),LinearLayout.LayoutParams(0,1,1f))
   topRow.addView(buildPremiumRoomHeader(),LinearLayout.LayoutParams(-2,dp(40)).apply{topMargin=dp(5)})
   top.addView(topRow,LinearLayout.LayoutParams(-1,dp(58)))
@@ -1000,8 +997,7 @@ class RoomActivity : Activity() {
     dismissComposerFromOutsideTap(event.rawX,event.rawY)
     swipeDownX=event.rawX
     swipeDownY=event.rawY
-    // Room switching is allowed only when the gesture starts above the chat panel.
-    // A touch that starts on a comment is always owned by the chat ScrollView.
+    // Room switching is allowed only when the gesture starts above the chat panel.    // A touch that starts on a comment is always owned by the chat ScrollView.
     val chatTop=if(::chatPanel.isInitialized){
      val location=IntArray(2);chatPanel.getLocationOnScreen(location);location[1].toFloat()
     }else screenHeight
@@ -1067,7 +1063,7 @@ class RoomActivity : Activity() {
     layoutDirection=View.LAYOUT_DIRECTION_LTR
     gravity=Gravity.CENTER_VERTICAL
     setPadding(dp(8),dp(2),dp(3),dp(2))
-    background=GradientDrawable(GradientDrawable.Orientation.RIGHT_LEFT,intArrayOf(Color.argb(150,0,0,0),Color.argb(70,255,255,255))).apply{cornerRadius=dp(27).toFloat();setStroke(dp(1),Color.argb(70,255,255,255))}
+    background=GradientDrawable().apply{cornerRadius=dp(16).toFloat();setColor(Color.argb(60,0,0,0))}
    }
    val avatarFrame=FrameLayout(this).apply{
     setPadding(dp(2),dp(2),dp(2),dp(2))
@@ -1099,9 +1095,7 @@ class RoomActivity : Activity() {
     textDirection=View.TEXT_DIRECTION_LTR
     maxLines=1
     includeFontPadding=false
-    setPadding(dp(6),0,dp(6),0)
-    background=GradientDrawable().apply{cornerRadius=dp(8).toFloat();setColor(Color.argb(90,0,0,0))}
-   }
+       }
    details.addView(ownerIdView,LinearLayout.LayoutParams(-2,dp(15)).apply{topMargin=dp(2)})
    val follow=TextView(this).apply{
     text="+";textSize=18f;gravity=Gravity.CENTER
@@ -1114,6 +1108,7 @@ class RoomActivity : Activity() {
    }
    ownerFollowButton=follow
    card.addView(follow,LinearLayout.LayoutParams(dp(26),dp(26)).apply{marginEnd=dp(8)})
+   details.minimumWidth=dp(118)
    card.addView(details,LinearLayout.LayoutParams(-2,-1))
    card.addView(avatarFrame,LinearLayout.LayoutParams(dp(34),dp(34)).apply{marginStart=dp(6)})
    card.isClickable=true
@@ -1455,17 +1450,15 @@ class RoomActivity : Activity() {
     }
     startAnimation(pulse)
    }
-   composer.addView(roomGiftButton,LinearLayout.LayoutParams(dp(36),dp(36)).apply{marginEnd=dp(5)})
+   composer.addView(roomGiftButton,0,LinearLayout.LayoutParams(dp(36),dp(36)).apply{marginEnd=dp(5)})
    // Flexible gap keeps mic + gift anchored on the left and menu + chat anchored on the right.
    // The flexible middle area is now a "say something" pill that opens the composer.
    controlsSpacer=TextView(this@RoomActivity).apply{
-    text="قل شيئاً..."
     textSize=12f
     gravity=Gravity.CENTER_VERTICAL or Gravity.END
     setTextColor(Color.argb(215,255,255,255))
     setPadding(dp(14),0,dp(14),0)
     includeFontPadding=false
-    background=pillBg(18,150)
     contentDescription="فتح كتابة تعليق"
     isClickable=true;isFocusable=true
     setOnClickListener{expandRoomComposer()}
@@ -1489,7 +1482,7 @@ class RoomActivity : Activity() {
    // Private conversations are opened from the accessory toolbar above, not beside the greeting field.
    startDmWatch()
    roomToolsButton=ImageView(this@RoomActivity).apply{
-    setImageDrawable(VectorIcon("grid",Color.WHITE,dp(20)))
+    setImageDrawable(VectorIcon("menu",Color.WHITE,dp(20)))
     scaleType=ImageView.ScaleType.CENTER_INSIDE
     setPadding(dp(9),dp(9),dp(9),dp(9))
     contentDescription="إعدادات الغرفة"
@@ -1499,6 +1492,15 @@ class RoomActivity : Activity() {
     setOnClickListener{showRoomTools()}
    }
    composer.addView(roomToolsButton,LinearLayout.LayoutParams(dp(36),dp(36)).apply{marginStart=dp(2)})
+   chatOpenButton=ImageView(this@RoomActivity).apply{
+    setImageDrawable(VectorIcon("chat",Color.WHITE,dp(20)))
+    scaleType=ImageView.ScaleType.CENTER_INSIDE
+    setPadding(dp(8),dp(8),dp(8),dp(8))
+    contentDescription="كتابة تعليق"
+    background=ctrlBg()
+    setOnClickListener{expandRoomComposer()}
+   }
+   composer.addView(chatOpenButton,LinearLayout.LayoutParams(dp(36),dp(36)).apply{marginStart=dp(8)})
    // chatIcon stays as an object (visibility toggles use it) but the pill above replaces it visually.
    val composerPanel=LinearLayout(this@RoomActivity).apply{orientation=LinearLayout.VERTICAL}
    roomComposerPanel=composerPanel
@@ -1554,6 +1556,7 @@ class RoomActivity : Activity() {
   roomMessagesButton?.visibility=View.GONE
   setComposerPanelExpanded(true)
   controlsSpacer.visibility=View.GONE
+  chatOpenButton?.visibility=View.GONE
   chatInput.visibility=View.VISIBLE
   sendButton.visibility=View.VISIBLE
   chatInput.requestFocus()
@@ -1576,6 +1579,7 @@ class RoomActivity : Activity() {
   roomMessagesButton?.visibility=View.VISIBLE
   setComposerPanelExpanded(false)
   controlsSpacer.visibility=View.VISIBLE
+  chatOpenButton?.visibility=View.VISIBLE
   val imm=getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
   imm.hideSoftInputFromWindow(chatInput.windowToken,0)
  }
@@ -1602,6 +1606,7 @@ class RoomActivity : Activity() {
   roomMessagesButton?.visibility=View.VISIBLE
   setComposerPanelExpanded(false)
   controlsSpacer.visibility=View.VISIBLE
+  chatOpenButton?.visibility=View.VISIBLE
   val imm=getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
   imm.hideSoftInputFromWindow(chatInput.windowToken,0)
  }
@@ -1991,8 +1996,7 @@ class RoomActivity : Activity() {
    while(isActive && !leaving){
     delay(roomPollDelay())
     loadSeats()
-   }
-  }
+   }  }
  }
  private fun loadIdentity(){
   // Each identity request applies its result as soon as it arrives. Nothing waits for the slowest one
@@ -2253,19 +2257,19 @@ class RoomActivity : Activity() {
   val visibleCount=if(cameraMode)cameraSeatCount.coerceIn(4,6) else visibleSeats.length().coerceIn(2,15)
   val columns=if(screenTrack!=null)2 else if(cameraMode && visibleCount==4)2 else if(cameraMode)3 else if(visibleCount>8)5 else 4
   val hostTop=!cameraMode && screenTrack==null
-  val rows=if(hostTop)1+(visibleCount-1+3)/4 else (visibleCount+columns-1)/columns
+  val perRow=if(hostTop)5 else columns
+  val rows=(visibleCount+perRow-1)/perRow
   for(row in 0 until rows){
    val line=LinearLayout(this).apply{
     orientation=LinearLayout.HORIZONTAL
     gravity=Gravity.CENTER
      layoutDirection=View.LAYOUT_DIRECTION_RTL
    }
-   val lineColumns=if(!hostTop)columns else if(row==0)1 else 4
-   if(hostTop && row>0) repeat(4-minOf(4,visibleCount-(1+(row-1)*4))){line.addView(View(this),LinearLayout.LayoutParams(0,1,1f).apply{setMargins(dp(ROOM_SEAT_HORIZONTAL_MARGIN_DP),0,dp(ROOM_SEAT_HORIZONTAL_MARGIN_DP),0)})}
-   val rowStart=if(!hostTop)row*columns else if(row==0)0 else 1+(row-1)*4
-   val rowCount=if(hostTop && row==0)1 else minOf(if(hostTop)4 else columns,visibleCount-rowStart)
-   for(col in 0 until (if(hostTop)rowCount else columns)){
+   if(hostTop) repeat(perRow-minOf(perRow,visibleCount-row*perRow)){line.addView(View(this),LinearLayout.LayoutParams(0,1,1f).apply{setMargins(dp(ROOM_SEAT_HORIZONTAL_MARGIN_DP),0,dp(ROOM_SEAT_HORIZONTAL_MARGIN_DP),0)})}
+   for(col in 0 until (if(hostTop)rowCount else perRow)){
     // Keep seat 1 (room owner) on the visual right; server seat numbers remain unchanged.
+     val rowStart=row*perRow
+     val rowCount=minOf(perRow,visibleCount-rowStart)
      val i=rowStart+(rowCount-1-col)
      if(i>=visibleCount) continue
     val seat=visibleSeats.optJSONObject(i)?:JSONObject()
@@ -2277,7 +2281,7 @@ class RoomActivity : Activity() {
     val isHost=if(cameraMode)false else i==0
     val name=seat.optString("display_name").takeIf{it.isNotBlank()&&it!="null"}
      ?:if(occupied)"متحدث" else "مقعد فارغ"
-    val seatScale=if(isHost && hostTop)ROOM_SEAT_SCALE*1.4f else ROOM_SEAT_SCALE
+    val seatScale=ROOM_SEAT_SCALE
     fun sd(v:Int)=dp((v*seatScale).toInt())
     val tile=LinearLayout(this).apply{
      orientation=LinearLayout.VERTICAL
@@ -2377,7 +2381,7 @@ class RoomActivity : Activity() {
      // حلقة أنيقة خارج الصورة لمن ليس لديه إطار
      if(occupied && frameUrl.isNullOrBlank() && seatSvipLevel!=1){
       addView(View(this@RoomActivity).apply{
-       background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.TRANSPARENT);setStroke(dp(if(isHost)3 else 1),if(isHost)Color.rgb(170,110,255) else Color.argb(220,255,255,255))}
+       background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.TRANSPARENT);setStroke(dp(2),if(isHost)Color.rgb(190,230,230) else Color.argb(220,255,255,255))}
       },FrameLayout.LayoutParams(sd(ROOM_SEAT_PHOTO_FRAME_DP)+dp(6),sd(ROOM_SEAT_PHOTO_FRAME_DP)+dp(6),Gravity.CENTER))
      }
     }
@@ -2426,7 +2430,7 @@ class RoomActivity : Activity() {
     }else{
      tile.setOnClickListener{if(!seatsLoaded)return@setOnClickListener; if(cameraMode)claimCameraSeat(seatNumber) else if(isOwner)showAudioSeatLockMenu(seatNumber,seatLocked) else if(seatLocked)Toast.makeText(this@RoomActivity,"هذا المقعد مقفل من صاحب الغرفة",Toast.LENGTH_SHORT).show() else claimSeat(seatNumber)}
     }
-    line.addView(tile,LinearLayout.LayoutParams(0,dp(if(isHost && hostTop)112 else ROOM_SEAT_TILE_HEIGHT_DP),1f).apply{
+    line.addView(tile,LinearLayout.LayoutParams(0,dp(ROOM_SEAT_TILE_HEIGHT_DP),1f).apply{
      setMargins(dp(ROOM_SEAT_HORIZONTAL_MARGIN_DP),dp(ROOM_SEAT_VERTICAL_MARGIN_DP),dp(ROOM_SEAT_HORIZONTAL_MARGIN_DP),dp(ROOM_SEAT_VERTICAL_MARGIN_DP))
      })
    }
@@ -2991,13 +2995,13 @@ class RoomActivity : Activity() {
 
 
  private fun startScreenShareHeartbeat(){
-  screenShareHeartbeatJob?.cancel()
-  screenShareHeartbeatJob=scope.launch{
+  screenShareHeartbeatJob?.cancel()  screenShareHeartbeatJob=scope.launch{
    while(isActive && screenShareActive && !leaving){
     delay(10000)
     try{
      val response=withContext(Dispatchers.IO){
-      AuthApi.post("/api/voice-rooms/$roomId/screen-share/heartbeat",JSONObject(),authToken)     }
+      AuthApi.post("/api/voice-rooms/$roomId/screen-share/heartbeat",JSONObject(),authToken)
+     }
      if(response.status !in 200..299){
       android.util.Log.w("BAK_SCREEN_SHARE","heartbeat rejected: HTTP ${response.status}")
       try{room.localParticipant.setScreenShareEnabled(false)}catch(e:Exception){
@@ -3990,8 +3994,7 @@ private suspend fun loadSvipPublicProfile(userId:String){
       else->if(currentlyActive)"تم إلغاء الطرد" else "تم طرد العضو من الغرفة"
      }
      Toast.makeText(this@RoomActivity,message,Toast.LENGTH_LONG).show()
-     loadRoomMembers()
-    }catch(e:Exception){Toast.makeText(this@RoomActivity,e.message?:"تعذر الاتصال بالخادم",Toast.LENGTH_LONG).show()}
+     loadRoomMembers()    }catch(e:Exception){Toast.makeText(this@RoomActivity,e.message?:"تعذر الاتصال بالخادم",Toast.LENGTH_LONG).show()}
    }
   }
 
@@ -4990,8 +4993,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
    }
   }
   dialog.setContentView(root)
-  dialog.setOnDismissListener{
-   pageJob?.cancel()
+  dialog.setOnDismissListener{   pageJob?.cancel()
    if(dmDialog===dialog)dmDialog=null
    dmMarkSeen()
   }
@@ -5990,8 +5992,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
     val podiumIndexes=listOf(1,0,2)
     val heights=listOf(196,226,196)
     val ringColors=listOf(Color.rgb(255,196,40),Color.rgb(150,178,232),Color.rgb(218,142,104))
-    val topColors=listOf(Color.rgb(255,230,138),Color.rgb(214,227,255),Color.rgb(255,222,210))
-    val bottomColors=listOf(Color.rgb(255,249,222),Color.rgb(244,247,255),Color.rgb(255,244,240))
+    val topColors=listOf(Color.rgb(255,230,138),Color.rgb(214,227,255),Color.rgb(255,222,210))    val bottomColors=listOf(Color.rgb(255,249,222),Color.rgb(244,247,255),Color.rgb(255,244,240))
     for((slot,index) in podiumIndexes.withIndex()){
      val item=items.getOrNull(index)
      val card=LinearLayout(this@RoomActivity).apply{
@@ -6281,6 +6282,11 @@ private class VectorIcon(private val kind:String,private val tint:Int,private va
    }
    "square"->{c.drawRoundRect(RectF(8f,8f,24f,24f),3.5f,3.5f,f)}
    "plus"->{c.drawLine(m,6f,m,26f,pw);c.drawLine(6f,m,26f,m,pw)}
+   "minimize"->{
+    c.drawLine(7f,25f,14f,18f,pw);c.drawLine(8f,18f,14f,18f,pw);c.drawLine(14f,18f,14f,24f,pw)
+    c.drawLine(25f,7f,18f,14f,pw);c.drawLine(18f,8f,18f,14f,pw);c.drawLine(18f,14f,24f,14f,pw)
+   }
+   "menu"->{c.drawLine(7f,9f,25f,9f,pw);c.drawLine(7f,16f,25f,16f,pw);c.drawLine(7f,23f,25f,23f,pw)}
    "close"->{c.drawLine(8f,8f,24f,24f,pw);c.drawLine(24f,8f,8f,24f,pw)}
    "ban"->{c.drawCircle(m,m,11f,pw);c.drawLine(8.3f,8.3f,23.7f,23.7f,pw)}
    "hand"->{
@@ -6414,7 +6420,7 @@ private const val ROOM_SEAT_SCALE=0.82f
 private const val ROOM_SEAT_TILE_HEIGHT_DP=90
 private const val ROOM_SEAT_HORIZONTAL_MARGIN_DP=3
 private const val ROOM_SEAT_VERTICAL_MARGIN_DP=2
-private const val ROOM_SEAT_PHOTO_FRAME_DP=56
+private const val ROOM_SEAT_PHOTO_FRAME_DP=60
 private const val ROOM_SEAT_AVATAR_STAGE_DP=70
 private const val ROOM_SEAT_DECOR_FRAME_DP=76
 private const val ROOM_SEAT_GRID_TOP_MARGIN_DP=0
@@ -6985,8 +6991,7 @@ class GiftAnimationPlayer(
     private fun trimCache() {
         val all = cacheDir.listFiles { f -> f.isFile && f.name.endsWith(".svga") } ?: return
         var total = 0L
-        for (f in all) total += f.length()
-        if (total <= GiftPolicy.MAX_CACHE_BYTES) return
+        for (f in all) total += f.length()        if (total <= GiftPolicy.MAX_CACHE_BYTES) return
         for (f in all.sortedBy { it.lastModified() }) {
             if (total <= GiftPolicy.MAX_CACHE_BYTES) break
             total -= f.length()
@@ -6996,7 +7001,8 @@ class GiftAnimationPlayer(
 
     // ------------------------------------------------------------------ decode + play
 
-    private suspend fun decode(file: File, key: String): SVGAVideoEntity =        suspendCancellableCoroutine { cont ->            try {
+    private suspend fun decode(file: File, key: String): SVGAVideoEntity =        suspendCancellableCoroutine { cont ->
+            try {
                 val stream = BufferedInputStream(FileInputStream(file))
                 SVGAParser(appContext).decodeFromInputStream(
                     stream,
@@ -7572,17 +7578,17 @@ private class RoomSofaView(context:android.content.Context,private val locked:Bo
    box(5f,10f,19f,21f,3f,gold)
    box(11f,13.5f,13f,17.5f,1f,android.graphics.Color.rgb(70,45,20))
   }else{
-   val heart=android.graphics.Path().apply{
-    moveTo(12f,22f)
-    cubicTo(4f,17f,0f,13f,0f,8f);cubicTo(0f,1f,9f,0f,12f,5f)
-    cubicTo(15f,0f,24f,1f,24f,8f);cubicTo(24f,13f,20f,17f,12f,22f);close()
-   }
    c.scale(1.6f,1.6f,12f,12f)
-   p.style=android.graphics.Paint.Style.FILL;p.color=android.graphics.Color.argb(70,255,255,255)
-   c.drawPath(heart,p)
-   val plus=android.graphics.Color.argb(210,255,255,255)
-   box(7.5f,9.4f,16.5f,10.8f,.7f,plus)
-   box(11.3f,5.6f,12.7f,14.6f,.7f,plus)
+   val soft=android.graphics.Color.argb(55,255,255,255)
+   box(4.5f,2f,19.5f,17f,7f,soft)
+   box(1f,10f,6f,19f,2.5f,soft)
+   box(18f,10f,23f,19f,2.5f,soft)
+   box(3f,14f,21f,20f,2f,soft)
+   box(4f,19f,6.5f,22f,.8f,soft)
+   box(17.5f,19f,20f,22f,.8f,soft)
+   val plus=android.graphics.Color.argb(200,255,255,255)
+   box(8f,11.5f,16f,12.5f,.5f,plus)
+   box(11.5f,8f,12.5f,16f,.5f,plus)
   }
   c.restore()
  }
@@ -7613,8 +7619,8 @@ private class DuskBackdrop:Drawable(){
    p.color=color;c.drawPath(path,p)
    c.drawRect((x-0.25f)*u,y-(r*1.9f+4f)*u,(x+0.25f)*u,y-r*1.7f*u,p)
   }
-  val far=Color.rgb(84,70,88)
-  val near=Color.rgb(58,48,66)
+  val far=Color.rgb(112,92,108)
+  val near=Color.rgb(88,74,92)
   // المآذن
   for(x in floatArrayOf(6f,17f,47f,86f)){
    val top=if(x==6f||x==86f)62f else 48f
