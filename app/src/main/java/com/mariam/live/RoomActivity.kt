@@ -496,7 +496,7 @@ class RoomActivity : Activity() {
    }
   },LinearLayout.LayoutParams(dp(38),dp(38)).apply{marginEnd=dp(6)})
   topRow.addView(View(this),LinearLayout.LayoutParams(0,1,1f))
-  topRow.addView(buildPremiumRoomHeader(),LinearLayout.LayoutParams(-2,dp(52)).apply{topMargin=dp(5)})
+  topRow.addView(buildPremiumRoomHeader(),LinearLayout.LayoutParams(-2,dp(40)).apply{topMargin=dp(5)})
   top.addView(topRow,LinearLayout.LayoutParams(-1,dp(58)))
   // Members pill. Child 0 must stay the counter TextView: loadRoomMembers() updates it.
   membersButton=LinearLayout(this).apply{
@@ -521,9 +521,9 @@ class RoomActivity : Activity() {
      setImageDrawable(VectorIcon("user",Color.rgb(255,190,220),dp(13)))
      contentDescription="صورة مصغرة لمشاهد الغرفة ${index+1}"
     }
-    memberAvatars.addView(thumb,LinearLayout.LayoutParams(dp(30),dp(30)).apply{if(index>0)marginStart=dp(5)})
+    memberAvatars.addView(thumb,LinearLayout.LayoutParams(dp(24),dp(24)).apply{if(index>0)marginStart=dp(4)})
    }
-   addView(memberAvatars,LinearLayout.LayoutParams(dp(100),dp(30)))
+   addView(memberAvatars,LinearLayout.LayoutParams(dp(80),dp(24)))
    setOnClickListener{showRoomMembers()}
   }
   // Trend chip: small translucent pill (points + flame), same look as the reference design.
@@ -1066,7 +1066,7 @@ class RoomActivity : Activity() {
     orientation=LinearLayout.HORIZONTAL
     layoutDirection=View.LAYOUT_DIRECTION_LTR
     gravity=Gravity.CENTER_VERTICAL
-    setPadding(dp(14),dp(3),dp(5),dp(3))
+    setPadding(dp(8),dp(2),dp(3),dp(2))
     background=GradientDrawable(GradientDrawable.Orientation.RIGHT_LEFT,intArrayOf(Color.argb(150,0,0,0),Color.argb(70,255,255,255))).apply{cornerRadius=dp(27).toFloat();setStroke(dp(1),Color.argb(70,255,255,255))}
    }
    val avatarFrame=FrameLayout(this).apply{
@@ -1085,7 +1085,7 @@ class RoomActivity : Activity() {
     gravity=Gravity.CENTER_VERTICAL or Gravity.RIGHT
     layoutDirection=View.LAYOUT_DIRECTION_RTL
    }
-   ownerNameView=label("صاحب البث",13.5f,Color.WHITE,true).apply{
+   ownerNameView=label("صاحب البث",13f,Color.WHITE,true).apply{
     maxWidth=dp(150)
     gravity=Gravity.RIGHT or Gravity.CENTER_VERTICAL
     textDirection=View.TEXT_DIRECTION_RTL
@@ -1113,9 +1113,9 @@ class RoomActivity : Activity() {
     setOnClickListener{toggleOwnerFollow(this)}
    }
    ownerFollowButton=follow
-   card.addView(follow,LinearLayout.LayoutParams(dp(30),dp(30)).apply{marginEnd=dp(8)})
+   card.addView(follow,LinearLayout.LayoutParams(dp(26),dp(26)).apply{marginEnd=dp(8)})
    card.addView(details,LinearLayout.LayoutParams(-2,-1))
-   card.addView(avatarFrame,LinearLayout.LayoutParams(dp(46),dp(46)).apply{marginStart=dp(6)})
+   card.addView(avatarFrame,LinearLayout.LayoutParams(dp(34),dp(34)).apply{marginStart=dp(6)})
    card.isClickable=true
    card.isFocusable=true
    card.contentDescription="فتح معلومات صاحب الغرفة ومستوى الغرفة"
@@ -2261,7 +2261,7 @@ class RoomActivity : Activity() {
    }
    val lineColumns=if(!hostTop)columns else if(row==0)1 else 4
    if(hostTop && row>0) repeat(4-minOf(4,visibleCount-(1+(row-1)*4))){line.addView(View(this),LinearLayout.LayoutParams(0,1,1f).apply{setMargins(dp(ROOM_SEAT_HORIZONTAL_MARGIN_DP),0,dp(ROOM_SEAT_HORIZONTAL_MARGIN_DP),0)})}
-   for(col in 0 until lineColumns){
+   for(col in 0 until (if(hostTop)rowCount else columns)){
     // Keep seat 1 (room owner) on the visual right; server seat numbers remain unchanged.
      val rowStart=if(!hostTop)row*columns else if(row==0)0 else 1+(row-1)*4
      val rowCount=if(hostTop && row==0)1 else minOf(if(hostTop)4 else columns,visibleCount-rowStart)
@@ -2376,7 +2376,7 @@ class RoomActivity : Activity() {
      // حلقة أنيقة خارج الصورة لمن ليس لديه إطار
      if(occupied && frameUrl.isNullOrBlank() && seatSvipLevel!=1){
       addView(View(this@RoomActivity).apply{
-       background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.TRANSPARENT);setStroke(dp(2),if(isHost)Color.rgb(255,209,92) else Color.argb(220,255,255,255))}
+       background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.TRANSPARENT);setStroke(dp(if(isHost)3 else 1),if(isHost)Color.rgb(170,110,255) else Color.argb(220,255,255,255))}
       },FrameLayout.LayoutParams(sd(ROOM_SEAT_PHOTO_FRAME_DP)+dp(6),sd(ROOM_SEAT_PHOTO_FRAME_DP)+dp(6),Gravity.CENTER))
      }
     }
@@ -2425,7 +2425,7 @@ class RoomActivity : Activity() {
     }else{
      tile.setOnClickListener{if(!seatsLoaded)return@setOnClickListener; if(cameraMode)claimCameraSeat(seatNumber) else if(isOwner)showAudioSeatLockMenu(seatNumber,seatLocked) else if(seatLocked)Toast.makeText(this@RoomActivity,"هذا المقعد مقفل من صاحب الغرفة",Toast.LENGTH_SHORT).show() else claimSeat(seatNumber)}
     }
-    line.addView(tile,LinearLayout.LayoutParams(0,dp(if(isHost && hostTop)124 else ROOM_SEAT_TILE_HEIGHT_DP),1f).apply{
+    line.addView(tile,LinearLayout.LayoutParams(0,dp(if(isHost && hostTop)112 else ROOM_SEAT_TILE_HEIGHT_DP),1f).apply{
      setMargins(dp(ROOM_SEAT_HORIZONTAL_MARGIN_DP),dp(ROOM_SEAT_VERTICAL_MARGIN_DP),dp(ROOM_SEAT_HORIZONTAL_MARGIN_DP),dp(ROOM_SEAT_VERTICAL_MARGIN_DP))
      })
    }
@@ -6411,13 +6411,13 @@ private class ComboRingView(context:android.content.Context):View(context){
 
 // ======================= Room layout dimensions (BIGO-style; approved 2026-12-02) =======================
 private const val ROOM_SEAT_SCALE=0.82f
-private const val ROOM_SEAT_TILE_HEIGHT_DP=94
+private const val ROOM_SEAT_TILE_HEIGHT_DP=90
 private const val ROOM_SEAT_HORIZONTAL_MARGIN_DP=3
 private const val ROOM_SEAT_VERTICAL_MARGIN_DP=2
 private const val ROOM_SEAT_PHOTO_FRAME_DP=56
-private const val ROOM_SEAT_AVATAR_STAGE_DP=80
+private const val ROOM_SEAT_AVATAR_STAGE_DP=70
 private const val ROOM_SEAT_DECOR_FRAME_DP=76
-private const val ROOM_SEAT_GRID_TOP_MARGIN_DP=8
+private const val ROOM_SEAT_GRID_TOP_MARGIN_DP=0
 
 // ======================= Chat bubble / badge theme helpers =======================
 /** Set to true to bring back the old drawable/svip1_gold_chat_bubble image for SVIP 1. */
@@ -7578,7 +7578,7 @@ private class RoomSofaView(context:android.content.Context,private val locked:Bo
     cubicTo(4f,17f,0f,13f,0f,8f);cubicTo(0f,1f,9f,0f,12f,5f)
     cubicTo(15f,0f,24f,1f,24f,8f);cubicTo(24f,13f,20f,17f,12f,22f);close()
    }
-   c.scale(1.25f,1.25f,12f,12f)
+   c.scale(1.6f,1.6f,12f,12f)
    p.style=android.graphics.Paint.Style.FILL;p.color=android.graphics.Color.argb(70,255,255,255)
    c.drawPath(heart,p)
    val plus=android.graphics.Color.argb(210,255,255,255)
