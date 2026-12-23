@@ -137,6 +137,7 @@ class RoomActivity : Activity() {
  private lateinit var roomBackgroundFillView:ImageView
  private lateinit var ownerAvatarView:ImageView
  private lateinit var ownerNameView:TextView
+ private lateinit var ownerFamilyView:TextView
  private lateinit var ownerIdView:TextView
  private var ownerProfileRequestedForUser=""
  private var roomOwnerUserId=""
@@ -1092,6 +1093,16 @@ class RoomActivity : Activity() {
     includeFontPadding=false
    }
    details.addView(ownerNameView,LinearLayout.LayoutParams(-2,dp(19)))
+   ownerFamilyView=label("",9.5f,Color.rgb(255,220,150),true).apply{
+    gravity=Gravity.RIGHT or Gravity.CENTER_VERTICAL
+    textDirection=View.TEXT_DIRECTION_RTL
+    maxLines=1
+    maxWidth=dp(150)
+    ellipsize=android.text.TextUtils.TruncateAt.END
+    includeFontPadding=false
+    visibility=View.GONE
+   }
+   details.addView(ownerFamilyView,LinearLayout.LayoutParams(-2,dp(15)).apply{topMargin=dp(1)})
    ownerIdView=label("ID: ...",9f,Color.argb(190,255,255,255),false).apply{
     gravity=Gravity.RIGHT or Gravity.CENTER_VERTICAL
     textDirection=View.TEXT_DIRECTION_LTR
@@ -1196,6 +1207,17 @@ class RoomActivity : Activity() {
    ?:ownerProfile?.optString("display_name")?.takeIf{it.isNotBlank()&&it!="null"}
    ?:ownerProfile?.optString("username")?.takeIf{it.isNotBlank()&&it!="null"}
   if(!name.isNullOrBlank())ownerNameView.text=name
+
+  // Show the family name only in the owner header; never show a family role/title.
+  val familyObject=owner.optJSONObject("family")?:owner.optJSONObject("family_info")
+   ?:owner.optJSONObject("family_data")?:ownerProfile?.optJSONObject("family")
+   ?:ownerProfile?.optJSONObject("family_info")
+  val familyName=owner.optString("family_name").takeIf{it.isNotBlank()&&it!="null"}
+   ?:owner.optString("familyName").takeIf{it.isNotBlank()&&it!="null"}
+   ?:familyObject?.optString("name")?.takeIf{it.isNotBlank()&&it!="null"}
+   ?:familyObject?.optString("family_name")?.takeIf{it.isNotBlank()&&it!="null"}
+  ownerFamilyView.text=familyName.orEmpty()
+  ownerFamilyView.visibility=if(familyName.isNullOrBlank())View.GONE else View.VISIBLE
 
   val accountId=owner.optString("public_id").takeIf{it.isNotBlank()&&it!="null"}
    ?:owner.optString("account_id").takeIf{it.isNotBlank()&&it!="null"}
