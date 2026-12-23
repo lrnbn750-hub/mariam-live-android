@@ -997,7 +997,8 @@ class RoomActivity : Activity() {
     dismissComposerFromOutsideTap(event.rawX,event.rawY)
     swipeDownX=event.rawX
     swipeDownY=event.rawY
-    // Room switching is allowed only when the gesture starts above the chat panel.    // A touch that starts on a comment is always owned by the chat ScrollView.
+    // Room switching is allowed only when the gesture starts above the chat panel.
+    // A touch that starts on a comment is always owned by the chat ScrollView.
     val chatTop=if(::chatPanel.isInitialized){
      val location=IntArray(2);chatPanel.getLocationOnScreen(location);location[1].toFloat()
     }else screenHeight
@@ -1996,7 +1997,8 @@ class RoomActivity : Activity() {
    while(isActive && !leaving){
     delay(roomPollDelay())
     loadSeats()
-   }  }
+   }
+  }
  }
  private fun loadIdentity(){
   // Each identity request applies its result as soon as it arrives. Nothing waits for the slowest one
@@ -2260,8 +2262,6 @@ class RoomActivity : Activity() {
   val perRow=if(hostTop)5 else columns
   val rows=(visibleCount+perRow-1)/perRow
   for(row in 0 until rows){
-   val rowStart=row*perRow
-   val rowCount=minOf(perRow,visibleCount-rowStart)
    val line=LinearLayout(this).apply{
     orientation=LinearLayout.HORIZONTAL
     gravity=Gravity.CENTER
@@ -2270,6 +2270,8 @@ class RoomActivity : Activity() {
    if(hostTop) repeat(perRow-minOf(perRow,visibleCount-row*perRow)){line.addView(View(this),LinearLayout.LayoutParams(0,1,1f).apply{setMargins(dp(ROOM_SEAT_HORIZONTAL_MARGIN_DP),0,dp(ROOM_SEAT_HORIZONTAL_MARGIN_DP),0)})}
    for(col in 0 until (if(hostTop)rowCount else perRow)){
     // Keep seat 1 (room owner) on the visual right; server seat numbers remain unchanged.
+     val rowStart=row*perRow
+     val rowCount=minOf(perRow,visibleCount-rowStart)
      val i=rowStart+(rowCount-1-col)
      if(i>=visibleCount) continue
     val seat=visibleSeats.optJSONObject(i)?:JSONObject()
@@ -2996,7 +2998,7 @@ class RoomActivity : Activity() {
 
  private fun startScreenShareHeartbeat(){
   screenShareHeartbeatJob?.cancel()
-   screenShareHeartbeatJob=scope.launch{
+  screenShareHeartbeatJob=scope.launch{
    while(isActive && screenShareActive && !leaving){
     delay(10000)
     try{
@@ -3995,7 +3997,8 @@ private suspend fun loadSvipPublicProfile(userId:String){
      }
      Toast.makeText(this@RoomActivity,message,Toast.LENGTH_LONG).show()
      loadRoomMembers()
-    }catch(e:Exception){Toast.makeText(this@RoomActivity,e.message?:"تعذر الاتصال بالخادم",Toast.LENGTH_LONG).show()}   }
+    }catch(e:Exception){Toast.makeText(this@RoomActivity,e.message?:"تعذر الاتصال بالخادم",Toast.LENGTH_LONG).show()}
+   }
   }
 
   private fun showRoomModerationList(){
@@ -4141,7 +4144,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
    layoutDirection=View.LAYOUT_DIRECTION_LTR
    setPadding(dp(22),0,dp(22),dp(18))
    background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-    intArrayOf(Color.rgb(255,228,190),Color.rgb(255,243,226),Color.WHITE)).apply{
+    intArrayOf(Color.rgb(255,214,196),Color.rgb(255,238,230),Color.WHITE,Color.WHITE,Color.WHITE)).apply{
      val r=dp(28).toFloat();cornerRadii=floatArrayOf(r,r,r,r,0f,0f,0f,0f)
     }
   }
@@ -4176,7 +4179,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   header.setOnTouchListener(dragListener)
   val titleCol=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;gravity=Gravity.END;layoutDirection=View.LAYOUT_DIRECTION_LTR}
   val titleRow=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_LTR}
-  titleRow.addView(TextView(this).apply{text="⏰";textSize=13f;gravity=Gravity.CENTER;alpha=0.45f},
+  titleRow.addView(TextView(this).apply{text="🚨";textSize=13f;gravity=Gravity.CENTER;alpha=0.45f},
    LinearLayout.LayoutParams(dp(24),dp(24)).apply{marginEnd=dp(6)})
   titleRow.addView(label(roomTitle,20f,Color.rgb(34,34,40),true).apply{
    gravity=Gravity.END or Gravity.CENTER_VERTICAL;maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END
@@ -4209,7 +4212,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   }
   val roomImageUrl=roomCoverUrl.ifBlank{avatarUrl}
   if(roomImageUrl.isNotBlank())loadAvatarInto(roomAvatar,roomImageUrl)
-  header.addView(roomAvatar,LinearLayout.LayoutParams(dp(74),dp(74)))
+  header.addView(roomAvatar,LinearLayout.LayoutParams(dp(70),dp(70)))
   card.addView(header,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(14)})
 
   // ---- rows live in a height-capped ScrollView ----
@@ -4269,6 +4272,9 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
      intArrayOf(Color.rgb(112,128,212),Color.rgb(150,160,232))).apply{cornerRadius=dp(6).toFloat()}
    },LinearLayout.LayoutParams(-2,dp(30)))
   }
+  infoRow("علامة",false,false){box->plainValue(box,"دون علامة")}
+  infoRow("موضوع",false,false){box->plainValue(box,roomTitle)}
+  infoRow("إعلان",true,true,{Toast.makeText(this,"لا يوجد إعلان لهذه الغرفة",Toast.LENGTH_SHORT).show()}){_->}
   val ownerMember=JSONObject(owner.toString()).apply{put("user_id",uid)}
   infoRow("صانع محتوى",true,false,{dialog.dismiss();showMemberProfile(ownerMember)}){box->
    val smallAvatar=ImageView(this).apply{
@@ -4995,7 +5001,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   dialog.setContentView(root)
   dialog.setOnDismissListener{
    pageJob?.cancel()
-    if(dmDialog===dialog)dmDialog=null
+   if(dmDialog===dialog)dmDialog=null
    dmMarkSeen()
   }
   if(openId.isNotBlank())showChat(openId,openName,openUserId) else showList()
@@ -5994,7 +6000,8 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
      },LinearLayout.LayoutParams(px(15),px(18)))
      return row
     }
-    fun openItem(item:JSONObject){     val selectedId=item.optString("id")
+    fun openItem(item:JSONObject){
+     val selectedId=item.optString("id")
      dialog.dismiss()
      if(selectedId.isNotBlank()&&selectedId!=roomId)openTrendingRoom(selectedId)
     }
@@ -6993,7 +7000,8 @@ class GiftAnimationPlayer(
         val tmp = File(cacheDir, target.name + ".tmp")
         var conn: HttpURLConnection? = null
         try {
-            conn = (URL(url).openConnection() as HttpURLConnection).apply {                connectTimeout = 10_000
+            conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 10_000
                 readTimeout = 15_000
                 instanceFollowRedirects = true
                 requestMethod = "GET"
