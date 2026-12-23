@@ -381,7 +381,7 @@ class RoomActivity : Activity() {
   dialog.setContentView(root)
   dialog.window?.apply{
    setBackgroundDrawableResource(android.R.color.transparent)
-   setDimAmount(0.62f)
+   setDimAmount(0.4f)
    setWindowAnimations(android.R.style.Animation_InputMethod)
   }
   dialog.show()
@@ -2265,11 +2265,11 @@ class RoomActivity : Activity() {
     gravity=Gravity.CENTER
      layoutDirection=View.LAYOUT_DIRECTION_RTL
    }
-   val rowStart=row*perRow
-   val rowCount=minOf(perRow,visibleCount-rowStart)
-   if(hostTop) repeat(perRow-rowCount){line.addView(View(this),LinearLayout.LayoutParams(0,1,1f).apply{setMargins(dp(ROOM_SEAT_HORIZONTAL_MARGIN_DP),0,dp(ROOM_SEAT_HORIZONTAL_MARGIN_DP),0)})}
+   if(hostTop) repeat(perRow-minOf(perRow,visibleCount-row*perRow)){line.addView(View(this),LinearLayout.LayoutParams(0,1,1f).apply{setMargins(dp(ROOM_SEAT_HORIZONTAL_MARGIN_DP),0,dp(ROOM_SEAT_HORIZONTAL_MARGIN_DP),0)})}
    for(col in 0 until (if(hostTop)rowCount else perRow)){
     // Keep seat 1 (room owner) on the visual right; server seat numbers remain unchanged.
+     val rowStart=row*perRow
+     val rowCount=minOf(perRow,visibleCount-rowStart)
      val i=rowStart+(rowCount-1-col)
      if(i>=visibleCount) continue
     val seat=visibleSeats.optJSONObject(i)?:JSONObject()
@@ -2995,8 +2995,7 @@ class RoomActivity : Activity() {
 
 
  private fun startScreenShareHeartbeat(){
-  screenShareHeartbeatJob?.cancel()
-  screenShareHeartbeatJob=scope.launch{
+  screenShareHeartbeatJob?.cancel()  screenShareHeartbeatJob=scope.launch{
    while(isActive && screenShareActive && !leaving){
     delay(10000)
     try{
@@ -3881,13 +3880,17 @@ private suspend fun loadSvipPublicProfile(userId:String){
    val cardColor=Color.rgb(247,248,250)
    val borderColor=Color.rgb(230,233,237)
    val heading=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;layoutDirection=View.LAYOUT_DIRECTION_RTL}
-   heading.addView(label("الموجودون في الغرفة",17f,titleColor,true),LinearLayout.LayoutParams(0,dp(34),1f))
-   heading.addView(label(roomMembers.length().toString(),12f,Color.WHITE,true).apply{
-    background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,intArrayOf(Color.rgb(255,64,129),Color.rgb(255,140,60))).apply{cornerRadius=dp(14).toFloat()}
-    setPadding(dp(12),dp(5),dp(12),dp(5))
-   })
-   root.addView(heading,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(12)})
-   root.addView(View(this).apply{setBackgroundColor(borderColor)},LinearLayout.LayoutParams(-1,dp(1)).apply{bottomMargin=dp(12)})
+   heading.addView(LinearLayout(this).apply{
+    orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER_HORIZONTAL
+    addView(label("مشاهدون ${roomMembers.length()}",17f,titleColor,true))
+    addView(View(this@RoomActivity).apply{background=GradientDrawable().apply{cornerRadius=dp(2).toFloat();setColor(titleColor)}},
+     LinearLayout.LayoutParams(dp(16),dp(3)).apply{topMargin=dp(4)})
+   },LinearLayout.LayoutParams(-2,-2))
+   heading.addView(View(this),LinearLayout.LayoutParams(0,1,1f))
+   heading.addView(label("✕",18f,titleColor,false).apply{
+    gravity=Gravity.CENTER;isClickable=true;setOnClickListener{dialog.dismiss()}
+   },LinearLayout.LayoutParams(dp(36),dp(36)))
+   root.addView(heading,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(10)})
    val list=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
    if(roomMembers.length()==0)list.addView(label("لا يوجد أعضاء لعرضهم حالياً",13f,secondaryColor))
    for(i in 0 until roomMembers.length()){
@@ -3904,11 +3907,6 @@ private suspend fun loadSvipPublicProfile(userId:String){
      gravity=Gravity.CENTER_VERTICAL
      layoutDirection=View.LAYOUT_DIRECTION_LTR
      setPadding(dp(11),dp(10),dp(11),dp(10))
-     background=GradientDrawable().apply{
-      cornerRadius=dp(17).toFloat()
-      setColor(cardColor)
-      setStroke(dp(1),borderColor)
-     }
      isClickable=true
      isFocusable=true
     }
@@ -3995,8 +3993,8 @@ private suspend fun loadSvipPublicProfile(userId:String){
       else->if(currentlyActive)"تم إلغاء الطرد" else "تم طرد العضو من الغرفة"
      }
      Toast.makeText(this@RoomActivity,message,Toast.LENGTH_LONG).show()
-     loadRoomMembers()    }catch(e:Exception){Toast.makeText(this@RoomActivity,e.message?:"تعذر الاتصال بالخادم",Toast.LENGTH_LONG).show()}
-   }
+     loadRoomMembers()
+    }catch(e:Exception){Toast.makeText(this@RoomActivity,e.message?:"تعذر الاتصال بالخادم",Toast.LENGTH_LONG).show()}   }
   }
 
   private fun showRoomModerationList(){
@@ -4994,8 +4992,8 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
    }
   }
   dialog.setContentView(root)
-  dialog.setOnDismissListener{   pageJob?.cancel()
-   if(dmDialog===dialog)dmDialog=null
+  dialog.setOnDismissListener{
+   pageJob?.cancel()   if(dmDialog===dialog)dmDialog=null
    dmMarkSeen()
   }
   if(openId.isNotBlank())showChat(openId,openName,openUserId) else showList()
@@ -5013,7 +5011,6 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   val dialog=android.app.Dialog(this)
   val root=whiteSheetRoot()
   root.addView(label("أدوات الغرفة",18f,Color.rgb(28,30,36),true),LinearLayout.LayoutParams(-1,dp(30)))
-  root.addView(label("تحكم سريع بالصوت والموسيقى ومظهر الغرفة",11f,Color.rgb(132,136,144)),LinearLayout.LayoutParams(-1,dp(22)).apply{bottomMargin=dp(14)})
   class RoomTool(val title:String,val icon:String,val accent:Int,val action:()->Unit)
   val tools=ArrayList<RoomTool>()
   fun addTool(title:String,subtitle:String,icon:String,accent:Int,action:()->Unit){tools.add(RoomTool(title,icon,accent,action))}
@@ -5032,44 +5029,35 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   if(isOwner)addTool("خلفية الغرفة","تغيير الصورة والخلفية الظاهرة للجميع","image",Color.rgb(111,198,232)){openRoomBackgroundEditor()}
   addTool("الأعضاء","عرض المستمعين والمتحدثين وملفاتهم الشخصية","users",Color.rgb(255,120,180)){loadRoomMembers();showRoomMembers()}
   if(isOwner)addTool("المحظورون","إدارة قيود التعليقات والطرد وإلغائها","ban",Color.rgb(255,92,110)){showRoomModerationList()}
-  val columns=4
-  var rowLayout:LinearLayout?=null
-  tools.forEachIndexed{i,t->
-   if(i%columns==0){
-    rowLayout=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;layoutDirection=View.LAYOUT_DIRECTION_RTL}
-    root.addView(rowLayout,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(14)})
-   }
-   val r=Color.red(t.accent);val g=Color.green(t.accent);val b=Color.blue(t.accent)
-   val cell=LinearLayout(this).apply{
-    orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER_HORIZONTAL
-    isClickable=true;isFocusable=true
-    setOnClickListener{dialog.dismiss();t.action()}
-   }
-   val iconColor=Color.rgb((r*0.78f).toInt(),(g*0.78f).toInt(),(b*0.78f).toInt())
-   val box=FrameLayout(this).apply{
-    background=GradientDrawable().apply{
-     cornerRadius=dp(18).toFloat();setColor(Color.argb(40,r,g,b))
+  val others=setOf("users","ban","image")
+  fun section(title:String,list:List<RoomTool>){
+   if(list.isEmpty())return
+   if(title!="أدوات الغرفة")root.addView(label(title,15f,Color.rgb(34,36,42),true).apply{gravity=Gravity.RIGHT},LinearLayout.LayoutParams(-1,dp(32)))
+   var line:LinearLayout?=null
+   list.forEachIndexed{i,t->
+    if(i%5==0){
+     line=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;layoutDirection=View.LAYOUT_DIRECTION_RTL}
+     root.addView(line,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(14)})
     }
-    addView(ImageView(this@RoomActivity).apply{
-     setImageDrawable(VectorIcon(t.icon,iconColor,dp(28)))
+    val cell=LinearLayout(this).apply{
+     orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER_HORIZONTAL
+     isClickable=true;isFocusable=true
+     setOnClickListener{dialog.dismiss();t.action()}
+    }
+    pressEffect(cell)
+    cell.addView(ImageView(this).apply{
+     background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.rgb(246,247,249))}
+     setImageDrawable(VectorIcon(t.icon,Color.rgb(45,48,56),dp(22)))
      scaleType=ImageView.ScaleType.CENTER
-    },FrameLayout.LayoutParams(-1,-1))
+    },LinearLayout.LayoutParams(dp(48),dp(48)))
+    cell.addView(label(t.title,11f,Color.rgb(125,129,138),false).apply{maxLines=2;gravity=Gravity.CENTER;setPadding(0,dp(5),0,0)},LinearLayout.LayoutParams(-1,-2))
+    line!!.addView(cell,LinearLayout.LayoutParams(0,-2,1f))
    }
-   cell.addView(box,LinearLayout.LayoutParams(dp(58),dp(58)))
-   cell.addView(label(t.title,10.5f,Color.rgb(52,56,64),false).apply{
-    maxLines=2;setPadding(dp(2),dp(6),dp(2),0)
-   },LinearLayout.LayoutParams(-1,-2))
-   rowLayout!!.addView(cell,LinearLayout.LayoutParams(0,-2,1f))
+   val rest=list.size%5
+   if(rest!=0)repeat(5-rest){line!!.addView(View(this),LinearLayout.LayoutParams(0,1,1f))}
   }
-  val remainder=tools.size%columns
-  if(remainder!=0)repeat(columns-remainder){rowLayout!!.addView(View(this),LinearLayout.LayoutParams(0,1,1f))}
-  val close=TextView(this).apply{
-   text="إغلاق";textSize=13f;gravity=Gravity.CENTER
-   setTextColor(Color.rgb(52,56,64));typeface=android.graphics.Typeface.DEFAULT_BOLD
-   background=GradientDrawable().apply{cornerRadius=dp(22).toFloat();setColor(Color.rgb(240,241,244))}
-   setOnClickListener{dialog.dismiss()}
-  }
-  root.addView(close,LinearLayout.LayoutParams(-1,dp(44)).apply{topMargin=dp(2)})
+  section("أدوات الغرفة",tools.filter{it.icon !in others})
+  section("أدوات أخرى",tools.filter{it.icon in others})
   presentSheet(dialog,root)
  }
 
@@ -5696,12 +5684,65 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   }
   startActivity(Intent.createChooser(send,"مشاركة البث"))
  }
+ /** انكماش خفيف عند الضغط، بدون أن يلغي النقرة. */
+ private fun pressEffect(v:View){
+  v.setOnTouchListener{view,e->
+   when(e.actionMasked){
+    android.view.MotionEvent.ACTION_DOWN->view.animate().scaleX(0.93f).scaleY(0.93f).setDuration(80).start()
+    android.view.MotionEvent.ACTION_UP,android.view.MotionEvent.ACTION_CANCEL->view.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
+   }
+   false
+  }
+ }
+
+ private fun showEndLiveDialog(){
+  val dialog=android.app.Dialog(this)
+  val box=LinearLayout(this).apply{
+   orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER_HORIZONTAL
+   setPadding(dp(24),dp(28),dp(24),dp(24))
+   background=GradientDrawable().apply{cornerRadius=dp(22).toFloat();setColor(Color.WHITE)}
+  }
+  val faces=LinearLayout(this).apply{gravity=Gravity.CENTER}
+  for(i in 0 until minOf(3,roomMembers.length())){
+   val m=roomMembers.optJSONObject(i)?:continue
+   val face=ImageView(this).apply{
+    scaleType=ImageView.ScaleType.CENTER_CROP;clipToOutline=true
+    background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(Color.rgb(225,228,233))}
+    setImageDrawable(VectorIcon("user",Color.rgb(150,158,166),dp(28)))
+   }
+   val url=m.optString("avatar_url").ifBlank{m.optString("profile_image")}
+   if(url.isNotBlank()&&url!="null")loadAvatarInto(face,url)
+   faces.addView(face,LinearLayout.LayoutParams(dp(60),dp(60)).apply{if(i>0)leftMargin=dp(-18)})
+  }
+  box.addView(faces,LinearLayout.LayoutParams(-1,dp(62)))
+  box.addView(label("${roomMembers.length()} مشاهد",13f,Color.rgb(130,134,142),false).apply{gravity=Gravity.CENTER},LinearLayout.LayoutParams(-1,dp(36)))
+  box.addView(label("هل أنت متأكد من أنك تريد إنهاء البث؟",15f,Color.rgb(34,36,42),false).apply{gravity=Gravity.CENTER},LinearLayout.LayoutParams(-1,dp(58)))
+  fun button(title:String,filled:Boolean,onClick:()->Unit){
+   val b=TextView(this).apply{
+    text=title;textSize=15f;gravity=Gravity.CENTER
+    setTextColor(if(filled)Color.WHITE else Color.rgb(34,36,42))
+    background=(if(filled)GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,intArrayOf(Color.rgb(46,230,212),Color.rgb(0,208,228)))
+     else GradientDrawable().apply{setStroke(dp(1),Color.rgb(205,208,214))}).apply{cornerRadius=dp(24).toFloat()}
+    setOnClickListener{dialog.dismiss();onClick()}
+   }
+   pressEffect(b)
+   box.addView(b,LinearLayout.LayoutParams(-1,dp(48)).apply{topMargin=dp(8)})
+  }
+  button("استمر",true){}
+  button("إنهاء البث",false){closeRoomNow()}
+  dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+  dialog.setContentView(box)
+  box.alpha=0f;box.scaleX=0.9f;box.scaleY=0.9f
+  dialog.show()
+  box.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(220).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+  dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+  dialog.window?.setLayout((resources.displayMetrics.widthPixels*0.89f).toInt(),-2)
+ }
+
  private fun leaveRoom(){
   if(leaving)return
   if(isOwner){
-   showChoiceSheet("إدارة الغرفة","يمكنك العودة إلى الصفحة الرئيسية من زر البيت مع استمرار الغرفة، أو إغلاقها نهائياً.",listOf(
-    SheetOption("تأكيد إغلاق الغرفة نهائياً",1){closeRoomNow()},
-    SheetOption("إلغاء",2){}))
+   showEndLiveDialog()
   }else{
    showChoiceSheet("مغادرة الغرفة","هل تريد الخروج من الغرفة؟",listOf(
     SheetOption("مغادرة",1){leaveRoomNow(false)},
@@ -5951,8 +5992,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
      },LinearLayout.LayoutParams(px(15),px(18)))
      return row
     }
-    fun openItem(item:JSONObject){
-     val selectedId=item.optString("id")
+    fun openItem(item:JSONObject){     val selectedId=item.optString("id")
      dialog.dismiss()
      if(selectedId.isNotBlank()&&selectedId!=roomId)openTrendingRoom(selectedId)
     }
@@ -6951,8 +6991,7 @@ class GiftAnimationPlayer(
         val tmp = File(cacheDir, target.name + ".tmp")
         var conn: HttpURLConnection? = null
         try {
-            conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 10_000
+            conn = (URL(url).openConnection() as HttpURLConnection).apply {                connectTimeout = 10_000
                 readTimeout = 15_000
                 instanceFollowRedirects = true
                 requestMethod = "GET"
