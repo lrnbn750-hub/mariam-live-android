@@ -5849,32 +5849,41 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
    }
   }
  }
- private fun animateTrendPoints(target:Long){
+ private fun animateTrendPoints(targetValue:Long){
+  // Trend points are cumulative. Never animate backwards because of a stale/partial API response.
+  val target=targetValue.coerceAtLeast(trendPoints)
+  val animator=trendAnimator
+  if(animator!=null && animator.isRunning){
+   val runningTarget=(animator.getTag(R.id.trend_animation_target) as? Long)
+   if(runningTarget!=null && target<=runningTarget)return
+  }
   val start=trendPoints
-  if(start==target){
-   trendButton?.text=String.format(java.util.Locale.US,"%,d",target)
+  if(start>=target){
+   trendButton?.text=String.format(java.util.Locale.US,"%,d",start)
    return
   }
   trendAnimator?.cancel()
-  val distance=if(target>=start)target-start else start-target
-  // The score is refreshed every second; finish each transition before the next sample.
-  val animationDuration=900L
-  trendAnimator=android.animation.ValueAnimator.ofFloat(0f,1f).apply{
+  val animationDuration=1800L
+  val nextAnimator=android.animation.ValueAnimator.ofFloat(0f,1f).apply{
    duration=animationDuration
-   interpolator=android.view.animation.LinearInterpolator()
+   interpolator=android.view.animation.DecelerateInterpolator(1.5f)
    addUpdateListener{anim->
     val fraction=anim.animatedValue as Float
     val value=(start.toDouble()+(target.toDouble()-start.toDouble())*fraction).toLong()
-    trendButton?.text=String.format(java.util.Locale.US,"%,d",value)
+    trendPoints=maxOf(trendPoints,value)
+    trendButton?.text=String.format(java.util.Locale.US,"%,d",trendPoints)
    }
    addListener(object:android.animation.AnimatorListenerAdapter(){
     override fun onAnimationEnd(animation:android.animation.Animator){
-     trendPoints=target
-     trendButton?.text=String.format(java.util.Locale.US,"%,d",target)
+     trendPoints=maxOf(trendPoints,target)
+     trendButton?.text=String.format(java.util.Locale.US,"%,d",trendPoints)
+     if(trendAnimator===this@apply)trendAnimator=null
     }
    })
-   start()
   }
+  nextAnimator.setTag(R.id.trend_animation_target,target)
+  trendAnimator=nextAnimator
+  nextAnimator.start()
  }
  private fun applyAuthoritativeTrendScore(latestValue:Long){
   val latest=latestValue.coerceAtLeast(0L)
@@ -5884,7 +5893,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
    trendPoints=latest
    trendButton?.text=String.format(java.util.Locale.US,"%,d",latest)
    trendScoreLoaded=true
-  }else{
+  }else if(latest>trendPoints){
    animateTrendPoints(latest)
   }
  }
