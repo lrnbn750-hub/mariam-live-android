@@ -152,6 +152,7 @@ class SvipActivity : Activity() {
         tabScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
         tabs = row().apply { setPadding(dp(10), dp(6), dp(10), dp(6)) }
         tabScroll.addView(tabs)
+        tabScroll.visibility = View.GONE
         root.addView(tabScroll, lp(-1, -2))
 
         val scroll = ScrollView(this).apply { overScrollMode = View.OVER_SCROLL_NEVER }
@@ -159,8 +160,8 @@ class SvipActivity : Activity() {
         scroll.addView(page)
         root.addView(scroll, lp(-1, 0, 1f))
 
-        badge = BadgeView(this).apply { setOnTouchListener(SwipeTouchListener { d -> select(selected + d) }) }
-        page.addView(badge, lp(-1, dp(310)))
+        badge = BadgeView(this).apply { onPick = { select(it) } }
+        page.addView(badge, lp(-1, (resources.displayMetrics.widthPixels - dp(20)) * 440 / 360))
 
         val section = column().apply {
             gravity = Gravity.CENTER_HORIZONTAL
@@ -237,9 +238,6 @@ class SvipActivity : Activity() {
     private fun select(level: Int) {
         if (packages.none { it.level == level }) return
         if (level == selected) return
-        badge.cameraDistance = 9000 * resources.displayMetrics.density
-        badge.rotationY = if (level > selected) -80f else 80f
-        badge.animate().rotationY(0f).setDuration(380).start()
         selected = level
         render()
         renderTabs()
@@ -252,6 +250,8 @@ class SvipActivity : Activity() {
             return
         }
         paintBackground()
+        badge.owned = owned
+        badge.expiry = expiresAt
         badge.level = selected
         badge.invalidate()
         balanceView.text = fmt(balance)
@@ -472,6 +472,47 @@ class SvipActivity : Activity() {
 
     private class BadgeView(context: android.content.Context) : View(context) {
         var level = 1
+            set(v) {
+                if (v == field) return
+                field = v
+                slideTo(v.toFloat())
+            }
+        var owned = 0
+        var expiry = ""
+        var onPick: (Int) -> Unit = {}
+        private var pos = 1f
+        private var downX = 0f
+        private var downPos = 1f
+        private var slider: ValueAnimator? = null
+        private fun slideTo(target: Float) {
+            slider?.cancel()
+            slider = ValueAnimator.ofFloat(pos, target).apply {
+                duration = 320
+                interpolator = android.view.animation.DecelerateInterpolator()
+                addUpdateListener { pos = it.animatedValue as Float; invalidate() }
+                start()
+            }
+        }
+
+        override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+            val step = width * 0.39f
+            when (e.action) {
+                android.view.MotionEvent.ACTION_DOWN -> { slider?.cancel(); downX = e.x; downPos = pos }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    if (kotlin.math.abs(e.x - downX) > 16) parent.requestDisallowInterceptTouchEvent(true)
+                    pos = (downPos + (e.x - downX) / step).coerceIn(1f, 7f)
+                    invalidate()
+                }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    var target = Math.round(pos)
+                    val tap = e.action == android.view.MotionEvent.ACTION_UP && kotlin.math.abs(e.x - downX) < 16
+                    if (tap && e.y > height * 0.76f) target = (level - Math.round((e.x - width / 2f) / step)).coerceIn(1, 7)
+                    onPick(target)
+                    slideTo(level.toFloat())
+                }
+            }
+            return true
+        }
         private var phase = 0f
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
         private val anim = ValueAnimator.ofFloat(0f, 1f).apply {
@@ -504,19 +545,37 @@ class SvipActivity : Activity() {
             val dark = longArrayOf(0xff5a3320, 0xff0f4a37, 0xff1d3266, 0xff6b4a12, 0xff5c0d18, 0xff6e3408, 0xff0b3f63)[i].toInt()
             val metal = if (level >= 4) 0xffffe6ae.toInt() else 0xffe8ecf2.toInt()
             val metalDark = if (level >= 4) 0xff9c712c.toInt() else 0xff737c8c.toInt()
-            val s = minOf(width / 300f, height / 300f)
+            val s = width / 360f
             canvas.save()
-            canvas.translate(width / 2f, 0f)
             canvas.scale(s, s)
 
+            // أشعة ضوء من أعلى اليسار
+            p.style = Paint.Style.FILL; p.color = Color.WHITE
+            p.shader = LinearGradient(0f, 0f, 220f, 330f, intArrayOf(0x88d8d2c8.toInt(), 0x44807a72, 0), null, Shader.TileMode.CLAMP)
+            canvas.drawRect(0f, 0f, 360f, 360f, p)
+            p.shader = null; p.color = 0x14ffffff
+            canvas.drawPath(poly(20f, 0f, 90f, 0f, 320f, 360f, 190f, 360f), p)
+
+            // العمود الرخامي
+            p.color = Color.WHITE
+            p.shader = LinearGradient(0f, 204f, 0f, 350f, 0xffb9b5ae.toInt(), 0x00201d1b, Shader.TileMode.CLAMP)
+            canvas.drawRect(202f, 216f, 314f, 350f, p)
+            fill(canvas, poly(208f, 202f, 306f, 202f, 314f, 216f, 202f, 216f), 0xfff6f3ee.toInt(), 0xffd3cec6.toInt(), 202f, 216f)
+
+            // معلومات العضوية على اليسار
+            p.textAlign = Paint.Align.LEFT; p.typeface = Typeface.DEFAULT_BOLD; p.textSize = 17f; p.color = Color.WHITE
+            canvas.drawText(if (owned > 0) "SVIP $owned" else "SVIP", 22f, 150f, p)
+            p.typeface = Typeface.DEFAULT; p.textSize = 12f; p.color = 0xffc9c0b4.toInt()
+            canvas.drawText(if (owned > 0) "عضويتك الحالية" else "لا توجد عضوية", 22f, 174f, p)
+            if (owned > 0) canvas.drawText(expiry.take(19).replace('T', ' '), 22f, 200f, p)
+
+            canvas.save()
+            canvas.translate(258f, 25f)
+            canvas.scale(0.9f, 0.9f)
             // هالة خلف الشارة
             p.style = Paint.Style.FILL; p.color = Color.WHITE
             p.shader = RadialGradient(0f, 100f, 140f, (main and 0x00ffffff) or 0x66000000, 0, Shader.TileMode.CLAMP)
             canvas.drawCircle(0f, 100f, 140f, p)
-
-            // قاعدة رخامية
-            fill(canvas, poly(-58f, 196f, 58f, 196f, 78f, 210f, -78f, 210f), 0xfff4f1ec.toInt(), 0xffc9c5bf.toInt(), 196f, 210f)
-            fill(canvas, poly(-78f, 210f, 78f, 210f, 70f, 262f, -70f, 262f), 0xff8d8984.toInt(), 0x00201d1b, 210f, 262f)
 
             canvas.save()
             canvas.translate(0f, kotlin.math.sin(phase * 2 * Math.PI).toFloat() * 4f)
@@ -547,11 +606,42 @@ class SvipActivity : Activity() {
             }
             canvas.restore()
 
+            canvas.restore()
+
             p.style = Paint.Style.FILL; p.textAlign = Paint.Align.CENTER
-            p.typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD); p.textSize = 38f; p.color = Color.WHITE
-            p.shader = LinearGradient(0f, 258f, 0f, 292f, Color.WHITE, metal, Shader.TileMode.CLAMP)
-            canvas.drawText("SVIP $level", 0f, 290f, p)
+            p.typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD); p.textSize = 34f; p.color = Color.WHITE
+            canvas.drawText("SVIP$level", 180f, 340f, p)
+
+            // الخط المنحني مع انخفاض تحت المستوى المختار
+            fun curve(x: Float) = 372f + 20f * (1f - ((x - 180f) / 180f) * ((x - 180f) / 180f))
+            val track = Path().apply {
+                moveTo(0f, curve(0f))
+                var x = 6f
+                while (x <= 360f) {
+                    val dip = maxOf(0f, 14f - kotlin.math.abs(x - 180f) * 0.7f)
+                    lineTo(x, curve(x) + dip)
+                    x += 6f
+                }
+            }
+            p.style = Paint.Style.STROKE; p.strokeWidth = 2f
+            p.shader = LinearGradient(0f, 0f, 360f, 0f, intArrayOf(0x22ffffff, metal, 0x22ffffff), null, Shader.TileMode.CLAMP)
+            canvas.drawPath(track, p)
             p.shader = null
+
+            for (k in 1..7) {
+                val x = 180f - (k - pos) * 140f
+                if (x < -30f || x > 390f) continue
+                val near = maxOf(0f, 1f - kotlin.math.abs(k - pos))
+                val r = 6f + 8f * near
+                val y = curve(x) - 2f * near
+                p.style = Paint.Style.FILL; p.color = if (near > 0.5f) main else 0xff8d867c.toInt()
+                canvas.drawPath(poly(x, y - r, x + r, y, x, y + r, x - r, y), p)
+                p.style = Paint.Style.STROKE; p.strokeWidth = 1.2f; p.color = 0xccffffff.toInt()
+                canvas.drawPath(poly(x, y - r, x + r, y, x, y + r, x - r, y), p)
+                p.style = Paint.Style.FILL; p.typeface = Typeface.DEFAULT_BOLD; p.textSize = 12f
+                p.color = if (near > 0.5f) Color.TRANSPARENT else 0xffa59a8c.toInt()
+                canvas.drawText("SVIP$k", x, y + 26f, p)
+            }
             canvas.restore()
         }
     }
