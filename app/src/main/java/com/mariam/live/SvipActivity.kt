@@ -148,7 +148,7 @@ class SvipActivity : Activity() {
         }
         // الرأس: العنوان وسهم الرجوع على اليمين
         val header = row().apply { setPadding(dp(12), dp(4), dp(10), 0) }
-        memberButton = text("عضويتي", 10f, gold, true).apply {
+        memberButton = text("مركز فك القيود", 10f, gold, true).apply {
             gravity = Gravity.CENTER
             background = box(Color.TRANSPARENT, stroke = alpha(gold, 90), radius = 20)
             setPadding(dp(10), 0, dp(10), 0)
