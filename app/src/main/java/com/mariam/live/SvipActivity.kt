@@ -35,8 +35,8 @@ import java.util.concurrent.Executors
 /** Native SVIP page. No WebView/HTML startup cost. */
 class SvipActivity : Activity() {
     private val io = Executors.newSingleThreadExecutor()
-    private val ink = Color.rgb(8, 6, 5)
-    private val panel = Color.rgb(24, 20, 18)
+    private val ink = Color.rgb(30, 33, 46)
+    private val panel = Color.rgb(42, 46, 59)
     private val line = Color.rgb(54, 45, 82)
     private val gold = Color.rgb(244, 223, 184)
     private val goldDark = Color.rgb(201, 146, 55)
@@ -150,7 +150,6 @@ class SvipActivity : Activity() {
         tabScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
         tabs = row().apply { setPadding(dp(10), dp(6), dp(10), dp(6)) }
         tabScroll.addView(tabs)
-        tabScroll.visibility = View.GONE
         root.addView(tabScroll, lp(-1, -2))
 
         val scroll = ScrollView(this).apply { overScrollMode = View.OVER_SCROLL_NEVER }
@@ -159,7 +158,7 @@ class SvipActivity : Activity() {
         root.addView(scroll, lp(-1, 0, 1f))
 
         badge = BadgeView(this).apply { onPick = { select(it) } }
-        page.addView(badge, lp(-1, (resources.displayMetrics.widthPixels - dp(20)) * 440 / 360))
+        page.addView(badge, lp(-1, (resources.displayMetrics.widthPixels - dp(20)) * 230 / 360))
 
         val section = column().apply {
             gravity = Gravity.CENTER_HORIZONTAL
@@ -170,6 +169,23 @@ class SvipActivity : Activity() {
         section.addView(text("الامتيازات", 16f, gold, true).apply { gravity = Gravity.CENTER })
         unlockedView = text("", 11f, muted).apply { gravity = Gravity.CENTER }
         section.addView(unlockedView)
+
+        val elite = column().apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = box(alpha(Color.WHITE, 8), radius = 14, stroke = alpha(gold, 90))
+            setPadding(dp(12), 0, dp(12), dp(14))
+            setOnClickListener { showEliteInfo() }
+        }
+        elite.addView(text("امتيازات النخبة", 13f, Color.rgb(70, 44, 14), true).apply {
+            gravity = Gravity.CENTER
+            background = box(Color.rgb(255, 236, 200), Color.rgb(224, 170, 110), radius = 10)
+        }, lp(dp(170), dp(30)))
+        elite.addView(text("🎭", 30f, Color.WHITE).apply {
+            gravity = Gravity.CENTER
+            background = box(Color.TRANSPARENT, radius = 32, stroke = alpha(Color.WHITE, 45))
+        }, lp(dp(64), dp(64)).apply { topMargin = dp(14) })
+        elite.addView(text("دخول الغرفة كرجل غامض  ⓘ", 12f, muted).apply { gravity = Gravity.CENTER }, lp(-1, -2).apply { topMargin = dp(10) })
+        section.addView(elite, lp(-1, -2).apply { topMargin = dp(8); bottomMargin = dp(18) })
 
         perksGrid = column()
         section.addView(perksGrid, lp(-1, -2))
@@ -197,9 +213,8 @@ class SvipActivity : Activity() {
     }
 
     private fun paintBackground() {
-        val glow = Color.rgb(Color.red(accent) / 3, Color.green(accent) / 3, Color.blue(accent) / 3)
-        root.background = box(glow, ink, ink, radius = 0)
-        window.statusBarColor = glow
+        root.background = box(ink, radius = 0)
+        window.statusBarColor = ink
     }
 
     private fun renderTabs() {
@@ -207,9 +222,8 @@ class SvipActivity : Activity() {
         val width = (resources.displayMetrics.widthPixels - dp(20)) / packages.size.coerceAtLeast(1)
         packages.sortedByDescending { it.level }.forEach { p ->
             val on = p.level == selected
-            val chip = text((if (on) "◆" else "◇") + "\nSVIP${p.level}" + if (p.level == owned) " ●" else "", if (on) 13f else 10f, if (on) gold else muted, on).apply {
+            val chip = text("SVIP${p.level}\n" + if (on) "▬" else " ", 14f, if (on) gold else muted, on).apply {
                 gravity = Gravity.CENTER
-                background = if (on) box(Color.TRANSPARENT, alpha(accents[p.level - 1], 90), radius = 12) else null
                 setOnClickListener { select(p.level) }
             }
             tabs.addView(chip, lp(width - dp(4), dp(44)).apply { marginStart = dp(2); marginEnd = dp(2) })
@@ -239,22 +253,24 @@ class SvipActivity : Activity() {
         memberButton.visibility = if (owned > 0) View.VISIBLE else View.GONE
         unlockedView.text = "${perks.count { selected >= it.second }} من ${perks.size}"
         perksGrid.removeAllViews()
-        perks.chunked(2).forEach { items ->
+        perks.filter { it.third != "الرجل الغامض" }.chunked(3).forEach { items ->
             val r = LinearLayout(this)
+            repeat(3 - items.size) { r.addView(View(this), lp(0, 1, 1f)) }
             items.reversed().forEach { (emoji, need, title) ->
                 val active = selected >= need
-                val card = column().apply {
-                    gravity = Gravity.CENTER
-                    background = box(Color.rgb(24, 30, 36), Color.rgb(8, 8, 10), radius = 14,
-                        stroke = if (active) alpha(accent, 220) else alpha(Color.WHITE, 40))
+                val cell = column().apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
                     setOnClickListener { showSheet(title, if (active) "متاحة ضمن SVIP $selected" else "تُفتح ابتداءً من SVIP $need") }
                 }
-                card.addView(text(emoji, 36f, Color.WHITE).apply { gravity = Gravity.CENTER; alpha = if (active) 1f else .4f })
-                card.addView(text(title, 14f, if (active) Color.WHITE else muted, true).apply { gravity = Gravity.CENTER }, lp(-1, -2).apply { topMargin = dp(8) })
-                card.addView(text(if (active) "مفعّلة" else "🔒 SVIP $need", 11f, if (active) gold else muted).apply { gravity = Gravity.CENTER }, lp(-1, -2).apply { topMargin = dp(6) })
-                r.addView(card, lp(0, dp(140), 1f).apply { leftMargin = dp(5); rightMargin = dp(5) })
+                cell.addView(text(emoji, 26f, Color.WHITE).apply {
+                    gravity = Gravity.CENTER
+                    alpha = if (active) 1f else .4f
+                    background = box(Color.TRANSPARENT, radius = 33, stroke = if (active) gold else line)
+                }, lp(dp(66), dp(66)))
+                cell.addView(text(title, 12f, if (active) Color.WHITE else muted).apply { gravity = Gravity.CENTER }, lp(-1, -2).apply { topMargin = dp(8) })
+                r.addView(cell, lp(0, -2, 1f))
             }
-            perksGrid.addView(r, lp(-1, -2).apply { bottomMargin = dp(10) })
+            perksGrid.addView(r, lp(-1, -2).apply { bottomMargin = dp(16) })
         }
         bottomPrice.text = "${fmt(p.price)} 💎"
         val date = if (owned == selected && expiresAt.isNotBlank()) {
@@ -468,20 +484,11 @@ class SvipActivity : Activity() {
         }
 
         override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
-            val step = width * 0.39f
             when (e.action) {
-                android.view.MotionEvent.ACTION_DOWN -> { slider?.cancel(); downX = e.x; downPos = pos }
-                android.view.MotionEvent.ACTION_MOVE -> {
-                    if (kotlin.math.abs(e.x - downX) > 16) parent.requestDisallowInterceptTouchEvent(true)
-                    pos = (downPos + (e.x - downX) / step).coerceIn(1f, 7f)
-                    invalidate()
-                }
-                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
-                    var target = Math.round(pos)
-                    val tap = e.action == android.view.MotionEvent.ACTION_UP && kotlin.math.abs(e.x - downX) < 16
-                    if (tap && e.y > height * 0.76f) target = (level - Math.round((e.x - width / 2f) / step)).coerceIn(1, 7)
-                    onPick(target)
-                    slideTo(level.toFloat())
+                android.view.MotionEvent.ACTION_DOWN -> downX = e.x
+                android.view.MotionEvent.ACTION_UP -> {
+                    val dx = e.x - downX
+                    if (kotlin.math.abs(dx) > width / 8) onPick((level + if (dx > 0) 1 else -1).coerceIn(1, 7))
                 }
             }
             return true
@@ -522,34 +529,10 @@ class SvipActivity : Activity() {
             canvas.save()
             canvas.scale(s, s)
 
-            // أشعة ضوء من أعلى اليسار
-            p.style = Paint.Style.FILL; p.color = Color.WHITE
-            p.shader = LinearGradient(0f, 0f, 220f, 330f, intArrayOf(0x88d8d2c8.toInt(), 0x44807a72, 0), null, Shader.TileMode.CLAMP)
-            canvas.drawRect(0f, 0f, 360f, 360f, p)
-            p.shader = null; p.color = 0x14ffffff
-            canvas.drawPath(poly(20f, 0f, 90f, 0f, 320f, 360f, 190f, 360f), p)
-
-            // العمود الرخامي
-            p.color = Color.WHITE
-            p.shader = LinearGradient(0f, 204f, 0f, 350f, 0xffb9b5ae.toInt(), 0x00201d1b, Shader.TileMode.CLAMP)
-            canvas.drawRect(202f, 216f, 314f, 350f, p)
-            fill(canvas, poly(208f, 202f, 306f, 202f, 314f, 216f, 202f, 216f), 0xfff6f3ee.toInt(), 0xffd3cec6.toInt(), 202f, 216f)
-
-            // معلومات العضوية على اليسار
-            p.textAlign = Paint.Align.LEFT; p.typeface = Typeface.DEFAULT_BOLD; p.textSize = 17f; p.color = Color.WHITE
-            canvas.drawText(if (owned > 0) "SVIP $owned" else "SVIP", 22f, 150f, p)
-            p.typeface = Typeface.DEFAULT; p.textSize = 12f; p.color = 0xffc9c0b4.toInt()
-            canvas.drawText(if (owned > 0) "عضويتك الحالية" else "لا توجد عضوية", 22f, 174f, p)
-            if (owned > 0) canvas.drawText(expiry.take(19).replace('T', ' '), 22f, 200f, p)
-
+            p.style = Paint.Style.FILL; p.shader = null; p.color = 0x22000000
+            canvas.drawPath(poly(0f, 0f, 70f, 0f, 180f, 180f, 290f, 0f, 360f, 0f, 180f, 270f), p)
             canvas.save()
-            canvas.translate(258f, 25f)
-            canvas.scale(0.9f, 0.9f)
-            // هالة خلف الشارة
-            p.style = Paint.Style.FILL; p.color = Color.WHITE
-            p.shader = RadialGradient(0f, 100f, 140f, (main and 0x00ffffff) or 0x66000000, 0, Shader.TileMode.CLAMP)
-            canvas.drawCircle(0f, 100f, 140f, p)
-
+            canvas.translate(180f, 6f)
             canvas.save()
             canvas.translate(0f, kotlin.math.sin(phase * 2 * Math.PI).toFloat() * 4f)
             val id = resources.getIdentifier("svip_badge_$level", "drawable", context.packageName)
@@ -598,40 +581,11 @@ class SvipActivity : Activity() {
 
             canvas.restore()
 
+            // شريط اسم المستوى
+            fill(canvas, poly(112f, 184f, 248f, 184f, 236f, 198f, 248f, 212f, 112f, 212f, 124f, 198f), main, dark, 184f, 212f)
             p.style = Paint.Style.FILL; p.textAlign = Paint.Align.CENTER
-            p.typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD); p.textSize = 34f; p.color = Color.WHITE
-            canvas.drawText("SVIP$level", 180f, 340f, p)
-
-            // الخط المنحني مع انخفاض تحت المستوى المختار
-            fun curve(x: Float) = 372f + 20f * (1f - ((x - 180f) / 180f) * ((x - 180f) / 180f))
-            val track = Path().apply {
-                moveTo(0f, curve(0f))
-                var x = 6f
-                while (x <= 360f) {
-                    val dip = maxOf(0f, 14f - kotlin.math.abs(x - 180f) * 0.7f)
-                    lineTo(x, curve(x) + dip)
-                    x += 6f
-                }
-            }
-            p.style = Paint.Style.STROKE; p.strokeWidth = 2f
-            p.shader = LinearGradient(0f, 0f, 360f, 0f, intArrayOf(0x22ffffff, metal, 0x22ffffff), null, Shader.TileMode.CLAMP)
-            canvas.drawPath(track, p)
-            p.shader = null
-
-            for (k in 1..7) {
-                val x = 180f - (k - pos) * 140f
-                if (x < -30f || x > 390f) continue
-                val near = maxOf(0f, 1f - kotlin.math.abs(k - pos))
-                val r = 6f + 8f * near
-                val y = curve(x) - 2f * near
-                p.style = Paint.Style.FILL; p.color = if (near > 0.5f) main else 0xff8d867c.toInt()
-                canvas.drawPath(poly(x, y - r, x + r, y, x, y + r, x - r, y), p)
-                p.style = Paint.Style.STROKE; p.strokeWidth = 1.2f; p.color = 0xccffffff.toInt()
-                canvas.drawPath(poly(x, y - r, x + r, y, x, y + r, x - r, y), p)
-                p.style = Paint.Style.FILL; p.typeface = Typeface.DEFAULT_BOLD; p.textSize = 12f
-                p.color = if (near > 0.5f) Color.TRANSPARENT else 0xffa59a8c.toInt()
-                canvas.drawText("SVIP$k", x, y + 26f, p)
-            }
+            p.typeface = Typeface.DEFAULT_BOLD; p.textSize = 17f; p.color = Color.WHITE
+            canvas.drawText("SVIP$level", 180f, 204f, p)
             canvas.restore()
         }
     }
