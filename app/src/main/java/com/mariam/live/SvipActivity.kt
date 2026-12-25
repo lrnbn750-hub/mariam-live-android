@@ -69,9 +69,34 @@ class SvipActivity : Activity() {
 
     // الأيقونة، أقل مستوى يفتح الميزة، الاسم
     private val perks = listOf(
-        Triple("🔓", 5, "فك الحظر"), Triple("🆔", 6, "إزالة ID"),
-        Triple("🔥", 5, "ترند"), Triple("🛡", 3, "منع الطرد"),
-        Triple("🔊", 3, "منع كتم التعليقات"), Triple("🎭", 4, "الرجل الغامض")
+        Triple(2, 1, "أيقونة SVIP"),
+        Triple(1, 2, "براويز مميزة"),
+        Triple(0, 1, "مؤثرات الدخول"),
+        Triple(5, 1, "احصل/ي على هذه السيارة"),
+        Triple(4, 1, "مزيد من الأصدقاء"),
+        Triple(3, 1, "المتابعة"),
+        Triple(8, 2, "فقاعة حصرية"),
+        Triple(17, 2, "تعليق متحرك"),
+        Triple(18, 3, "إخفاء الدولة/المنطقة ووقت الاتصال"),
+        Triple(19, 3, "هدايا حصرية"),
+        Triple(11, 3, "منع التعرض للطرد"),
+        Triple(12, 3, "الحماية من الكتم"),
+        Triple(20, 4, "مخفي"),
+        Triple(21, 4, "إخفاء سجل المشاهدة"),
+        Triple(22, 4, "اسم مستعار ملون"),
+        Triple(23, 5, "معرّف اللون"),
+        Triple(24, 5, "صورة رمزية ديناميكية"),
+        Triple(25, 5, "إزالة المستخدمين"),
+        Triple(26, 5, "إيموجي حصرية"),
+        Triple(15, 6, "لا تتبع"),
+        Triple(7, 6, "تأثير الكتابة الملون"),
+        Triple(5, 6, "لا يمكن إخفاء تأثيرات الدخولية"),
+        Triple(8, 6, "تأثير تزيين الملف الشخصي"),
+        Triple(8, 7, "اسم مستعار ملون متحرك"),
+        Triple(27, 7, "صورة غلاف متحرك"),
+        Triple(2, 7, "تأثير تزيين البروفيل"),
+        Triple(28, 5, "فك الحظر"),
+        Triple(29, 5, "ترند")
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -134,12 +159,12 @@ class SvipActivity : Activity() {
         header.addView(memberButton, lp(-2, dp(34)))
         balanceView = text("—", 12f, Color.WHITE, true)
         header.addView(row().apply {
-            background = box(alpha(Color.BLACK, 90), radius = 20)
+            visibility = View.GONE
             setPadding(dp(10), 0, dp(10), 0)
             addView(balanceView)
             addView(text(" 💎", 11f, Color.WHITE))
         }, lp(-2, dp(34)).apply { leftMargin = dp(8) })
-        header.addView(text("مركز SVIP", 18f, Color.WHITE, true).apply { gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL }, lp(0, dp(44), 1f))
+        header.addView(text("SVIP", 18f, Color.WHITE, true).apply { gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL }, lp(0, dp(44), 1f))
         header.addView(text("›", 30f, Color.WHITE).apply {
             gravity = Gravity.CENTER
             contentDescription = "رجوع"
@@ -153,7 +178,7 @@ class SvipActivity : Activity() {
         root.addView(tabScroll, lp(-1, -2))
 
         val scroll = ScrollView(this).apply { overScrollMode = View.OVER_SCROLL_NEVER }
-        page = column().apply { setPadding(dp(10), 0, dp(10), dp(20)) }
+        page = column().apply { setPadding(0, 0, 0, 0) }
         scroll.addView(page)
         root.addView(scroll, lp(-1, 0, 1f))
 
@@ -162,12 +187,26 @@ class SvipActivity : Activity() {
 
         val section = column().apply {
             gravity = Gravity.CENTER_HORIZONTAL
-            background = box(panel, ink, radius = 34)
+            background = object : android.graphics.drawable.Drawable() {
+                private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = panel }
+                override fun draw(c: Canvas) {
+                    val w = bounds.width().toFloat(); val top = dp(36).toFloat()
+                    c.drawPath(Path().apply {
+                        moveTo(0f, top); quadTo(w / 2, -top, w, top)
+                        lineTo(w, bounds.height().toFloat()); lineTo(0f, bounds.height().toFloat()); close()
+                    }, paint)
+                }
+                override fun setAlpha(a: Int) { paint.alpha = a }
+                override fun setColorFilter(f: android.graphics.ColorFilter?) { paint.colorFilter = f }
+                @Deprecated("Deprecated in Java")
+                override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+            }
             setPadding(0, dp(14), 0, dp(4))
         }
         section.addView(text("───  ◆  ───", 10f, gold).apply { gravity = Gravity.CENTER })
         section.addView(text("الامتيازات", 16f, gold, true).apply { gravity = Gravity.CENTER })
         unlockedView = text("", 11f, muted).apply { gravity = Gravity.CENTER }
+        unlockedView.visibility = View.GONE
         section.addView(unlockedView)
 
         val elite = column().apply {
@@ -180,12 +219,11 @@ class SvipActivity : Activity() {
             gravity = Gravity.CENTER
             background = box(Color.rgb(255, 236, 200), Color.rgb(224, 170, 110), radius = 10)
         }, lp(dp(170), dp(30)))
-        elite.addView(text("🎭", 30f, Color.WHITE).apply {
-            gravity = Gravity.CENTER
+        elite.addView(IconView(this, 16, muted).apply {
             background = box(Color.TRANSPARENT, radius = 32, stroke = alpha(Color.WHITE, 45))
         }, lp(dp(64), dp(64)).apply { topMargin = dp(14) })
         elite.addView(text("دخول الغرفة كرجل غامض  ⓘ", 12f, muted).apply { gravity = Gravity.CENTER }, lp(-1, -2).apply { topMargin = dp(10) })
-        section.addView(elite, lp(-1, -2).apply { topMargin = dp(8); bottomMargin = dp(18) })
+        section.addView(elite, lp(-1, -2).apply { leftMargin = dp(16); rightMargin = dp(16); topMargin = dp(8); bottomMargin = dp(18) })
 
         perksGrid = column()
         section.addView(perksGrid, lp(-1, -2))
@@ -199,7 +237,7 @@ class SvipActivity : Activity() {
             background = box(panel, radius = 0)
             setPadding(dp(16), dp(10), dp(16), dp(10))
         }
-        buyButton = goldButton("شراء").apply { setOnClickListener { confirmPurchase() } }
+        buyButton = goldButton("شراء").apply { background = box(gold, radius = 26); setOnClickListener { confirmPurchase() } }
         bottom.addView(buyButton, lp(dp(132), dp(46)))
         val priceCol = column()
         bottomPrice = text("—", 20f, gold, true).apply { gravity = Gravity.RIGHT }
@@ -253,26 +291,25 @@ class SvipActivity : Activity() {
         memberButton.visibility = if (owned > 0) View.VISIBLE else View.GONE
         unlockedView.text = "${perks.count { selected >= it.second }} من ${perks.size}"
         perksGrid.removeAllViews()
-        perks.filter { it.third != "الرجل الغامض" }.chunked(3).forEach { items ->
+        perks.chunked(3).forEach { items ->
             val r = LinearLayout(this)
             repeat(3 - items.size) { r.addView(View(this), lp(0, 1, 1f)) }
-            items.reversed().forEach { (emoji, need, title) ->
+            items.reversed().forEach { (kind, need, title) ->
                 val active = selected >= need
+                val label = if (title == "المتابعة") "المتابعة *${100 + selected * 40}%" else title
                 val cell = column().apply {
                     gravity = Gravity.CENTER_HORIZONTAL
-                    setOnClickListener { showSheet(title, if (active) "متاحة ضمن SVIP $selected" else "تُفتح ابتداءً من SVIP $need") }
+                    setOnClickListener { showSheet(label, if (active) "متاحة ضمن SVIP $selected" else "تُفتح ابتداءً من SVIP $need") }
                 }
-                cell.addView(text(emoji, 26f, Color.WHITE).apply {
-                    gravity = Gravity.CENTER
-                    alpha = if (active) 1f else .4f
-                    background = box(Color.TRANSPARENT, radius = 33, stroke = if (active) gold else line)
+                cell.addView(IconView(this, kind, if (active) gold else Color.rgb(102, 107, 128)).apply {
+                    background = box(Color.TRANSPARENT, radius = 33, stroke = alpha(Color.WHITE, 30))
                 }, lp(dp(66), dp(66)))
-                cell.addView(text(title, 12f, if (active) Color.WHITE else muted).apply { gravity = Gravity.CENTER }, lp(-1, -2).apply { topMargin = dp(8) })
+                cell.addView(text(label, 12f, muted).apply { gravity = Gravity.CENTER_HORIZONTAL }, lp(-1, -2).apply { topMargin = dp(10) })
                 r.addView(cell, lp(0, -2, 1f))
             }
-            perksGrid.addView(r, lp(-1, -2).apply { bottomMargin = dp(16) })
+            perksGrid.addView(r, lp(-1, -2).apply { bottomMargin = dp(22) })
         }
-        bottomPrice.text = "${fmt(p.price)} 💎"
+        bottomPrice.text = "${fmt(p.price)} 💎/30 يوم"
         val date = if (owned == selected && expiresAt.isNotBlank()) {
             try {
                 val d = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).parse(expiresAt.take(19))
@@ -628,6 +665,19 @@ class SvipActivity : Activity() {
                 16 -> { val m = Path(); m.moveTo(2f, 8f); m.cubicTo(7f, 5f, 9f, 9f, 12f, 9f); m.cubicTo(15f, 9f, 17f, 5f, 22f, 8f)
                     m.cubicTo(22f, 20f, 14f, 18f, 12f, 14f); m.cubicTo(10f, 18f, 2f, 20f, 2f, 8f); c.drawPath(m, p)
                     circle(7.5f, 11f, 1.5f); circle(16.5f, 11f, 1.5f) }
+                17 -> { rect(2f, 6f, 17f, 18f); path(7f, 10f, 12f, 10f); path(9.5f, 10f, 9.5f, 15f); path(19f, 9f, 23f, 9f); path(19f, 14f, 22f, 14f) }
+                18 -> { path(12f, 2f, 20f, 5f, 19f, 15f, 12f, 22f, 5f, 15f, 4f, 5f, close = true); rect(8f, 11f, 16f, 17f); c.drawArc(9f, 7f, 15f, 14f, 180f, 180f, false, p) }
+                19 -> { rect(3f, 8f, 21f, 12f); rect(5f, 12f, 19f, 21f); path(12f, 8f, 12f, 21f); circle(9f, 5.5f, 2.5f); circle(15f, 5.5f, 2.5f) }
+                20 -> { val e = Path(); e.moveTo(2f, 12f); e.quadTo(12f, 2f, 22f, 12f); e.quadTo(12f, 22f, 2f, 12f); c.drawPath(e, p); circle(12f, 12f, 3f); path(4f, 3f, 20f, 21f) }
+                21 -> { rect(4f, 4f, 20f, 21f); path(8f, 10f, 16f, 10f); path(8f, 14f, 13f, 14f); path(2f, 2f, 7f, 7f); path(7f, 2f, 2f, 7f) }
+                22 -> { circle(10f, 8f, 4f); c.drawArc(3f, 14f, 17f, 28f, 180f, 130f, false, p); path(14f, 21f, 15f, 18f, 20f, 13f, 22f, 15f, 17f, 20f, close = true) }
+                23 -> { rect(2f, 6f, 22f, 18f); path(8f, 9f, 8f, 15f); path(12f, 9f, 12f, 15f, 15f, 15f, 17f, 12f, 15f, 9f, close = true) }
+                24 -> { circle(12f, 12f, 10f); circle(12f, 9f, 3f); c.drawArc(6f, 14f, 18f, 24f, 200f, 140f, false, p) }
+                25 -> { path(13f, 7f, 13f, 3f, 4f, 3f, 4f, 21f, 13f, 21f, 13f, 17f); path(9f, 12f, 21f, 12f); path(17f, 8f, 21f, 12f, 17f, 16f) }
+                26 -> { circle(12f, 12f, 10f); circle(9f, 10f, .6f); circle(15f, 10f, .6f); c.drawArc(7f, 8f, 17f, 17f, 35f, 110f, false, p) }
+                27 -> { rect(3f, 3f, 21f, 21f); circle(8.5f, 9f, 2f); path(3f, 18f, 9f, 13f, 13f, 16f, 17f, 12f, 21f, 15f) }
+                28 -> { rect(5f, 11f, 19f, 21f); c.drawArc(8f, 3f, 16f, 13f, 180f, 180f, false, p); path(8f, 8f, 8f, 11f) }
+                29 -> { path(3f, 18f, 9f, 11f, 13f, 14f, 21f, 5f); path(15f, 5f, 21f, 5f, 21f, 11f) }
                 else -> { path(3f, 10f, 21f, 10f); path(7f, 10f, 8f, 4f, 16f, 4f, 17f, 10f); circle(7.5f, 16f, 3f); circle(16.5f, 16f, 3f); path(10.5f, 16f, 13.5f, 16f) }
             }
         }
