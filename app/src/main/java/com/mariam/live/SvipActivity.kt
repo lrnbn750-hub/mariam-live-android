@@ -48,7 +48,6 @@ class SvipActivity : Activity() {
     private lateinit var root: LinearLayout
     private lateinit var tabScroll: HorizontalScrollView
     private lateinit var unlockedView: TextView
-    private lateinit var eliteIcon: View
     private var token = ""
     private var balance = 0L
     private var owned = 0
@@ -68,12 +67,11 @@ class SvipActivity : Activity() {
 
     private data class SvipPackage(val level: Int, val name: String, val price: Long, val active: Boolean)
 
+    // الأيقونة، أقل مستوى يفتح الميزة، الاسم
     private val perks = listOf(
-        Triple("🚀", 1, "مؤثرات الدخول"), Triple("🖼", 2, "براويز مميزة"), Triple("👑", 1, "شارة SVIP"),
-        Triple("💗", 1, "المتابعة"), Triple("👥", 2, "مزيد من الأصدقاء"), Triple("🏎", 3, "سيارة مميزة"),
-        Triple("🎧", 2, "دعم متخصص"), Triple("💬", 3, "فقاعات دردشة"), Triple("🎫", 3, "بطاقة تعريف مميزة"),
-        Triple("🎨", 2, "ألوان دردشة مميزة"), Triple("📣", 4, "رسائل بارزة في الدردشة"), Triple("🛡", 3, "منع الطرد"),
-        Triple("🔊", 3, "منع الكتم من التعليقات"), Triple("⭐", 6, "أولوية الظهور"), Triple("🏰", 6, "غرف SVIP حصرية")
+        Triple("🔓", 5, "فك الحظر"), Triple("🆔", 6, "إزالة ID"),
+        Triple("🔥", 5, "ترند"), Triple("🛡", 3, "منع الطرد"),
+        Triple("🔊", 3, "منع كتم التعليقات"), Triple("🎭", 4, "الرجل الغامض")
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -173,23 +171,6 @@ class SvipActivity : Activity() {
         unlockedView = text("", 11f, muted).apply { gravity = Gravity.CENTER }
         section.addView(unlockedView)
 
-        val elite = column().apply {
-            gravity = Gravity.CENTER_HORIZONTAL
-            background = box(alpha(Color.WHITE, 10), alpha(Color.WHITE, 3), radius = 14, stroke = alpha(gold, 90))
-            setPadding(dp(12), 0, dp(12), dp(14))
-            setOnClickListener { showEliteInfo() }
-        }
-        elite.addView(text("امتيازات النخبة", 13f, Color.rgb(70, 44, 14), true).apply {
-            gravity = Gravity.CENTER
-            background = box(Color.rgb(255, 236, 200), Color.rgb(224, 170, 110), radius = 0).apply {
-                cornerRadii = floatArrayOf(0f, 0f, 0f, 0f, dp(22).toFloat(), dp(22).toFloat(), dp(22).toFloat(), dp(22).toFloat())
-            }
-        }, lp(dp(170), dp(30)))
-        eliteIcon = IconView(this, 16, muted).apply { background = box(alpha(Color.BLACK, 40), radius = 32, stroke = line) }
-        elite.addView(eliteIcon, lp(dp(64), dp(64)).apply { topMargin = dp(14) })
-        elite.addView(text("دخول الغرفة كرجل غامض  ⓘ", 12f, muted).apply { gravity = Gravity.CENTER }, lp(-1, -2).apply { topMargin = dp(10) })
-        section.addView(elite, lp(-1, -2).apply { topMargin = dp(8); bottomMargin = dp(18) })
-
         perksGrid = column()
         section.addView(perksGrid, lp(-1, -2))
         page.addView(section, lp(-1, -2))
@@ -258,31 +239,23 @@ class SvipActivity : Activity() {
         memberButton.visibility = if (owned > 0) View.VISIBLE else View.GONE
         unlockedView.text = "${perks.count { selected >= it.second }} من ${perks.size}"
         perksGrid.removeAllViews()
-        perks.withIndex().chunked(3).forEach { items ->
+        perks.chunked(2).forEach { items ->
             val r = LinearLayout(this)
-            items.reversed().forEach { (index, perk) ->
-                val need = perk.second
+            items.reversed().forEach { (emoji, need, title) ->
                 val active = selected >= need
-                val title = if (index == 3) "المتابعة *${selected * 100}%" else perk.third
-                val cell = column().apply {
-                    gravity = Gravity.CENTER_HORIZONTAL
-                    setOnClickListener { showSheet(title, if (active) "متاح في SVIP $selected" else "يُفتح ابتداءً من SVIP $need") }
+                val card = column().apply {
+                    gravity = Gravity.CENTER
+                    background = box(Color.rgb(24, 30, 36), Color.rgb(8, 8, 10), radius = 14,
+                        stroke = if (active) alpha(accent, 220) else alpha(Color.WHITE, 40))
+                    setOnClickListener { showSheet(title, if (active) "متاحة ضمن SVIP $selected" else "تُفتح ابتداءً من SVIP $need") }
                 }
-                val icon = IconView(this, index, if (active) gold else Color.rgb(100, 94, 124)).apply {
-                    background = box(if (active) alpha(accent, 55) else Color.TRANSPARENT, radius = 33,
-                        stroke = if (active) alpha(gold, 120) else line)
-                }
-                cell.addView(icon, lp(dp(66), dp(66)))
-                cell.addView(text(title, 11f, if (active) Color.WHITE else muted).apply {
-                    gravity = Gravity.CENTER_HORIZONTAL
-                    maxLines = 2
-                }, lp(-1, dp(34)).apply { topMargin = dp(8) })
-                cell.addView(text(if (active) "" else "🔒 SVIP $need", 9f, muted))
-                r.addView(cell, lp(0, -2, 1f))
+                card.addView(text(emoji, 36f, Color.WHITE).apply { gravity = Gravity.CENTER; alpha = if (active) 1f else .4f })
+                card.addView(text(title, 14f, if (active) Color.WHITE else muted, true).apply { gravity = Gravity.CENTER }, lp(-1, -2).apply { topMargin = dp(8) })
+                card.addView(text(if (active) "مفعّلة" else "🔒 SVIP $need", 11f, if (active) gold else muted).apply { gravity = Gravity.CENTER }, lp(-1, -2).apply { topMargin = dp(6) })
+                r.addView(card, lp(0, dp(140), 1f).apply { leftMargin = dp(5); rightMargin = dp(5) })
             }
-            perksGrid.addView(r, lp(-1, -2).apply { bottomMargin = dp(6) })
+            perksGrid.addView(r, lp(-1, -2).apply { bottomMargin = dp(10) })
         }
-        eliteIcon.alpha = if (selected >= 4) 1f else .45f
         bottomPrice.text = "${fmt(p.price)} 💎"
         val date = if (owned == selected && expiresAt.isNotBlank()) {
             try {
@@ -587,22 +560,39 @@ class SvipActivity : Activity() {
             } else {
                 // أجنحة تزيد مع المستوى
                 val wings = 1 + i / 2
-                for (side in floatArrayOf(-1f, 1f)) for (k in wings - 1 downTo 0) {
-                    val y = 70f + k * 24f
-                    fill(canvas, poly(side * 45f, y, side * (112f - k * 12f), y - 16f, side * (88f - k * 10f), y + 14f, side * 45f, y + 30f), main, dark, y - 16f, y + 30f)
+                for (x in floatArrayOf(-1f, 1f)) {
+                    val w = 100f + wings * 6f
+                    fill(canvas, poly(x * 40f, 75f, x * (w - 20f), 28f, x * w, 42f, x * (w - 8f), 110f,
+                        x * (w - 24f), 92f, x * (w - 34f), 128f, x * 72f, 108f, x * 60f, 140f, x * 40f, 120f), main, dark, 28f, 140f)
+                    p.style = Paint.Style.STROKE; p.strokeWidth = 2.5f; p.color = metal
+                    for (end in arrayOf(floatArrayOf(w - 8f, 110f), floatArrayOf(w - 34f, 128f)))
+                        canvas.drawLine(x * (w - 20f), 28f, x * end[0], end[1], p)
                 }
                 // تاج من المستوى الرابع
                 if (level >= 4) fill(canvas, poly(-40f, 48f, -46f, 8f, -20f, 27f, 0f, -2f, 20f, 27f, 46f, 8f, 40f, 48f), metal, metalDark, 0f, 48f)
                 // الدرع
                 fill(canvas, poly(0f, 30f, 66f, 54f, 58f, 128f, 0f, 180f, -58f, 128f, -66f, 54f), metal, metalDark, 30f, 180f)
                 fill(canvas, poly(0f, 44f, 52f, 63f, 46f, 122f, 0f, 163f, -46f, 122f, -52f, 63f), main, dark, 44f, 163f)
-                p.style = Paint.Style.FILL; p.textAlign = Paint.Align.CENTER
-                p.typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD); p.textSize = 72f; p.color = Color.WHITE
-                p.shader = LinearGradient(0f, 70f, 0f, 135f, Color.WHITE, metal, Shader.TileMode.CLAMP)
-                p.setShadowLayer(5f, 0f, 4f, 0xaa000000.toInt())
-                canvas.drawText("M", 0f, 125f, p)
-                p.clearShadowLayer(); p.shader = null
-                fill(canvas, poly(0f, 140f, 11f, 153f, 0f, 169f, -11f, 153f), Color.WHITE, main, 140f, 169f)
+                for (x in floatArrayOf(-1f, 1f)) {
+                    // القرون
+                    fill(canvas, poly(x * 13f, 76f, x * 30f, 55f, x * 46f, 38f, x * 39f, 64f, x * 27f, 84f), Color.WHITE, metal, 38f, 84f)
+                    // أشواك الخد
+                    fill(canvas, poly(x * 24f, 92f, x * 44f, 84f, x * 34f, 102f, x * 43f, 111f, x * 22f, 116f), metal, metalDark, 84f, 116f)
+                }
+                // الرأس
+                fill(canvas, poly(0f, 66f, 14f, 76f, 28f, 84f, 25f, 110f, 14f, 120f, 13f, 140f, 0f, 150f,
+                    -13f, 140f, -14f, 120f, -25f, 110f, -28f, 84f, -14f, 76f), metal, metalDark, 66f, 150f)
+                fill(canvas, poly(0f, 70f, 7f, 88f, 5f, 122f, 0f, 130f, -5f, 122f, -7f, 88f), Color.WHITE, metal, 70f, 130f)
+                for (x in floatArrayOf(-1f, 1f)) {
+                    // العيون والأنف والأنياب
+                    p.style = Paint.Style.FILL; p.color = 0xffff3b2f.toInt()
+                    p.setShadowLayer(7f, 0f, 0f, 0xffff6a00.toInt())
+                    canvas.drawPath(poly(x * 8f, 100f, x * 22f, 91f, x * 19f, 101f, x * 11f, 105f), p)
+                    p.clearShadowLayer(); p.color = dark
+                    canvas.drawPath(poly(x * 3f, 133f, x * 9f, 130f, x * 7f, 137f), p)
+                    p.color = Color.WHITE
+                    canvas.drawPath(poly(x * 11f, 140f, x * 6f, 143f, x * 8f, 156f), p)
+                }
             }
             canvas.restore()
 
