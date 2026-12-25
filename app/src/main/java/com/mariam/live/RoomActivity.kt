@@ -4540,15 +4540,21 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   val svipLevel=member.optInt("svip_level",0).coerceIn(0,7)
   val levelColors=memberLevelColors(level)
   val badges=LinearLayout(this).apply{gravity=Gravity.CENTER;layoutDirection=View.LAYOUT_DIRECTION_LTR}
-  val levelBadge=LinearLayout(this).apply{
-   orientation=0;gravity=Gravity.CENTER
-   setPadding(dp(9),dp(4),dp(9),dp(4))
-   background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(levelColors[0],levelColors[1],levelColors[2])).apply{
-    cornerRadius=dp(18).toFloat()
-    setStroke(dp(1),levelColors[3])
+  // Minimal text-only level label: no gem/yellow level icon and smaller typography.
+  val levelBadge=TextView(this).apply{
+   text=if(roomLevelOverride!=null) "Lv.$level" else "LV $level"
+   textSize=9.5f
+   setTextColor(levelColors[4])
+   typeface=android.graphics.Typeface.create("sans-serif",android.graphics.Typeface.BOLD)
+   gravity=Gravity.CENTER
+   includeFontPadding=false
+   setPadding(dp(4),dp(1),dp(4),dp(1))
+   background=GradientDrawable().apply{
+    setColor(Color.TRANSPARENT)
+    cornerRadius=dp(10).toFloat()
+    setStroke(dp(1),Color.argb(90,levelColors[3]))
    }
-   addView(label(if(roomLevelOverride!=null) "Lv.$level" else "LV $level",11.5f,levelColors[4],true))
-   if(roomLevelOverride!=null) contentDescription="مستوى الغرفة $level"
+   if(roomLevelOverride!=null)contentDescription="مستوى الغرفة $level"
   }
   badges.addView(levelBadge)
   if(svipLevel in 1..7){
