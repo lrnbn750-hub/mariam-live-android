@@ -10,6 +10,7 @@
         android:usesCleartextTraffic="true">
 
         <activity android:name=".RoomActivity" android:exported="false" />
+        <activity android:name=".SvipActivity" android:exported="false" />
         <activity android:name=".HomeActivity" android:exported="false" />
         <activity android:name=".RegisterActivity" android:exported="false" />
         <activity android:name=".LoginActivity" android:exported="false" />
