@@ -1294,22 +1294,6 @@ class RoomActivity : Activity() {
     setFadingEdgeLength(dp(28))
     addView(chatMessages,android.widget.FrameLayout.LayoutParams(-1,-2))
    }
-   // Pinned welcome notice (dismissible). Lives outside chatMessages so chat reloads never remove it.
-   val welcomeCard=LinearLayout(this@RoomActivity).apply{
-    orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL
-    layoutDirection=View.LAYOUT_DIRECTION_RTL
-    setPadding(dp(12),dp(8),dp(8),dp(8))
-    background=GradientDrawable().apply{cornerRadius=dp(14).toFloat();setColor(Color.argb(95,0,0,0));setStroke(dp(1),Color.argb(70,255,196,64))}
-   }
-   welcomeCard.addView(label("📌 أهلاً بك! احترم الجميع واستمتع بالصوت والهدايا 🎁",11.5f,Color.rgb(255,226,150),false).apply{
-    gravity=Gravity.CENTER_VERTICAL or Gravity.RIGHT;includeFontPadding=false
-   },LinearLayout.LayoutParams(0,-2,1f))
-   welcomeCard.addView(label("✕",12f,Color.argb(170,255,255,255),true).apply{
-    setPadding(dp(8),dp(2),dp(4),dp(2))
-    contentDescription="إخفاء رسالة الترحيب"
-    setOnClickListener{(welcomeCard.parent as? android.view.ViewGroup)?.removeView(welcomeCard)}
-   })
-   addView(welcomeCard,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(4)})
    // غلاف يقص الرسائل داخل منطقة الدردشة حتى لا تغطي المقاعد (شريط الكتابة يلغي القص عن الآباء).
    addView(FrameLayout(this@RoomActivity).apply{
     clipChildren=true
@@ -4544,17 +4528,12 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   val badges=LinearLayout(this).apply{gravity=Gravity.CENTER;layoutDirection=View.LAYOUT_DIRECTION_LTR}
   val levelBadge=LinearLayout(this).apply{
    orientation=0;gravity=Gravity.CENTER
-   setPadding(dp(12),dp(5),dp(12),dp(5))
+   setPadding(dp(9),dp(4),dp(9),dp(4))
    background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(levelColors[0],levelColors[1],levelColors[2])).apply{
     cornerRadius=dp(18).toFloat()
     setStroke(dp(1),levelColors[3])
    }
-   val levelIcon=ImageView(this@RoomActivity).apply{
-    setImageResource(R.drawable.ic_profile_level)
-    setColorFilter(levelColors[4],PorterDuff.Mode.SRC_IN)
-   }
-   addView(levelIcon,LinearLayout.LayoutParams(dp(15),dp(15)).apply{marginEnd=dp(5)})
-   addView(label(if(roomLevelOverride!=null) "Lv.$level" else "LV $level",12.5f,levelColors[4],true))
+   addView(label(if(roomLevelOverride!=null) "Lv.$level" else "LV $level",11.5f,levelColors[4],true))
    if(roomLevelOverride!=null) contentDescription="مستوى الغرفة $level"
   }
   badges.addView(levelBadge)
