@@ -7,7 +7,6 @@ import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
-import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.graphics.drawable.ColorDrawable
 import android.graphics.Paint
@@ -47,7 +46,6 @@ class SvipActivity : Activity() {
     private val accent get() = accents[(selected - 1).coerceIn(0, 6)]
     private lateinit var root: LinearLayout
     private lateinit var tabScroll: HorizontalScrollView
-    private lateinit var unlockedView: TextView
     private var token = ""
     private var balance = 0L
     private var owned = 0
@@ -70,14 +68,14 @@ class SvipActivity : Activity() {
     // الأيقونة، أقل مستوى يفتح الميزة، الاسم
     private val perks = listOf(
         Triple(2, 1, "أيقونة SVIP"),
-        Triple(1, 2, "براويز مميزة"),
+        Triple(1, 1, "براويز مميزة"),
         Triple(0, 1, "مؤثرات الدخول"),
         Triple(5, 1, "احصل/ي على هذه السيارة"),
         Triple(4, 1, "مزيد من الأصدقاء"),
         Triple(3, 1, "المتابعة"),
         Triple(8, 2, "فقاعة حصرية"),
         Triple(17, 2, "تعليق متحرك"),
-        Triple(18, 3, "إخفاء الدولة/المنطقة ووقت الاتصال"),
+        Triple(18, 3, "إخفاء الدولة/المنطقة والوقت عبر الإنترنت"),
         Triple(19, 3, "هدايا حصرية"),
         Triple(11, 3, "منع التعرض للطرد"),
         Triple(12, 3, "الحماية من الكتم"),
@@ -90,11 +88,11 @@ class SvipActivity : Activity() {
         Triple(26, 5, "إيموجي حصرية"),
         Triple(15, 6, "لا تتبع"),
         Triple(7, 6, "تأثير الكتابة الملون"),
-        Triple(5, 6, "لا يمكن إخفاء تأثيرات الدخولية"),
-        Triple(8, 6, "تأثير تزيين الملف الشخصي"),
-        Triple(8, 7, "اسم مستعار ملون متحرك"),
+        Triple(33, 6, "لا يمكن إخفاء تأثيرات الدخولية"),
+        Triple(32, 6, "تأثير تزيين الملف الشخصي"),
+        Triple(31, 7, "اسم مستعار ملون متحرك"),
         Triple(27, 7, "صورة غلاف متحرك"),
-        Triple(2, 7, "تأثير تزيين البروفيل"),
+        Triple(30, 7, "تأثير تزيين البروفيل"),
         Triple(28, 5, "فك الحظر"),
         Triple(29, 5, "ترند")
     )
@@ -148,103 +146,116 @@ class SvipActivity : Activity() {
                 v.setPadding(0, i.systemWindowInsetTop, 0, i.systemWindowInsetBottom); i
             }
         }
-        val header = row().apply { setPadding(dp(12), dp(8), dp(12), dp(4)) }
-        memberButton = text("عضويتي", 12f, gold, true).apply {
+        // الرأس: العنوان وسهم الرجوع على اليمين
+        val header = row().apply { setPadding(dp(12), dp(4), dp(10), 0) }
+        memberButton = text("عضويتي", 10f, gold, true).apply {
             gravity = Gravity.CENTER
-            background = box(alpha(Color.BLACK, 90), stroke = alpha(gold, 90), radius = 20)
-            setPadding(dp(12), 0, dp(12), 0)
+            background = box(Color.TRANSPARENT, stroke = alpha(gold, 90), radius = 20)
+            setPadding(dp(10), 0, dp(10), 0)
             visibility = View.GONE
             setOnClickListener { startActivity(Intent(this@SvipActivity, SvipMemberActivity::class.java)) }
         }
-        header.addView(memberButton, lp(-2, dp(34)))
-        balanceView = text("—", 12f, Color.WHITE, true)
-        header.addView(row().apply {
-            visibility = View.GONE
-            setPadding(dp(10), 0, dp(10), 0)
-            addView(balanceView)
-            addView(text(" 💎", 11f, Color.WHITE))
-        }, lp(-2, dp(34)).apply { leftMargin = dp(8) })
-        header.addView(text("SVIP", 18f, Color.WHITE, true).apply { gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL }, lp(0, dp(44), 1f))
-        header.addView(text("›", 30f, Color.WHITE).apply {
+        header.addView(memberButton, lp(-2, dp(24)))
+        balanceView = text("—", 11f, Color.WHITE, true).apply { visibility = View.GONE }
+        header.addView(balanceView)
+        header.addView(text("SVIP", 15f, Color.WHITE, true).apply { gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL }, lp(0, dp(38), 1f))
+        header.addView(text("›", 26f, Color.WHITE).apply {
             gravity = Gravity.CENTER
+            includeFontPadding = false
             contentDescription = "رجوع"
             setOnClickListener { finish() }
-        }, lp(dp(36), dp(44)))
+        }, lp(dp(34), dp(38)).apply { leftMargin = dp(8) })
         root.addView(header)
 
         tabScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
-        tabs = row().apply { setPadding(dp(10), dp(6), dp(10), dp(6)) }
+        tabs = row().apply { setPadding(dp(10), dp(4), dp(10), dp(4)) }
         tabScroll.addView(tabs)
         root.addView(tabScroll, lp(-1, -2))
 
         val scroll = ScrollView(this).apply { overScrollMode = View.OVER_SCROLL_NEVER }
-        page = column().apply { setPadding(0, 0, 0, 0) }
+        page = column()
         scroll.addView(page)
         root.addView(scroll, lp(-1, 0, 1f))
 
         badge = BadgeView(this).apply { onPick = { select(it) } }
-        page.addView(badge, lp(-1, (resources.displayMetrics.widthPixels - dp(20)) * 230 / 360))
+        page.addView(badge, lp(-1, dp(148)))
 
+        // لوحة الامتيازات بحافة علوية مقوسة
         val section = column().apply {
             gravity = Gravity.CENTER_HORIZONTAL
             background = object : android.graphics.drawable.Drawable() {
-                private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = panel }
+                private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
                 override fun draw(c: Canvas) {
-                    val w = bounds.width().toFloat(); val top = dp(36).toFloat()
-                    c.drawPath(Path().apply {
-                        moveTo(0f, top); quadTo(w / 2, -top, w, top)
+                    val w = bounds.width().toFloat(); val top = dp(30).toFloat()
+                    val arc = Path().apply { moveTo(0f, top); quadTo(w / 2, -top, w, top) }
+                    paint.style = Paint.Style.FILL; paint.color = panel
+                    c.drawPath(Path(arc).apply {
                         lineTo(w, bounds.height().toFloat()); lineTo(0f, bounds.height().toFloat()); close()
                     }, paint)
+                    paint.style = Paint.Style.STROKE; paint.strokeWidth = dp(1).toFloat(); paint.color = alpha(Color.WHITE, 28)
+                    c.drawPath(arc, paint)
                 }
                 override fun setAlpha(a: Int) { paint.alpha = a }
                 override fun setColorFilter(f: android.graphics.ColorFilter?) { paint.colorFilter = f }
                 @Deprecated("Deprecated in Java")
                 override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
             }
-            setPadding(0, dp(14), 0, dp(4))
+            setPadding(0, dp(14), 0, dp(10))
         }
-        section.addView(text("───  ◆  ───", 10f, gold).apply { gravity = Gravity.CENTER })
-        section.addView(text("الامتيازات", 16f, gold, true).apply { gravity = Gravity.CENTER })
-        unlockedView = text("", 11f, muted).apply { gravity = Gravity.CENTER }
-        unlockedView.visibility = View.GONE
-        section.addView(unlockedView)
+        section.addView(OrnamentView(this, gold), lp(dp(72), dp(8)))
+        section.addView(text("الامتيازات", 12f, gold).apply { gravity = Gravity.CENTER }, lp(-1, -2).apply { topMargin = dp(3) })
 
-        val elite = column().apply {
-            gravity = Gravity.CENTER_HORIZONTAL
-            background = box(alpha(Color.WHITE, 8), radius = 14, stroke = alpha(gold, 90))
-            setPadding(dp(12), 0, dp(12), dp(14))
+        // صندوق امتيازات النخبة
+        val elite = android.widget.FrameLayout(this).apply {
+            background = box(alpha(Color.WHITE, 6), radius = 8, stroke = alpha(gold, 75))
             setOnClickListener { showEliteInfo() }
         }
-        elite.addView(text("امتيازات النخبة", 13f, Color.rgb(70, 44, 14), true).apply {
+        elite.addView(text("امتيازات النخبة", 10f, Color.rgb(70, 44, 14), true).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(0, dp(2), 0, 0)
+            background = RibbonDrawable(resources.displayMetrics.density)
+        }, android.widget.FrameLayout.LayoutParams(dp(124), dp(24), Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        elite.addView(text("?", 11f, gold, true).apply {
             gravity = Gravity.CENTER
-            background = box(Color.rgb(255, 236, 200), Color.rgb(224, 170, 110), radius = 10)
-        }, lp(dp(170), dp(30)))
-        elite.addView(IconView(this, 16, muted).apply {
-            background = box(Color.TRANSPARENT, radius = 32, stroke = alpha(Color.WHITE, 45))
-        }, lp(dp(54), dp(54)).apply { topMargin = dp(10) })
-        elite.addView(text("دخول الغرفة كرجل غامض  ⓘ", 12f, muted).apply { gravity = Gravity.CENTER }, lp(-1, -2).apply { topMargin = dp(10) })
-        section.addView(elite, lp(-1, -2).apply { leftMargin = dp(16); rightMargin = dp(16); topMargin = dp(8); bottomMargin = dp(18) })
+            background = box(Color.TRANSPARENT, radius = 10, stroke = gold)
+        }, android.widget.FrameLayout.LayoutParams(dp(18), dp(18), Gravity.TOP or Gravity.LEFT).apply { leftMargin = dp(9); topMargin = dp(9) })
+        elite.addView(IconView(this, 16, Color.rgb(150, 153, 165)),
+            android.widget.FrameLayout.LayoutParams(dp(52), dp(52), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(32) })
+        elite.addView(text("دخول الغرفة كضيف غامض", 10.5f, muted).apply { gravity = Gravity.CENTER },
+            android.widget.FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { bottomMargin = dp(10) })
+        section.addView(elite, lp(-1, dp(114)).apply { leftMargin = dp(16); rightMargin = dp(16); topMargin = dp(12); bottomMargin = dp(12) })
 
         perksGrid = column()
-        section.addView(perksGrid, lp(-1, -2))
+        section.addView(perksGrid, lp(-1, -2).apply { leftMargin = dp(4); rightMargin = dp(4) })
         page.addView(section, lp(-1, -2))
 
-        page.addView(text("مدة العضوية 30 يوماً. يتم التحقق من السعر والرصيد وتنفيذ الاشتراك من خادم BAK LIVE.", 11f, muted).apply {
-            gravity = Gravity.CENTER
-        }, lp(-1, -2).apply { topMargin = dp(14) })
-
+        // الشريط السفلي: شراء ثم إرسال على اليسار، والسعر على اليمين
+        root.addView(View(this).apply { setBackgroundColor(alpha(Color.WHITE, 28)) }, lp(-1, dp(1)))
         val bottom = row().apply {
-            background = box(panel, radius = 0)
-            setPadding(dp(14), dp(8), dp(14), dp(8))
+            setBackgroundColor(panel)
+            setPadding(dp(12), dp(9), dp(12), dp(9))
         }
-        buyButton = goldButton("شراء").apply { background = box(gold, radius = 26); setOnClickListener { confirmPurchase() } }
-        bottom.addView(buyButton, lp(dp(76), dp(34)))
+        buyButton = goldButton("شراء").apply {
+            textSize = 11.5f
+            background = box(gold, radius = 20)
+            setOnClickListener { confirmPurchase() }
+        }
+        bottom.addView(buyButton, lp(dp(62), dp(28)))
+        val sendButton = text("إرسال", 11.5f, gold, true).apply {
+            gravity = Gravity.CENTER
+            background = box(Color.TRANSPARENT, radius = 20, stroke = gold)
+            setOnClickListener { showSheet("إرسال SVIP $selected", "إرسال العضوية لمستخدم آخر غير متوفر حالياً.") }
+        }
+        bottom.addView(sendButton, lp(dp(62), dp(28)).apply { leftMargin = dp(8) })
         val priceCol = column()
-        bottomPrice = text("—", 20f, gold, true).apply { gravity = Gravity.RIGHT }
-        priceCol.addView(bottomPrice)
-        bottomState = text("جارٍ تحميل الباقات…", 11f, muted).apply { gravity = Gravity.RIGHT }
-        priceCol.addView(bottomState)
-        bottom.addView(priceCol, lp(0, -2, 1f).apply { leftMargin = dp(12) })
+        bottomPrice = text("—", 14f, gold, true).apply {
+            gravity = Gravity.RIGHT
+            textDirection = View.TEXT_DIRECTION_RTL
+        }
+        priceCol.addView(bottomPrice, lp(-1, -2))
+        bottomState = text("جارٍ تحميل الباقات…", 9.5f, muted).apply { gravity = Gravity.RIGHT }
+        priceCol.addView(bottomState, lp(-1, -2))
+        bottom.addView(priceCol, lp(0, -2, 1f).apply { leftMargin = dp(8) })
         root.addView(bottom)
         paintBackground()
         setContentView(root)
@@ -260,11 +271,17 @@ class SvipActivity : Activity() {
         val width = (resources.displayMetrics.widthPixels - dp(20)) / packages.size.coerceAtLeast(1)
         packages.sortedByDescending { it.level }.forEach { p ->
             val on = p.level == selected
-            val chip = text("SVIP${p.level}\n" + if (on) "▬" else " ", 14f, if (on) gold else muted, on).apply {
+            val chip = column().apply {
                 gravity = Gravity.CENTER
                 setOnClickListener { select(p.level) }
             }
-            tabs.addView(chip, lp(width - dp(4), dp(44)).apply { marginStart = dp(2); marginEnd = dp(2) })
+            chip.addView(text("SVIP${p.level}", 12f, if (on) gold else Color.rgb(112, 115, 128), on).apply {
+                gravity = Gravity.CENTER
+                maxLines = 1
+            }, lp(-2, -2))
+            chip.addView(View(this).apply { background = box(if (on) gold else Color.TRANSPARENT, radius = 2) },
+                lp(dp(7), dp(3)).apply { topMargin = dp(4) })
+            tabs.addView(chip, lp(width, dp(34)))
         }
     }
 
@@ -283,41 +300,44 @@ class SvipActivity : Activity() {
             return
         }
         paintBackground()
-        badge.owned = owned
-        badge.expiry = expiresAt
         badge.level = selected
-        badge.invalidate()
         balanceView.text = fmt(balance)
         memberButton.visibility = if (owned > 0) View.VISIBLE else View.GONE
-        unlockedView.text = "${perks.count { selected >= it.second }} من ${perks.size}"
         perksGrid.removeAllViews()
         perks.chunked(3).forEach { items ->
             val r = LinearLayout(this)
             repeat(3 - items.size) { r.addView(View(this), lp(0, 1, 1f)) }
             items.reversed().forEach { (kind, need, title) ->
                 val active = selected >= need
-                val label = if (title == "المتابعة") "المتابعة *${100 + selected * 40}%" else title
+                val label = when (title) {
+                    "المتابعة" -> "المتابعة *${100 + selected * 40}%"
+                    "أيقونة SVIP" -> "أيقونة SVIP$selected"
+                    else -> title
+                }
                 val cell = column().apply {
                     gravity = Gravity.CENTER_HORIZONTAL
+                    setPadding(dp(3), 0, dp(3), 0)
                     setOnClickListener { showSheet(label, if (active) "متاحة ضمن SVIP $selected" else "تُفتح ابتداءً من SVIP $need") }
                 }
-                cell.addView(IconView(this, kind, if (active) gold else Color.rgb(102, 107, 128)).apply {
-                    background = box(Color.TRANSPARENT, radius = 33, stroke = alpha(Color.WHITE, 30))
-                }, lp(dp(58), dp(58)))
-                cell.addView(text(label, 12f, muted).apply { gravity = Gravity.CENTER_HORIZONTAL }, lp(-1, -2).apply { topMargin = dp(10) })
+                cell.addView(IconView(this, kind, if (active) gold else Color.rgb(102, 107, 128)), lp(dp(52), dp(52)))
+                cell.addView(text(label, 10f, if (active) muted else Color.rgb(112, 115, 134)).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                }, lp(-1, -2).apply { topMargin = dp(6) })
                 r.addView(cell, lp(0, -2, 1f))
             }
-            perksGrid.addView(r, lp(-1, -2).apply { bottomMargin = dp(16) })
+            perksGrid.addView(r, lp(-1, -2).apply { bottomMargin = dp(14) })
         }
-        bottomPrice.text = "${fmt(p.price)} 💎/30 يوم"
+        bottomPrice.text = android.text.SpannableString("${fmt(p.price)} 💎/30 يوم").apply {
+            setSpan(android.text.style.ForegroundColorSpan(Color.rgb(112, 115, 128)), indexOf('/'), length, 0)
+        }
         val date = if (owned == selected && expiresAt.isNotBlank()) {
             try {
                 val d = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).parse(expiresAt.take(19))
                 d?.let { " حتى " + SimpleDateFormat("yyyy/MM/dd", Locale.US).format(it) }.orEmpty()
             } catch (_: Exception) { "" }
         } else ""
-        bottomState.text = if (owned == selected) "عضويتك فعّالة$date" else "أنت لست SVIP $selected"
-        bottomState.setTextColor(if (owned == selected) green else muted)
+        bottomState.text = if (owned == selected) "عضويتك فعّالة$date" else "أنت لست SVIP$selected"
+        bottomState.setTextColor(if (owned == selected) green else Color.rgb(112, 115, 128))
         buyButton.text = if (owned == selected) "تجديد" else "شراء"
         buyButton.isEnabled = p.active && p.price > 0
         buyButton.alpha = if (buyButton.isEnabled) 1f else .45f
@@ -370,7 +390,7 @@ class SvipActivity : Activity() {
         showSheet("$action SVIP ${p.level}", message, "تأكيد ال$action", enough) { purchase(p.level) }
     }
 
-    private fun showEliteInfo() = showSheet("امتيازات النخبة", "تبدأ من SVIP 4. عند دخولك الغرفة يظهر اسمك كرجل غامض بدل ظهور الإشعار المعتاد، فتدخل دون لفت الانتباه.")
+    private fun showEliteInfo() = showSheet("امتيازات النخبة", "تبدأ من SVIP 4. عند دخولك الغرفة يظهر اسمك كضيف غامض بدل ظهور الإشعار المعتاد، فتدخل دون لفت الانتباه.")
 
     private fun purchase(level: Int) {
         buyButton.isEnabled = false
@@ -481,44 +501,66 @@ class SvipActivity : Activity() {
         super.onDestroy()
     }
 
-    private inner class SwipeTouchListener(val onSwipe: (Int) -> Unit) : View.OnTouchListener {
-        private var down = 0f
-        override fun onTouch(v: View, e: android.view.MotionEvent): Boolean {
-            when (e.action) {
-                android.view.MotionEvent.ACTION_DOWN -> { down = e.x; return true }
-                android.view.MotionEvent.ACTION_UP -> {
-                    val dx = e.x - down
-                    if (kotlin.math.abs(dx) > dp(45)) onSwipe(if (dx > 0) 1 else -1)
-                    return true
-                }
-            }
-            return true
+    /** الخط المزخرف فوق عنوان الامتيازات */
+    private class OrnamentView(context: android.content.Context, private val color: Int) : View(context) {
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        override fun onDraw(c: Canvas) {
+            val w = width.toFloat(); val cy = height / 2f; val d = height / 2.4f
+            p.color = Color.WHITE
+            p.shader = LinearGradient(0f, 0f, w / 2, 0f, Color.TRANSPARENT, color, Shader.TileMode.MIRROR)
+            c.drawRect(0f, cy - height / 16f, w / 2 - d * 1.8f, cy + height / 16f, p)
+            c.drawRect(w / 2 + d * 1.8f, cy - height / 16f, w, cy + height / 16f, p)
+            p.shader = null; p.color = color
+            c.drawPath(Path().apply {
+                moveTo(w / 2, cy - d); lineTo(w / 2 + d, cy); lineTo(w / 2, cy + d); lineTo(w / 2 - d, cy); close()
+            }, p)
         }
     }
 
+    /** شريط "امتيازات النخبة" المعلق أعلى الصندوق */
+    private class RibbonDrawable(private val density: Float) : android.graphics.drawable.Drawable() {
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        override fun draw(c: Canvas) {
+            val w = bounds.width().toFloat(); val h = bounds.height().toFloat(); val k = 4 * density
+            val shape = Path().apply {
+                moveTo(0f, 0f); lineTo(w, 0f); lineTo(w - h * .7f, h - k)
+                lineTo(w / 2 + k * 2, h - k); lineTo(w / 2, h); lineTo(w / 2 - k * 2, h - k)
+                lineTo(h * .7f, h - k); close()
+            }
+            p.shader = LinearGradient(0f, 0f, 0f, h, Color.rgb(255, 238, 205), Color.rgb(222, 166, 104), Shader.TileMode.CLAMP)
+            c.drawPath(shape, p)
+        }
+        override fun setAlpha(a: Int) { p.alpha = a }
+        override fun setColorFilter(f: android.graphics.ColorFilter?) { p.colorFilter = f }
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+    }
+
+    /** شارة المستوى: تنين بجناحين، أو صورة svip_badge_N إن وجدت في drawable */
     private class BadgeView(context: android.content.Context) : View(context) {
         var level = 1
-            set(v) {
-                if (v == field) return
-                field = v
-                slideTo(v.toFloat())
-            }
-        var owned = 0
-        var expiry = ""
+            set(v) { if (v != field) { field = v; loadArt(); invalidate() } }
         var onPick: (Int) -> Unit = {}
-        private var pos = 1f
         private var downX = 0f
-        private var downPos = 1f
-        private var slider: ValueAnimator? = null
-        private fun slideTo(target: Float) {
-            slider?.cancel()
-            slider = ValueAnimator.ofFloat(pos, target).apply {
-                duration = 320
-                interpolator = android.view.animation.DecelerateInterpolator()
-                addUpdateListener { pos = it.animatedValue as Float; invalidate() }
-                start()
-            }
+        private var phase = 0f
+        private var art: android.graphics.drawable.Drawable? = null
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val anim = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 3600
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = android.view.animation.LinearInterpolator()
+            addUpdateListener { phase = it.animatedValue as Float; invalidate() }
         }
+
+        init { loadArt() }
+
+        private fun loadArt() {
+            val id = resources.getIdentifier("svip_badge_$level", "drawable", context.packageName)
+            art = if (id != 0) context.getDrawable(id) else null
+        }
+
+        override fun onAttachedToWindow() { super.onAttachedToWindow(); anim.start() }
+        override fun onDetachedFromWindow() { anim.cancel(); super.onDetachedFromWindow() }
 
         override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
             when (e.action) {
@@ -530,17 +572,6 @@ class SvipActivity : Activity() {
             }
             return true
         }
-        private var phase = 0f
-        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val anim = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 3600
-            repeatCount = ValueAnimator.INFINITE
-            interpolator = android.view.animation.LinearInterpolator()
-            addUpdateListener { phase = it.animatedValue as Float; invalidate() }
-        }
-
-        override fun onAttachedToWindow() { super.onAttachedToWindow(); anim.start() }
-        override fun onDetachedFromWindow() { anim.cancel(); super.onDetachedFromWindow() }
 
         private fun poly(vararg v: Float) = Path().apply {
             moveTo(v[0], v[1])
@@ -558,86 +589,144 @@ class SvipActivity : Activity() {
 
         override fun onDraw(canvas: Canvas) {
             val i = (level - 1).coerceIn(0, 6)
-            val main = longArrayOf(0xffc08560, 0xff3fae84, 0xff5a86d6, 0xffd9ad55, 0xffd0414f, 0xffe58a2e, 0xff3fb8e8)[i].toInt()
-            val dark = longArrayOf(0xff5a3320, 0xff0f4a37, 0xff1d3266, 0xff6b4a12, 0xff5c0d18, 0xff6e3408, 0xff0b3f63)[i].toInt()
-            val metal = if (level >= 4) 0xffffe6ae.toInt() else 0xffe8ecf2.toInt()
-            val metalDark = if (level >= 4) 0xff9c712c.toInt() else 0xff737c8c.toInt()
-            val s = width / 360f
+            val main = longArrayOf(0xffc0563c, 0xff3fae84, 0xff5a86d6, 0xffd9ad55, 0xffd0414f, 0xffe58a2e, 0xff3fb8e8)[i].toInt()
+            val dark = longArrayOf(0xff5a1f14, 0xff0f4a37, 0xff1d3266, 0xff6b4a12, 0xff5c0d18, 0xff6e3408, 0xff0b3f63)[i].toInt()
+            val metal = 0xffffe6ae.toInt()
+            val metalDark = 0xff9c712c.toInt()
+            val w = width.toFloat(); val h = height.toFloat()
+
+            // الخطوط المائلة في الخلفية
+            p.shader = null; p.style = Paint.Style.FILL; p.color = 0x24000000
+            canvas.drawPath(poly(0f, 0f, w * .2f, 0f, w * .62f, h, w * .42f, h), p)
+            canvas.drawPath(poly(w, 0f, w * .8f, 0f, w * .38f, h, w * .58f, h), p)
+            p.style = Paint.Style.STROKE; p.strokeWidth = h / 220f; p.color = 0x30f4dfb8
+            canvas.drawLine(w * .07f, h * .14f, w * .3f, h * .72f, p)
+            canvas.drawLine(w * .93f, h * .14f, w * .7f, h * .72f, p)
+
+            // الشارة مرسومة على لوحة 200×200
+            val s = h * .76f / 200f
             canvas.save()
+            canvas.translate(w / 2, h * .08f + kotlin.math.sin(phase * 2 * Math.PI).toFloat() * h * .012f)
             canvas.scale(s, s)
 
-            p.style = Paint.Style.FILL; p.shader = null; p.color = 0x22000000
-            canvas.drawPath(poly(0f, 0f, 70f, 0f, 180f, 180f, 290f, 0f, 360f, 0f, 180f, 270f), p)
-            canvas.save()
-            canvas.translate(180f, 6f)
-            canvas.save()
-            canvas.translate(0f, kotlin.math.sin(phase * 2 * Math.PI).toFloat() * 4f)
-            val id = resources.getIdentifier("svip_badge_$level", "drawable", context.packageName)
-            val art = if (id != 0) context.getDrawable(id) else null
-            if (art != null) {
-                art.setBounds(-90, 10, 90, 190)
-                art.draw(canvas)
+            p.style = Paint.Style.FILL
+            for (n in 0 until 22) {
+                val a = n * 2.39996f
+                val r = 70f + (n * 17 % 38)
+                val glow = ((kotlin.math.sin((phase + n / 22f) * 2 * Math.PI) + 1) * 70).toInt() + 30
+                p.color = Color.argb(glow, 255, 224, 150)
+                canvas.drawCircle(kotlin.math.cos(a) * r, 100f + kotlin.math.sin(a) * r * .9f, 1.2f + n % 3, p)
+            }
+
+            val image = art
+            if (image != null) {
+                image.setBounds(-100, 0, 100, 200)
+                image.draw(canvas)
             } else {
-                // أجنحة تزيد مع المستوى
-                val wings = 1 + i / 2
                 for (x in floatArrayOf(-1f, 1f)) {
-                    val w = 100f + wings * 6f
-                    fill(canvas, poly(x * 40f, 75f, x * (w - 20f), 28f, x * w, 42f, x * (w - 8f), 110f,
-                        x * (w - 24f), 92f, x * (w - 34f), 128f, x * 72f, 108f, x * 60f, 140f, x * 40f, 120f), main, dark, 28f, 140f)
-                    p.style = Paint.Style.STROKE; p.strokeWidth = 2.5f; p.color = metal
-                    for (end in arrayOf(floatArrayOf(w - 8f, 110f), floatArrayOf(w - 34f, 128f)))
-                        canvas.drawLine(x * (w - 20f), 28f, x * end[0], end[1], p)
-                }
-                // تاج من المستوى الرابع
-                if (level >= 4) fill(canvas, poly(-40f, 48f, -46f, 8f, -20f, 27f, 0f, -2f, 20f, 27f, 46f, 8f, 40f, 48f), metal, metalDark, 0f, 48f)
-                // الدرع
-                fill(canvas, poly(0f, 30f, 66f, 54f, 58f, 128f, 0f, 180f, -58f, 128f, -66f, 54f), metal, metalDark, 30f, 180f)
-                fill(canvas, poly(0f, 44f, 52f, 63f, 46f, 122f, 0f, 163f, -46f, 122f, -52f, 63f), main, dark, 44f, 163f)
-                for (x in floatArrayOf(-1f, 1f)) {
+                    // جناح التنين
+                    fill(canvas, poly(x * 30f, 78f, x * 58f, 36f, x * 112f, 8f, x * 100f, 52f, x * 110f, 96f,
+                        x * 88f, 88f, x * 86f, 128f, x * 68f, 112f, x * 58f, 142f, x * 34f, 122f), metal, metalDark, 8f, 142f)
+                    fill(canvas, poly(x * 40f, 82f, x * 64f, 48f, x * 98f, 28f, x * 90f, 56f, x * 96f, 80f,
+                        x * 80f, 76f, x * 76f, 108f, x * 62f, 96f, x * 54f, 122f, x * 40f, 108f), main, dark, 28f, 122f)
+                    p.style = Paint.Style.STROKE; p.strokeWidth = 2.4f; p.color = metal
+                    for (end in arrayOf(floatArrayOf(96f, 80f), floatArrayOf(76f, 108f), floatArrayOf(54f, 122f)))
+                        canvas.drawLine(x * 40f, 82f, x * end[0], end[1], p)
                     // القرون
-                    fill(canvas, poly(x * 13f, 76f, x * 30f, 55f, x * 46f, 38f, x * 39f, 64f, x * 27f, 84f), Color.WHITE, metal, 38f, 84f)
+                    fill(canvas, poly(x * 14f, 56f, x * 30f, 34f, x * 44f, 2f, x * 46f, 36f, x * 34f, 66f), Color.WHITE, metalDark, 2f, 66f)
                     // أشواك الخد
-                    fill(canvas, poly(x * 24f, 92f, x * 44f, 84f, x * 34f, 102f, x * 43f, 111f, x * 22f, 116f), metal, metalDark, 84f, 116f)
+                    fill(canvas, poly(x * 32f, 88f, x * 60f, 78f, x * 44f, 100f, x * 54f, 116f, x * 28f, 112f), metal, metalDark, 78f, 116f)
                 }
                 // الرأس
-                fill(canvas, poly(0f, 66f, 14f, 76f, 28f, 84f, 25f, 110f, 14f, 120f, 13f, 140f, 0f, 150f,
-                    -13f, 140f, -14f, 120f, -25f, 110f, -28f, 84f, -14f, 76f), metal, metalDark, 66f, 150f)
-                fill(canvas, poly(0f, 70f, 7f, 88f, 5f, 122f, 0f, 130f, -5f, 122f, -7f, 88f), Color.WHITE, metal, 70f, 130f)
+                fill(canvas, poly(0f, 34f, 16f, 52f, 38f, 66f, 34f, 104f, 20f, 122f, 19f, 150f, 0f, 166f,
+                    -19f, 150f, -20f, 122f, -34f, 104f, -38f, 66f, -16f, 52f), metal, metalDark, 34f, 166f)
+                fill(canvas, poly(0f, 46f, 14f, 68f, 8f, 118f, 10f, 140f, 0f, 150f, -10f, 140f, -8f, 118f, -14f, 68f), main, dark, 46f, 150f)
+                // الجوهرة
+                fill(canvas, poly(0f, 54f, 9f, 68f, 0f, 82f, -9f, 68f), Color.WHITE, main, 54f, 82f)
                 for (x in floatArrayOf(-1f, 1f)) {
-                    // العيون والأنف والأنياب
                     p.style = Paint.Style.FILL; p.color = 0xffff3b2f.toInt()
                     p.setShadowLayer(7f, 0f, 0f, 0xffff6a00.toInt())
-                    canvas.drawPath(poly(x * 8f, 100f, x * 22f, 91f, x * 19f, 101f, x * 11f, 105f), p)
+                    canvas.drawPath(poly(x * 11f, 92f, x * 30f, 81f, x * 26f, 93f, x * 15f, 98f), p)
                     p.clearShadowLayer(); p.color = dark
-                    canvas.drawPath(poly(x * 3f, 133f, x * 9f, 130f, x * 7f, 137f), p)
+                    canvas.drawPath(poly(x * 4f, 134f, x * 13f, 130f, x * 10f, 139f), p)
                     p.color = Color.WHITE
-                    canvas.drawPath(poly(x * 11f, 140f, x * 6f, 143f, x * 8f, 156f), p)
+                    canvas.drawPath(poly(x * 16f, 147f, x * 9f, 152f, x * 11f, 170f), p)
                 }
             }
-            canvas.restore()
-
-            canvas.restore()
 
             // شريط اسم المستوى
-            fill(canvas, poly(112f, 184f, 248f, 184f, 236f, 198f, 248f, 212f, 112f, 212f, 124f, 198f), main, dark, 184f, 212f)
+            fill(canvas, poly(-52f, 172f, 52f, 172f, 42f, 187f, 52f, 202f, -52f, 202f, -42f, 187f), main, dark, 172f, 202f)
             p.style = Paint.Style.FILL; p.textAlign = Paint.Align.CENTER
-            p.typeface = Typeface.DEFAULT_BOLD; p.textSize = 17f; p.color = Color.WHITE
-            canvas.drawText("SVIP$level", 180f, 204f, p)
+            p.typeface = Typeface.DEFAULT_BOLD; p.textSize = 19f; p.color = Color.WHITE
+            canvas.drawText("SVIP$level", 0f, 194f, p)
             canvas.restore()
         }
     }
 
+    /** أيقونة داخل حلقة على شكل تنين يلتف حول رمز الميزة */
     private class IconView(context: android.content.Context, val kind: Int, val color: Int) : View(context) {
         private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE; strokeWidth = 1.7f
             strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
         }
 
         override fun onDraw(c: Canvas) {
             p.color = color
-            val s = width * .56f / 24f
+            drawDragon(c)
+            p.style = Paint.Style.STROKE; p.strokeWidth = 1.6f
+            val s = width * .48f / 24f
+            c.save()
             c.translate((width - 24 * s) / 2, (height - 24 * s) / 2)
             c.scale(s, s)
+            drawSymbol(c)
+            c.restore()
+        }
+
+        private fun drawDragon(c: Canvas) {
+            c.save()
+            c.scale(width / 62f, height / 62f)
+            c.translate(31f, 31.5f)
+            // الجسم: يبدأ عريضاً عند الرأس ويدق حتى الذيل
+            p.style = Paint.Style.STROKE
+            val oval = android.graphics.RectF(-22f, -22f, 22f, 22f)
+            for (n in 0 until 30) {
+                p.strokeWidth = 3.6f - n * .1f
+                c.drawArc(oval, -76f + n * 10f, 10.5f, false, p)
+            }
+            // أشواك الظهر
+            p.style = Paint.Style.FILL
+            for (n in 1..9) {
+                val size = 3.8f - n * .26f
+                c.save()
+                c.rotate(-76f + n * 27f)
+                c.drawPath(Path().apply {
+                    moveTo(22.6f, -2.2f); lineTo(23f + size, 1.4f); lineTo(22.6f, 1.8f); close()
+                }, p)
+                c.restore()
+            }
+            // طرف الذيل
+            c.save()
+            c.rotate(224f)
+            c.drawPath(Path().apply {
+                moveTo(22f, -1f); lineTo(25f, 3f); lineTo(22f, 8f); lineTo(19f, 3f); close()
+            }, p)
+            c.restore()
+            // الرأس في الأعلى
+            c.rotate(-80f)
+            c.translate(22f, 0f)
+            c.rotate(-90f)
+            c.scale(1f, -1f)
+            c.drawPath(Path().apply {
+                moveTo(-4f, -2f); lineTo(-10f, -6.5f); lineTo(-1f, -4f); lineTo(-4f, -8f); lineTo(3f, -3.6f)
+                lineTo(10f, -1f); lineTo(9.5f, .6f); lineTo(2.5f, .8f); lineTo(8f, 3.6f); lineTo(1f, 4f)
+                lineTo(-4f, 2f); close()
+            }, p)
+            p.color = 0xff2a2e3b.toInt()
+            c.drawCircle(2f, -1.7f, 1f, p)
+            p.color = color
+            c.restore()
+        }
+
+        private fun drawSymbol(c: Canvas) {
             fun path(vararg v: Float, close: Boolean = false) {
                 val q = Path(); q.moveTo(v[0], v[1])
                 for (i in 2 until v.size step 2) q.lineTo(v[i], v[i + 1])
@@ -646,39 +735,63 @@ class SvipActivity : Activity() {
             }
             fun circle(x: Float, y: Float, r: Float) = c.drawCircle(x, y, r, p)
             fun rect(l: Float, t: Float, r: Float, b: Float) = c.drawRoundRect(l, t, r, b, 3f, 3f, p)
+            fun arc(l: Float, t: Float, r: Float, b: Float, start: Float, sweep: Float) =
+                c.drawArc(android.graphics.RectF(l, t, r, b), start, sweep, false, p)
+            fun label(value: String, x: Float, y: Float, size: Float) {
+                p.style = Paint.Style.FILL; p.textSize = size; p.textAlign = Paint.Align.CENTER
+                p.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD_ITALIC)
+                c.drawText(value, x, y, p)
+                p.style = Paint.Style.STROKE
+            }
+            fun crown(x: Float, y: Float) = path(x - 4f, y, x - 5f, y - 5f, x - 2f, y - 3f, x, y - 6f,
+                x + 2f, y - 3f, x + 5f, y - 5f, x + 4f, y, close = true)
+            fun person(x: Float) { circle(x, 7f, 4.5f); arc(x - 8f, 14f, x + 8f, 29f, 180f, 180f) }
             when (kind) {
-                0 -> { path(14f, 2f, 5f, 13f, 11f, 13f, 9f, 22f, 19f, 10f, 13f, 10f, close = true) }
-                1 -> { circle(12f, 12f, 10f); circle(12f, 12f, 6f) }
-                2 -> { path(3f, 8f, 8f, 12f, 12f, 4f, 16f, 12f, 21f, 8f, 19f, 19f, 5f, 19f, close = true) }
-                3 -> { val h = Path(); h.moveTo(12f, 21f); h.cubicTo(-4f, 11f, 5f, -1f, 12f, 7f); h.cubicTo(19f, -1f, 28f, 11f, 12f, 21f); c.drawPath(h, p) }
-                4 -> { circle(9f, 8f, 4f); c.drawArc(2f, 14f, 16f, 28f, 180f, 180f, false, p); path(18f, 6f, 18f, 12f); path(15f, 9f, 21f, 9f) }
-                5 -> { path(3f, 17f, 3f, 12f, 6f, 6f, 18f, 6f, 21f, 12f, 21f, 17f, close = true); path(3f, 12f, 21f, 12f); circle(7f, 18f, 2f); circle(17f, 18f, 2f) }
-                6 -> { c.drawArc(4f, 3f, 20f, 21f, 180f, 180f, false, p); rect(3f, 12f, 8f, 20f); rect(16f, 12f, 21f, 20f) }
-                7 -> { rect(3f, 4f, 21f, 17f); path(7f, 17f, 6f, 21f, 12f, 17f); path(8f, 11f, 16f, 11f) }
-                8 -> { rect(2f, 5f, 22f, 19f); circle(8f, 11f, 2f); path(5f, 16f, 11f, 16f); path(14f, 10f, 19f, 10f); path(14f, 14f, 19f, 14f) }
-                9 -> { circle(12f, 12f, 10f); circle(8f, 9f, 1.3f); circle(14f, 7f, 1.3f); circle(17f, 12f, 1.3f); circle(9f, 16f, 2f) }
-                10 -> { path(3f, 9f, 8f, 9f, 19f, 4f, 19f, 19f, 8f, 14f, 3f, 14f, close = true); path(7f, 15f, 9f, 21f) }
-                11 -> { path(12f, 2f, 20f, 5f, 19f, 15f, 12f, 22f, 5f, 15f, 4f, 5f, close = true); path(8f, 11f, 11f, 14f, 16f, 8f) }
-                12 -> { path(3f, 9f, 7f, 9f, 13f, 4f, 13f, 20f, 7f, 15f, 3f, 15f, close = true); c.drawArc(10f, 7f, 20f, 17f, -55f, 110f, false, p) }
-                13 -> { path(12f, 2f, 15f, 9f, 22f, 9f, 16.5f, 14f, 19f, 21f, 12f, 17f, 5f, 21f, 7.5f, 14f, 2f, 9f, 9f, 9f, close = true) }
-                14 -> { path(3f, 21f, 3f, 5f, 7f, 8f, 7f, 11f, 10f, 11f, 12f, 3f, 14f, 11f, 17f, 11f, 17f, 8f, 21f, 5f, 21f, 21f, close = true); rect(10f, 15f, 14f, 21f) }
-                16 -> { val m = Path(); m.moveTo(2f, 8f); m.cubicTo(7f, 5f, 9f, 9f, 12f, 9f); m.cubicTo(15f, 9f, 17f, 5f, 22f, 8f)
-                    m.cubicTo(22f, 20f, 14f, 18f, 12f, 14f); m.cubicTo(10f, 18f, 2f, 20f, 2f, 8f); c.drawPath(m, p)
-                    circle(7.5f, 11f, 1.5f); circle(16.5f, 11f, 1.5f) }
-                17 -> { rect(2f, 6f, 17f, 18f); path(7f, 10f, 12f, 10f); path(9.5f, 10f, 9.5f, 15f); path(19f, 9f, 23f, 9f); path(19f, 14f, 22f, 14f) }
-                18 -> { path(12f, 2f, 20f, 5f, 19f, 15f, 12f, 22f, 5f, 15f, 4f, 5f, close = true); rect(8f, 11f, 16f, 17f); c.drawArc(9f, 7f, 15f, 14f, 180f, 180f, false, p) }
-                19 -> { rect(3f, 8f, 21f, 12f); rect(5f, 12f, 19f, 21f); path(12f, 8f, 12f, 21f); circle(9f, 5.5f, 2.5f); circle(15f, 5.5f, 2.5f) }
-                20 -> { val e = Path(); e.moveTo(2f, 12f); e.quadTo(12f, 2f, 22f, 12f); e.quadTo(12f, 22f, 2f, 12f); c.drawPath(e, p); circle(12f, 12f, 3f); path(4f, 3f, 20f, 21f) }
-                21 -> { rect(4f, 4f, 20f, 21f); path(8f, 10f, 16f, 10f); path(8f, 14f, 13f, 14f); path(2f, 2f, 7f, 7f); path(7f, 2f, 2f, 7f) }
-                22 -> { circle(10f, 8f, 4f); c.drawArc(3f, 14f, 17f, 28f, 180f, 130f, false, p); path(14f, 21f, 15f, 18f, 20f, 13f, 22f, 15f, 17f, 20f, close = true) }
-                23 -> { rect(2f, 6f, 22f, 18f); path(8f, 9f, 8f, 15f); path(12f, 9f, 12f, 15f, 15f, 15f, 17f, 12f, 15f, 9f, close = true) }
-                24 -> { circle(12f, 12f, 10f); circle(12f, 9f, 3f); c.drawArc(6f, 14f, 18f, 24f, 200f, 140f, false, p) }
-                25 -> { path(13f, 7f, 13f, 3f, 4f, 3f, 4f, 21f, 13f, 21f, 13f, 17f); path(9f, 12f, 21f, 12f); path(17f, 8f, 21f, 12f, 17f, 16f) }
-                26 -> { circle(12f, 12f, 10f); circle(9f, 10f, .6f); circle(15f, 10f, .6f); c.drawArc(7f, 8f, 17f, 17f, 35f, 110f, false, p) }
-                27 -> { rect(3f, 3f, 21f, 21f); circle(8.5f, 9f, 2f); path(3f, 18f, 9f, 13f, 13f, 16f, 17f, 12f, 21f, 15f) }
-                28 -> { rect(5f, 11f, 19f, 21f); c.drawArc(8f, 3f, 16f, 13f, 180f, 180f, false, p); path(8f, 8f, 8f, 11f) }
-                29 -> { path(3f, 18f, 9f, 11f, 13f, 14f, 21f, 5f); path(15f, 5f, 21f, 5f, 21f, 11f) }
-                else -> { path(3f, 10f, 21f, 10f); path(7f, 10f, 8f, 4f, 16f, 4f, 17f, 10f); circle(7.5f, 16f, 3f); circle(16.5f, 16f, 3f); path(10.5f, 16f, 13.5f, 16f) }
+                0 -> { circle(9f, 15f, 7f); crown(9f, 7f); path(10f, 11f, 7f, 15.5f, 11f, 15.5f, 8f, 19.5f)
+                    path(15f, 11f, 23f, 11f); path(18f, 15f, 24f, 15f); path(16f, 19f, 21f, 19f) }
+                1 -> { circle(12f, 15f, 8.5f); crown(12f, 6f); circle(12f, 12.5f, 2.5f); arc(8f, 16f, 16f, 23f, 180f, 180f) }
+                2 -> { c.drawRoundRect(0f, 5f, 24f, 19f, 7f, 7f, p); label("SVIP", 12f, 15.2f, 8f) }
+                3 -> { person(10f); path(15f, 16f, 17.5f, 19f, 23f, 13f) }
+                4 -> { person(10f); val h = Path(); h.moveTo(19f, 21f); h.cubicTo(11f, 16f, 16f, 10f, 19f, 14f)
+                    h.cubicTo(22f, 10f, 27f, 16f, 19f, 21f); c.drawPath(h, p) }
+                5 -> { path(1f, 17f, 1f, 12f, 5f, 11f, 8f, 5f, 17f, 5f, 20f, 11f, 23f, 12f, 23f, 17f, 20f, 17f)
+                    path(9f, 17f, 15f, 17f); path(5f, 11f, 20f, 11f); circle(6.5f, 17.5f, 2.5f); circle(17.5f, 17.5f, 2.5f) }
+                7 -> { c.drawRoundRect(1f, 7f, 23f, 17f, 5f, 5f, p); path(9f, 17f, 12f, 20f, 15f, 17f); path(6f, 10.5f, 18f, 10.5f); path(9f, 13.5f, 15f, 13.5f) }
+                8 -> { rect(1f, 6f, 23f, 20f); crown(17.5f, 8f); path(5f, 11f, 11f, 11f); path(5f, 15f, 14f, 15f) }
+                11 -> { c.save(); c.rotate(-14f, 14f, 12f); rect(9f, 4f, 20f, 20f); path(9f, 15f, 20f, 15f); c.restore()
+                    path(4f, 8f, 3f, 16f); path(1f, 11f, 1f, 14f) }
+                12 -> { circle(11f, 11f, 9f); path(4.5f, 17f, 3f, 22f, 8f, 19.5f); circle(17.5f, 17.5f, 4.5f); path(14.5f, 14.5f, 20.5f, 20.5f) }
+                15 -> { path(3f, 21f, 3f, 9f, 12f, 2f, 21f, 9f, 21f, 12f); path(3f, 21f, 12f, 21f); circle(11f, 10f, 2.5f)
+                    arc(6.5f, 14f, 15.5f, 23f, 180f, 180f); circle(18f, 18f, 4.5f); path(15f, 15f, 21f, 21f) }
+                16 -> { p.style = Paint.Style.FILL; val m = Path(); m.fillType = Path.FillType.EVEN_ODD
+                    m.moveTo(0f, 8f); m.cubicTo(6f, 4f, 9f, 8f, 12f, 8f); m.cubicTo(15f, 8f, 18f, 4f, 24f, 8f)
+                    m.cubicTo(24f, 21f, 15f, 19f, 12f, 14f); m.cubicTo(9f, 19f, 0f, 21f, 0f, 8f); m.close()
+                    m.addOval(android.graphics.RectF(4f, 9f, 10f, 13f), Path.Direction.CW)
+                    m.addOval(android.graphics.RectF(14f, 9f, 20f, 13f), Path.Direction.CW)
+                    c.drawPath(m, p); p.style = Paint.Style.STROKE }
+                17 -> { c.drawRoundRect(1f, 6f, 17f, 18f, 6f, 6f, p); label("T", 8f, 15.5f, 9f)
+                    path(14f, 9f, 23f, 9f); path(15f, 12f, 21f, 12f); path(14f, 15f, 23f, 15f) }
+                18 -> { path(12f, 1f, 21f, 4f, 20f, 15f, 12f, 23f, 4f, 15f, 3f, 4f, close = true); rect(8f, 11f, 16f, 17f); arc(9f, 6f, 15f, 15f, 180f, 180f) }
+                19 -> { rect(2f, 7f, 22f, 12f); rect(4f, 12f, 20f, 22f); path(12f, 7f, 12f, 22f); circle(9f, 4.5f, 2.5f); circle(15f, 4.5f, 2.5f) }
+                20 -> { val e = Path(); e.moveTo(1f, 12f); e.quadTo(12f, 1f, 23f, 12f); e.quadTo(12f, 23f, 1f, 12f); c.drawPath(e, p); circle(12f, 12f, 3f); path(3f, 3f, 21f, 21f) }
+                21 -> { path(10f, 3f, 20f, 3f, 20f, 15f, 14f, 21f, 4f, 21f, 4f, 10f); path(14f, 21f, 14f, 15f, 20f, 15f)
+                    path(8f, 11f, 16f, 11f); path(8f, 15f, 11f, 15f); path(2f, 1f, 7f, 6f); path(7f, 1f, 2f, 6f) }
+                22 -> { circle(10f, 7f, 4.5f); arc(2f, 14f, 18f, 29f, 180f, 120f); path(13f, 22f, 14f, 18f, 20f, 12f, 23f, 15f, 17f, 21f, close = true) }
+                23 -> { c.drawRoundRect(0f, 5f, 24f, 19f, 7f, 7f, p); label("ID", 12f, 15.5f, 10f) }
+                24 -> { circle(12f, 12f, 11f); circle(12f, 9f, 3.5f); arc(5f, 14f, 19f, 26f, 205f, 130f) }
+                25 -> { path(14f, 7f, 14f, 3f, 3f, 3f, 3f, 21f, 14f, 21f, 14f, 17f); path(9f, 12f, 22f, 12f); path(18f, 8f, 22f, 12f, 18f, 16f) }
+                26 -> { circle(12f, 12f, 11f); circle(8.5f, 9f, .7f); circle(15.5f, 9f, .7f); arc(7f, 8f, 17f, 18f, 30f, 120f) }
+                27 -> { rect(2f, 4f, 21f, 21f); circle(8f, 10f, 2f); path(2f, 19f, 8f, 14f, 12f, 17f, 16f, 13f, 21f, 17f)
+                    path(19f, 1f, 20f, 4f, 23f, 4f, 21f, 6f, 22f, 9f, 19f, 7f, 16f, 9f, 17f, 6f, 15f, 4f, 18f, 4f, close = true) }
+                28 -> { rect(5f, 11f, 19f, 22f); arc(8f, 2f, 16f, 13f, 180f, 180f); path(8f, 8f, 8f, 11f) }
+                29 -> { path(2f, 19f, 9f, 11f, 13f, 14f, 22f, 4f); path(15f, 4f, 22f, 4f, 22f, 11f) }
+                30 -> { rect(2f, 10f, 22f, 22f); crown(12f, 7f); path(6f, 14.5f, 15f, 14.5f); path(6f, 18f, 12f, 18f) }
+                31 -> { rect(2f, 4f, 22f, 20f); circle(8f, 10f, 2f); arc(5f, 13f, 11f, 20f, 180f, 180f); path(14f, 9f, 19f, 9f); path(14f, 13f, 19f, 13f); path(14f, 17f, 17f, 17f) }
+                32 -> { rect(2f, 4f, 21f, 19f); path(6f, 9f, 14f, 9f); path(6f, 13f, 11f, 13f)
+                    path(18f, 13f, 19.5f, 16f, 23f, 16.5f, 20.5f, 19f, 21f, 22.5f, 18f, 21f, 15f, 22.5f, 15.5f, 19f, 13f, 16.5f, 16.5f, 16f, close = true) }
+                33 -> { path(2f, 18f, 2f, 12f, 5f, 4f, 17f, 4f, 20f, 12f, 12f, 12f); path(2f, 12f, 12f, 12f); path(2f, 18f, 12f, 18f); path(5f, 18f, 5f, 21f)
+                    circle(18f, 18f, 4.5f); path(15f, 15f, 21f, 21f) }
+                else -> circle(12f, 12f, 8f)
             }
         }
     }
