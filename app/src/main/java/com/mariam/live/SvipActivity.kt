@@ -221,7 +221,7 @@ class SvipActivity : Activity() {
         }, lp(dp(170), dp(30)))
         elite.addView(IconView(this, 16, muted).apply {
             background = box(Color.TRANSPARENT, radius = 32, stroke = alpha(Color.WHITE, 45))
-        }, lp(dp(64), dp(64)).apply { topMargin = dp(14) })
+        }, lp(dp(54), dp(54)).apply { topMargin = dp(10) })
         elite.addView(text("دخول الغرفة كرجل غامض  ⓘ", 12f, muted).apply { gravity = Gravity.CENTER }, lp(-1, -2).apply { topMargin = dp(10) })
         section.addView(elite, lp(-1, -2).apply { leftMargin = dp(16); rightMargin = dp(16); topMargin = dp(8); bottomMargin = dp(18) })
 
@@ -235,10 +235,10 @@ class SvipActivity : Activity() {
 
         val bottom = row().apply {
             background = box(panel, radius = 0)
-            setPadding(dp(16), dp(10), dp(16), dp(10))
+            setPadding(dp(14), dp(8), dp(14), dp(8))
         }
         buyButton = goldButton("شراء").apply { background = box(gold, radius = 26); setOnClickListener { confirmPurchase() } }
-        bottom.addView(buyButton, lp(dp(132), dp(46)))
+        bottom.addView(buyButton, lp(dp(76), dp(34)))
         val priceCol = column()
         bottomPrice = text("—", 20f, gold, true).apply { gravity = Gravity.RIGHT }
         priceCol.addView(bottomPrice)
@@ -303,11 +303,11 @@ class SvipActivity : Activity() {
                 }
                 cell.addView(IconView(this, kind, if (active) gold else Color.rgb(102, 107, 128)).apply {
                     background = box(Color.TRANSPARENT, radius = 33, stroke = alpha(Color.WHITE, 30))
-                }, lp(dp(66), dp(66)))
+                }, lp(dp(58), dp(58)))
                 cell.addView(text(label, 12f, muted).apply { gravity = Gravity.CENTER_HORIZONTAL }, lp(-1, -2).apply { topMargin = dp(10) })
                 r.addView(cell, lp(0, -2, 1f))
             }
-            perksGrid.addView(r, lp(-1, -2).apply { bottomMargin = dp(22) })
+            perksGrid.addView(r, lp(-1, -2).apply { bottomMargin = dp(16) })
         }
         bottomPrice.text = "${fmt(p.price)} 💎/30 يوم"
         val date = if (owned == selected && expiresAt.isNotBlank()) {
