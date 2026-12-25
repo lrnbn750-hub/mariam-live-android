@@ -153,7 +153,7 @@ class SvipActivity : Activity() {
             background = box(Color.TRANSPARENT, stroke = alpha(gold, 90), radius = 20)
             setPadding(dp(10), 0, dp(10), 0)
             visibility = View.GONE
-            setOnClickListener { startActivity(Intent(this@SvipActivity, SvipMemberActivity::class.java)) }
+            setOnClickListener { startActivity(Intent(this@SvipActivity, SvipPointsActivity::class.java)) }
         }
         header.addView(memberButton, lp(-2, dp(24)))
         balanceView = text("—", 11f, Color.WHITE, true).apply { visibility = View.GONE }
