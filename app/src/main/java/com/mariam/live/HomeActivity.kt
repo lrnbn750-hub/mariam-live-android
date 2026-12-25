@@ -314,6 +314,24 @@ class HomeActivity : Activity() {
         bannerParams.bottomMargin = dp(25)
         content.addView(banner, bannerParams)
 
+        // SVIP membership entry
+        val svipEntry = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            background = rounded(Color.rgb(35, 24, 48), 18)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+        }
+        val svipInfo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        svipInfo.addView(text("👑 عضوية SVIP", 18f, Color.rgb(246, 208, 122), true))
+        svipInfo.addView(text("المستويات والامتيازات وتجديد العضوية", 12f, Color.WHITE))
+        svipEntry.addView(svipInfo, LinearLayout.LayoutParams(0, -2, 1f))
+        svipEntry.addView(makeButton("عرض العضوية", Color.rgb(246, 208, 122), Color.rgb(35, 24, 48)))
+        svipEntry.setOnClickListener { startActivity(Intent(this, SvipActivity::class.java)) }
+        val svipParams = LinearLayout.LayoutParams(-1, -2)
+        svipParams.bottomMargin = dp(22)
+        content.addView(svipEntry, svipParams)
+
         // المستخدمون النشطون
         val activeHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
