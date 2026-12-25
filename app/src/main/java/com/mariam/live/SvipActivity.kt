@@ -139,7 +139,7 @@ class SvipActivity : Activity() {
             contentDescription = "عضويتي"
             background = box(alpha(Color.BLACK, 90), stroke = alpha(gold, 90), radius = 22)
             visibility = View.GONE
-            setOnClickListener { startActivity(Intent(this@SvipActivity, SvipMemberActivity::class.java)) }
+            setOnClickListener { showSheet("عضويتي", if (owned > 0) "عضويتك الحالية SVIP $owned\n${if (expiresAt.isNotBlank()) "تنتهي بتاريخ $expiresAt" else "العضوية فعّالة"}" else "لا توجد عضوية SVIP فعّالة") }
         }
         header.addView(memberButton, lp(dp(38), dp(38)).apply { marginStart = dp(8) })
         root.addView(header)
