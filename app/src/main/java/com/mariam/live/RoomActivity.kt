@@ -1875,8 +1875,21 @@ class RoomActivity : Activity() {
       setLineSpacing(dp(1).toFloat(),1f)
       setShadowLayer(2f,0f,1f,Color.argb(190,0,0,0))
      }
+     // Open the actual chat sender's profile from their name or level badge.
+     val senderProfile=JSONObject(item.toString()).apply{
+      put("user_id",senderId)
+      put("display_name",sender)
+      if(!has("avatar_url") && senderUser?.has("avatar_url")==true)put("avatar_url",senderUser.optString("avatar_url"))
+      if(!has("svip_level"))put("svip_level",senderSvipLevel)
+      if(!has("level"))put("level",senderLevel)
+     }
+     nameView.setOnClickListener{if(senderId.isNotBlank())showMemberProfile(senderProfile)}
+     nameView.isClickable=senderId.isNotBlank()
      // Children are inserted at index 0, so visually (left to right): [message :] name, SVIP, level -> level sits on the right edge.
-     senderLine.addView(chatLevelBadge(senderLevel,16,10f),0,LinearLayout.LayoutParams(-2,dp(16)).apply{marginStart=dp(4)})
+     val senderLevelView=chatLevelBadge(senderLevel,16,10f).apply{
+      if(senderId.isNotBlank())setOnClickListener{showMemberProfile(senderProfile)}
+     }
+     senderLine.addView(senderLevelView,0,LinearLayout.LayoutParams(-2,dp(16)).apply{marginStart=dp(4)})
      if(hasSvip){
       senderLine.addView(svipBadge(senderSvipLevel,8.5f,16,false),0,LinearLayout.LayoutParams(-2,dp(16)).apply{marginStart=dp(4)})
      }
