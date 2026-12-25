@@ -206,6 +206,7 @@ class RoomActivity : Activity() {
  private var trendRequestInFlight=false
  private var trendButton:TextView?=null
  private var trendPoints=0L
+ private var trendAnimationTarget=0L
  private var trendScoreLoaded=false
  private var trendAnimator:android.animation.ValueAnimator?=null
  private var lastGiftEventId=0L
@@ -5854,7 +5855,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
   val target=targetValue.coerceAtLeast(trendPoints)
   val animator=trendAnimator
   if(animator!=null && animator.isRunning){
-   val runningTarget=(animator.getTag(R.id.trend_animation_target) as? Long)
+   val runningTarget=trendAnimationTarget
    if(runningTarget!=null && target<=runningTarget)return
   }
   val start=trendPoints
@@ -5881,7 +5882,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
     }
    })
   }
-  nextAnimator.setTag(R.id.trend_animation_target,target)
+  trendAnimationTarget=target
   trendAnimator=nextAnimator
   nextAnimator.start()
  }
