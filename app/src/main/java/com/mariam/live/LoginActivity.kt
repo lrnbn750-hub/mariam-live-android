@@ -91,30 +91,18 @@ class LoginActivity : Activity() {
         if (resultCode != Activity.RESULT_OK || data == null) {
             button.isEnabled = true
             button.text = "المتابعة باستخدام Google"
-            AuthUi.showMessage(
-                message,
-                if (data == null) "لم يرجع Google بيانات الحساب (resultCode=$resultCode). حاول مرة أخرى."
-                else "لم يكتمل اختيار حساب Google (resultCode=$resultCode)."
-            )
+            AuthUi.showMessage(message, "تم إلغاء تسجيل الدخول باستخدام Google")
             return
         }
 
         try {
             val account = GoogleSignIn.getSignedInAccountFromIntent(data).getResult(ApiException::class.java)
-            val googleIdToken = account.idToken
-            if (googleIdToken.isNullOrBlank()) {
-                button.isEnabled = true
-                button.text = "المتابعة باستخدام Google"
-                AuthUi.showMessage(message, "Google لم يرجع رمز الدخول. تحقق من إعداد Web Client ID وSHA-1 في Firebase.")
-                return
-            }
-            val credential = GoogleAuthProvider.getCredential(googleIdToken, null)
+            val credential = GoogleAuthProvider.getCredential(account.idToken, null)
             firebaseAuth.signInWithCredential(credential).addOnCompleteListener(this) { task ->
                 if (!task.isSuccessful) {
                     button.isEnabled = true
                     button.text = "المتابعة باستخدام Google"
-                    val detail = task.exception?.localizedMessage ?: "سبب غير معروف"
-                    AuthUi.showMessage(message, "فشل تحقق Firebase: $detail")
+                    AuthUi.showMessage(message, "تعذر التحقق من حساب Google. حاول مرة أخرى.")
                     return@addOnCompleteListener
                 }
 
@@ -164,7 +152,7 @@ class LoginActivity : Activity() {
         } catch (error: Exception) {
             button.isEnabled = true
             button.text = "المتابعة باستخدام Google"
-            val text = if (error is ApiException) "فشل اختيار حساب Google (رمز " + error.statusCode + "): " + (error.statusMessage ?: "بدون تفاصيل") else "تعذر إكمال تسجيل Google: " + (error.localizedMessage ?: "خطأ غير معروف")
+            val text = if (error is ApiException) "فشل اختيار حساب Google (رمز " + error.statusCode + ")" else "تعذر إكمال تسجيل Google"
             AuthUi.showMessage(message, text)
         }
     }
