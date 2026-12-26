@@ -1,6 +1,11 @@
 package com.mariam.live
 
 import android.app.Activity
+import com.google.android.gms.auth.api.signin.GoogleSignIn
+import com.google.android.gms.auth.api.signin.GoogleSignInOptions
+import com.google.android.gms.common.api.ApiException
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.GoogleAuthProvider
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.SurfaceTexture
@@ -23,6 +28,10 @@ class LoginActivity : Activity() {
     private val executor = Executors.newSingleThreadExecutor()
     private var loginPlayer: MediaPlayer? = null
     private var loginSurface: Surface? = null
+    private var googleMessage: TextView? = null
+    private var googleButton: TextView? = null
+    private val firebaseAuth: FirebaseAuth by lazy { FirebaseAuth.getInstance() }
+    private val googleRequestCode = 9107
 
     private fun actionButton(text: String, colors: IntArray): TextView = TextView(this).apply {
         this.text = text
@@ -53,6 +62,101 @@ class LoginActivity : Activity() {
             .putString("email", user.optString("email")).apply()
     }
 
+
+    private fun beginGoogleSignIn() {
+        val button = googleButton ?: return
+        val message = googleMessage ?: return
+        try {
+            button.isEnabled = false
+            button.text = "جارٍ فتح حساب Google..."
+            message.visibility = View.GONE
+            val options = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+                .requestIdToken(getString(R.string.default_web_client_id))
+                .requestEmail()
+                .build()
+            startActivityForResult(GoogleSignIn.getClient(this, options).signInIntent, googleRequestCode)
+        } catch (error: Exception) {
+            button.isEnabled = true
+            button.text = "المتابعة باستخدام Google"
+            AuthUi.showMessage(message, "تعذر بدء تسجيل Google: " + (error.localizedMessage ?: "حاول مرة أخرى"))
+        }
+    }
+
+    @Deprecated("Deprecated by Android; retained for Google Sign-In result compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != googleRequestCode) return
+        val button = googleButton ?: return
+        val message = googleMessage ?: return
+        if (resultCode != Activity.RESULT_OK || data == null) {
+            button.isEnabled = true
+            button.text = "المتابعة باستخدام Google"
+            AuthUi.showMessage(message, "تم إلغاء تسجيل الدخول باستخدام Google")
+            return
+        }
+
+        try {
+            val account = GoogleSignIn.getSignedInAccountFromIntent(data).getResult(ApiException::class.java)
+            val credential = GoogleAuthProvider.getCredential(account.idToken, null)
+            firebaseAuth.signInWithCredential(credential).addOnCompleteListener(this) { task ->
+                if (!task.isSuccessful) {
+                    button.isEnabled = true
+                    button.text = "المتابعة باستخدام Google"
+                    AuthUi.showMessage(message, "تعذر التحقق من حساب Google. حاول مرة أخرى.")
+                    return@addOnCompleteListener
+                }
+
+                firebaseAuth.currentUser?.getIdToken(false)?.addOnCompleteListener(this) { tokenTask ->
+                    val idToken = if (tokenTask.isSuccessful) tokenTask.result?.token else null
+                    if (idToken.isNullOrBlank()) {
+                        button.isEnabled = true
+                        button.text = "المتابعة باستخدام Google"
+                        AuthUi.showMessage(message, "تعذر الحصول على رمز التحقق من Google")
+                        return@addOnCompleteListener
+                    }
+
+                    button.text = "جارٍ تسجيل الدخول..."
+                    executor.execute {
+                        try {
+                            val response = AuthApi.post("/api/auth/google", JSONObject().put("idToken", idToken))
+                            if (response.status in 200..299) {
+                                saveSession(response.body)
+                                runOnUiThread {
+                                    startActivity(Intent(this, HomeActivity::class.java).apply {
+                                        intent.extras?.let { putExtras(it) }
+                                    })
+                                    finish()
+                                }
+                            } else {
+                                val error = when (response.body.optString("code")) {
+                                    "ACCOUNT_LINK_REQUIRED" -> "هذا البريد مرتبط بحساب سابق. سجّل دخولك بالطريقة القديمة أولاً."
+                                    "ACCOUNT_BANNED" -> response.body.optString("reason", "هذا الحساب محظور")
+                                    else -> response.body.optString("error", "تعذر تسجيل الدخول باستخدام Google")
+                                }
+                                runOnUiThread {
+                                    button.isEnabled = true
+                                    button.text = "المتابعة باستخدام Google"
+                                    AuthUi.showMessage(message, error)
+                                }
+                            }
+                        } catch (_: Exception) {
+                            runOnUiThread {
+                                button.isEnabled = true
+                                button.text = "المتابعة باستخدام Google"
+                                AuthUi.showMessage(message, "تعذر الاتصال بالخادم. تحقق من الإنترنت.")
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (error: Exception) {
+            button.isEnabled = true
+            button.text = "المتابعة باستخدام Google"
+            val text = if (error is ApiException) "فشل اختيار حساب Google (رمز " + error.statusCode + ")" else "تعذر إكمال تسجيل Google"
+            AuthUi.showMessage(message, text)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -79,6 +183,13 @@ class LoginActivity : Activity() {
             setPadding(0, 0, 0, AuthUi.dp(this@LoginActivity, 16))
         }
         page.addView(intro)
+
+        googleMessage = AuthUi.message(this)
+        page.addView(googleMessage)
+        googleButton = AuthUi.socialButton(this, "المتابعة باستخدام Google", "G").apply {
+            setOnClickListener { beginGoogleSignIn() }
+        }
+        page.addView(googleButton)
 
         val emailChoice = actionButton("البريد الإلكتروني", intArrayOf(0xFF7650F5.toInt(), 0xFFB24CEB.toInt()))
         val phoneChoice = actionButton("رقم الهاتف", intArrayOf(0xFF1686F8.toInt(), 0xFF3766E8.toInt()))

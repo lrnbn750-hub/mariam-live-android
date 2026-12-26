@@ -171,7 +171,7 @@ class ProfileActivity : Activity() {
         }
         scroll.addView(page, ViewGroup.LayoutParams(-1, -2))
 
-        // Keep the same bottom navigation visible on both Home and Profile.
+        // Shared BAK LIVE bottom navigation, matching the home screen.
         val root = FrameLayout(this)
         root.addView(scroll, FrameLayout.LayoutParams(-1, -1))
         val navWrap = FrameLayout(this).apply {
@@ -179,89 +179,71 @@ class ProfileActivity : Activity() {
             clipChildren = false
             clipToPadding = false
         }
+        val navActive = Color.rgb(31, 36, 48)
+        val navInactive = Color.rgb(176, 180, 192)
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             gravity = Gravity.CENTER
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.WHITE, Color.WHITE)).apply {
-                cornerRadii = floatArrayOf(dp(24f).toFloat(), dp(24f).toFloat(), dp(24f).toFloat(), dp(24f).toFloat(), 0f, 0f, 0f, 0f)
-                setStroke(dp(1f), Color.rgb(235, 238, 236))
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                val r = dp(22f).toFloat()
+                cornerRadii = floatArrayOf(r,r,r,r,0f,0f,0f,0f)
             }
-            setPadding(dp(6f), dp(4f), dp(6f), 0)
-            elevation = dp(8f).toFloat()
+            elevation = dp(18f).toFloat()
+            setPadding(dp(6f), dp(8f), dp(6f), dp(6f))
         }
-        fun navItem(kind: String, title: String, selected: Boolean, action: () -> Unit) =
-            FrameLayout(this).apply {
+        val navItems = listOf(1 to "الغرف", 2 to "استكشاف", 5 to "بث مباشر", 3 to "دردشة", 4 to "أنا")
+        val navIcons = mutableListOf<NavIconView>()
+        val navLabels = mutableListOf<TextView>()
+        fun selectProfileNav(index: Int) {
+            navIcons.forEachIndexed { i, icon -> icon.update(if (i == index) navActive else navInactive, i == index) }
+            navLabels.forEachIndexed { i, label ->
+                label.setTextColor(if (i == index) navActive else navInactive)
+                label.typeface = if (i == index) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            }
+        }
+        navItems.forEachIndexed { index, navItem ->
+            val iconType = navItem.first
+            val title = navItem.second
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(0, dp(4f), 0, dp(2f))
                 isClickable = true
                 isFocusable = true
-                contentDescription = title
-                val column = LinearLayout(this@ProfileActivity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    gravity = Gravity.CENTER
-                    addView(HomeActivity.NavIcon(this@ProfileActivity, kind, selected),
-                        LinearLayout.LayoutParams(dp(28f), dp(28f)))
-                    addView(TextView(this@ProfileActivity).apply {
-                        text = title
-                        textSize = 11.5f
-                        gravity = Gravity.CENTER
-                        setSingleLine(true)
-                        setTextColor(if (selected) Color.rgb(25, 125, 72) else Color.rgb(110, 118, 114))
-                        typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                    }, LinearLayout.LayoutParams(-1, dp(18f)))
+            }
+            val iconBox = FrameLayout(this)
+            val icon = NavIconView(this, iconType)
+            navIcons.add(icon)
+            iconBox.addView(icon, FrameLayout.LayoutParams(dp(27f), dp(27f), Gravity.CENTER))
+            item.addView(iconBox, LinearLayout.LayoutParams(dp(40f), dp(34f)))
+            if (iconType == 5) iconBox.translationY = dp(3f).toFloat()
+            val caption = TextView(this).apply {
+                text = title; textSize = 11f; gravity = Gravity.CENTER
+                setTextColor(navInactive)
+            }
+            navLabels.add(caption)
+            item.addView(caption)
+            item.setOnClickListener {
+                when (iconType) {
+                    1 -> { startActivity(Intent(this, HomeActivity::class.java)); finish() }
+                    2 -> { startActivity(Intent(this, HomeActivity::class.java).putExtra("open_discover", true)); finish() }
+                    5 -> { startActivity(Intent(this, RoomSetupActivity::class.java)); finish() }
+                    3 -> { startActivity(Intent(this, MessagesActivity::class.java)); finish() }
+                    4 -> selectProfileNav(4)
                 }
-                addView(column, FrameLayout.LayoutParams(-1, -1))
-                setOnClickListener { action() }
             }
-        bar.addView(navItem("home", "الرئيسية", false) {
-            startActivity(Intent(this@ProfileActivity, HomeActivity::class.java))
-            finish()
-        }, LinearLayout.LayoutParams(0, -1, 1f))
-        bar.addView(navItem("discover", "اكتشف", false) {
-            startActivity(Intent(this@ProfileActivity, HomeActivity::class.java).putExtra("open_discover", true))
-            finish()
-        }, LinearLayout.LayoutParams(0, -1, 1f))
-        val createSlot = FrameLayout(this).apply { elevation = dp(14f).toFloat(); clipChildren = false; clipToPadding = false }
-        val halo = View(this).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(0x3335B77A)
-            }
+            bar.addView(item, LinearLayout.LayoutParams(0, -2, 1f))
         }
-        createSlot.addView(halo, FrameLayout.LayoutParams(dp(54f), dp(54f), Gravity.CENTER))
-        val createButton = HomeActivity.CreateRoomButton(this).apply {
-            contentDescription = "إنشاء غرفة"
-            isClickable = true
-            elevation = dp(16f).toFloat()
-            setOnClickListener { startActivity(Intent(this@ProfileActivity, RoomSetupActivity::class.java)) }
-        }
-        createSlot.addView(createButton, FrameLayout.LayoutParams(dp(62f), dp(62f), Gravity.CENTER))
-        android.animation.ObjectAnimator.ofFloat(createButton, View.SCALE_X, 1f, 1.02f).apply {
-            duration = 1100; repeatCount = android.animation.ValueAnimator.INFINITE
-            repeatMode = android.animation.ValueAnimator.REVERSE; start()
-        }
-        android.animation.ObjectAnimator.ofFloat(createButton, View.SCALE_Y, 1f, 1.02f).apply {
-            duration = 1100; repeatCount = android.animation.ValueAnimator.INFINITE
-            repeatMode = android.animation.ValueAnimator.REVERSE; start()
-        }
-        android.animation.ObjectAnimator.ofFloat(halo, View.ALPHA, 0.5f, 1f).apply {
-            duration = 1100; repeatCount = android.animation.ValueAnimator.INFINITE
-            repeatMode = android.animation.ValueAnimator.REVERSE; start()
-        }
-        bar.addView(View(this), LinearLayout.LayoutParams(0, -1, 1.25f))
-        bar.addView(navItem("messages", "رسائلي", false) {
-            startActivity(Intent(this@ProfileActivity, MessagesActivity::class.java))
-        }, LinearLayout.LayoutParams(0, -1, 1f))
-        bar.addView(navItem("profile", "حسابي", true) {}, LinearLayout.LayoutParams(0, -1, 1f))
-        navWrap.addView(bar, FrameLayout.LayoutParams(-1, dp(59f), Gravity.BOTTOM))
-        navWrap.addView(createSlot, FrameLayout.LayoutParams(dp(62f), dp(62f), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(5f) })
-        root.addView(navWrap, FrameLayout.LayoutParams(-1, dp(78f), Gravity.BOTTOM))
+        selectProfileNav(4)
+        navWrap.addView(bar, FrameLayout.LayoutParams(-1, dp(70f), Gravity.BOTTOM))
+        root.addView(navWrap, FrameLayout.LayoutParams(-1, dp(72f), Gravity.BOTTOM))
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(navWrap) { view, insets ->
             val bottomInset = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars()).bottom
-            view.layoutParams = view.layoutParams.apply { height = dp(78f) + bottomInset }
-            bar.layoutParams = bar.layoutParams.apply { height = dp(59f) + bottomInset }
-            bar.setPadding(dp(5f), dp(2f), dp(5f), bottomInset)
-            page.setPadding(0, 0, 0, dp(116f) + bottomInset)
+            view.layoutParams = view.layoutParams.apply { height = dp(88f) + bottomInset }
+            bar.translationY = -bottomInset.toFloat()
+            page.setPadding(0, 0, 0, dp(102f) + bottomInset)
             insets
         }
         setContentView(root)
@@ -335,6 +317,39 @@ class ProfileActivity : Activity() {
             last = true
         ) { openAction("svip") }
         body.addView(svipCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12f) })
+
+        // ---- Games entry: directly below SVIP membership -------------------------------
+        val gamesCard = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            gravity = Gravity.CENTER_VERTICAL
+            background = cardBackground(22f)
+            elevation = dp(2f).toFloat()
+            isClickable = true
+            isFocusable = true
+            setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
+            setOnClickListener {
+                if (isOwnProfile) startActivity(Intent(this@ProfileActivity, GreedyGameActivity::class.java))
+            }
+        }
+        val gamesIcon = TextView(this).apply {
+            text = "🎮"
+            textSize = 25f
+            gravity = Gravity.CENTER
+            background = rounded(Color.rgb(235, 247, 255), 14f, Color.rgb(207, 228, 245))
+        }
+        gamesCard.addView(gamesIcon, LinearLayout.LayoutParams(dp(54f), dp(54f)))
+        val gamesLabels = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12f), 0, 0, 0)
+        }
+        gamesLabels.addView(text("الألعاب", 16f, ink, true))
+        gamesLabels.addView(text("لعبة Greedy • لعبة الخضار", 12f, muted, false))
+        gamesCard.addView(gamesLabels, LinearLayout.LayoutParams(0, -2, 1f))
+        gamesCard.addView(text("‹", 27f, muted, true))
+        gamesCard.pressable()
+        body.addView(gamesCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10f) })
         // ---- Shortcuts: family, store, my look, agency, host -------------------------------
         val shortcutCard = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -379,6 +394,7 @@ class ProfileActivity : Activity() {
             clipToOutline = true
         }
         serviceRow(services, "المساعدة والدعم", R.drawable.ic_profile_help_color, rounded(Color.rgb(226, 247, 243), 14f, Color.TRANSPARENT), dp(8f)) { openAction("help") }
+        serviceRow(services, "سياسة سلامة الأطفال", R.drawable.ic_profile_security_color, rounded(Color.rgb(232, 247, 237), 14f, Color.TRANSPARENT), dp(8f)) { openAction("child_safety") }
         serviceRow(services, "سياسة الخصوصية", R.drawable.ic_profile_security_color, rounded(Color.rgb(230, 242, 255), 14f, Color.TRANSPARENT), dp(8f)) { openAction("privacy") }
         serviceRow(
             services,
@@ -802,7 +818,7 @@ class ProfileActivity : Activity() {
         item("الإشعارات مغلقة", ink) {
             Toast.makeText(this, "الإشعارات غير مربوطة بعد", Toast.LENGTH_SHORT).show()
         }
-        item("إبلاغ", ink) { Toast.makeText(this, "الإبلاغ سيُربط بنظام البلاغات", Toast.LENGTH_SHORT).show() }
+        item("إبلاغ عن إساءة أو استغلال طفل", ink) { showChildSafetyReportDialog() }
         item("حظر", Color.RED) {
             android.app.AlertDialog.Builder(this).setMessage("هل تريد حظر هذا المستخدم؟")
                 .setNegativeButton("إلغاء", null)
@@ -820,6 +836,81 @@ class ProfileActivity : Activity() {
             setDimAmount(0.45f)
         }
         dialog.show()
+    }
+
+    private fun showChildSafetyReportDialog() {
+        if (userId.isBlank() || userId == "null") {
+            Toast.makeText(this, "تعذر تحديد الحساب المُبلّغ عنه", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val token = getSharedPreferences("MariamLive", MODE_PRIVATE).getString("token", null)
+        if (token.isNullOrBlank()) {
+            Toast.makeText(this, "يرجى تسجيل الدخول أولاً", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val details = EditText(this).apply {
+            hint = "اشرح سبب البلاغ دون إرفاق صور أو مقاطع مخالفة"
+            minLines = 3
+            maxLines = 5
+            setTextColor(ink)
+            setHintTextColor(muted)
+        }
+        val reportDialog = android.app.AlertDialog.Builder(this)
+            .setTitle("بلاغ سلامة طفل")
+            .setMessage("أرسل بلاغاً عن اشتباه بالاستغلال أو الإساءة إلى طفل. لا تُنزّل أو تُرسل أي صور أو مقاطع غير قانونية.")
+            .setView(details)
+            .setNegativeButton("إلغاء", null)
+            .setPositiveButton("إرسال البلاغ", null)
+            .create()
+
+        reportDialog.setOnShowListener {
+            reportDialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val note = details.text.toString().trim()
+                if (note.length < 5) {
+                    details.error = "يرجى كتابة تفاصيل كافية (5 أحرف على الأقل)"
+                    return@setOnClickListener
+                }
+                val submit = reportDialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
+                submit.isEnabled = false
+                executor.execute {
+                    try {
+                        val profileResponse = AuthApi.get("/api/users/$userId", token)
+                        if (profileResponse.status !in 200..299) {
+                            throw Exception(profileResponse.body.optString("error", "تعذر التحقق من الحساب"))
+                        }
+                        val profile = profileResponse.body.optJSONObject("user") ?: profileResponse.body
+                        val canonicalUserId = sequenceOf("id", "user_id", "uuid")
+                            .map { profile.optString(it) }
+                            .firstOrNull {
+                                it.matches(Regex("(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"))
+                            } ?: throw Exception("تعذر تحديد المعرّف الداخلي للحساب")
+                        val payload = JSONObject()
+                            .put("reportedUserId", canonicalUserId)
+                            .put("reason", "child_safety")
+                            .put("details", note)
+                        val response = AuthApi.post("/api/reports", payload, token)
+                        if (response.status !in 200..299) {
+                            throw Exception(response.body.optString("error", "تعذر إرسال البلاغ"))
+                        }
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) {
+                                reportDialog.dismiss()
+                                Toast.makeText(this, "تم إرسال بلاغ سلامة الطفل بنجاح", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    } catch (e: Exception) {
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) {
+                                submit.isEnabled = true
+                                Toast.makeText(this, e.message ?: "تعذر إرسال البلاغ", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        reportDialog.show()
     }
 
     // ------------------------------------------------------------------ data (unchanged logic)
@@ -1104,6 +1195,7 @@ class ProfileActivity : Activity() {
         when (action) {
             "settings" -> startActivity(Intent(this, AccountSecurityActivity::class.java))
             "privacy" -> startActivity(Intent(this, LegalActivity::class.java).putExtra("legal_page", "privacy"))
+            "child_safety" -> startActivity(Intent(this, LegalActivity::class.java).putExtra("legal_page", "child_safety"))
             "music" -> Toast.makeText(this, "الموسيقى", Toast.LENGTH_SHORT).show()
             "level" -> startActivity(Intent(this, LevelActivity::class.java))
             "diamonds", "coins" -> startActivity(Intent(this, WalletActivity::class.java))

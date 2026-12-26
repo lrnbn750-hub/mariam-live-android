@@ -12,7 +12,20 @@
           "package_name": "com.bak.live"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "329416265885-055g6jki6kutsgjonno46s6ndntu33le.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.bak.live",
+            "certificate_hash": "aa139ce0bdab7469aad4b0e27e2f4a76cf112daa"
+          }
+        },
+        {
+          "client_id": "329416265885-jsearh4thehbpgq7jt8rrkut59vsdjij.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyAegUVs91UUs57RKdEz0Q8NU2qvNp5b-rY"
@@ -20,7 +33,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "329416265885-jsearh4thehbpgq7jt8rrkut59vsdjij.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }

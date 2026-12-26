@@ -207,9 +207,6 @@ object AuthUi {
             layoutParams = LinearLayout.LayoutParams(-1, dp(activity, 50)).apply {
                 topMargin = dp(activity, 9)
             }
-            setOnClickListener {
-                android.widget.Toast.makeText(activity, "قريباً في BAK LIVE ✨", android.widget.Toast.LENGTH_SHORT).show()
-            }
         }
 
     fun socialDivider(activity: Activity): TextView =

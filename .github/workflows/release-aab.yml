@@ -6,6 +6,7 @@ on:
     branches:
       - feature/bak-live-camera-modes-on-build465
       - feature/public-live-beauty-gpu-pipeline
+      - fix/child-safety-play-review-2026-12-18
 
 permissions:
   contents: read
@@ -70,3 +71,5 @@ jobs:
           path: app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
           retention-days: 14
+
+# Release workflow: build BAK LIVE 2.4.5 (versionCode 11).

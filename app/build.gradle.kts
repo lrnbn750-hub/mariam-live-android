@@ -14,8 +14,8 @@ android {
         applicationId = "com.bak.live"
         minSdk = 24
         targetSdk = 36
-        versionCode = 9
-        versionName = "2.4.3"
+        versionCode = 11
+        versionName = "2.4.5"
     }
 
     signingConfigs {
@@ -54,6 +54,8 @@ android {
 dependencies {
     implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
     implementation("com.google.firebase:firebase-messaging")
+    implementation("com.google.firebase:firebase-auth")
+    implementation("com.google.android.gms:play-services-auth:21.3.0")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.camera:camera-camera2:1.4.1")
     implementation("androidx.camera:camera-lifecycle:1.4.1")

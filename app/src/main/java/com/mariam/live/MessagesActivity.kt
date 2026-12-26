@@ -9,8 +9,11 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
+import android.view.WindowInsets
 import android.view.View
 import android.widget.*
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -38,8 +41,12 @@ class MessagesActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = Color.WHITE
-        window.navigationBarColor = Color.WHITE
+        window.navigationBarColor = Color.TRANSPARENT
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.navigationBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -77,14 +84,82 @@ class MessagesActivity : Activity() {
         }
         root.addView(status, LinearLayout.LayoutParams(-1, dp(38)))
 
-        val scroll = ScrollView(this).apply { clipToPadding = false }
+        val scroll = ScrollView(this).apply {
+            clipToPadding = false
+            setPadding(0, 0, 0, dp(82))
+        }
         list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
         scroll.addView(list)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        setContentView(root)
+
+        // Keep the app's own bottom navigation; hide only Android's system navigation bar on this screen.
+        val screen = FrameLayout(this)
+        screen.addView(root, FrameLayout.LayoutParams(-1, -1))
+        val nav = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                val r = dp(22).toFloat()
+                cornerRadii = floatArrayOf(r,r,r,r,0f,0f,0f,0f)
+            }
+            elevation = dp(18).toFloat()
+            setPadding(dp(6), dp(4), dp(6), dp(3))
+        }
+        val navItems = listOf(1 to "الغرف", 2 to "استكشاف", 5 to "بث مباشر", 3 to "دردشة", 4 to "أنا")
+        val navIcons = mutableListOf<NavIconView>()
+        val navLabels = mutableListOf<TextView>()
+        navItems.forEachIndexed { index, item ->
+            val cell = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(0, dp(4), 0, dp(2))
+            }
+            val iconBox = FrameLayout(this)
+            val icon = NavIconView(this, item.first)
+            navIcons.add(icon)
+            iconBox.addView(icon, FrameLayout.LayoutParams(dp(27), dp(27), Gravity.CENTER))
+            cell.addView(iconBox, LinearLayout.LayoutParams(dp(40), dp(34)))
+            if (item.first == 5) iconBox.translationY = dp(3).toFloat()
+            val caption = TextView(this).apply {
+                text = item.second
+                textSize = 11f
+                gravity = Gravity.CENTER
+                setTextColor(if (item.first == 3) Color.rgb(31,36,48) else Color.rgb(176,180,192))
+                typeface = if (item.first == 3) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            }
+            navLabels.add(caption)
+            cell.addView(caption)
+            cell.setOnClickListener {
+                when (item.first) {
+                    1 -> { startActivity(Intent(this@MessagesActivity, HomeActivity::class.java)); finish() }
+                    2 -> { startActivity(Intent(this@MessagesActivity, HomeActivity::class.java).putExtra("open_discover", true)); finish() }
+                    5 -> { startActivity(Intent(this@MessagesActivity, RoomSetupActivity::class.java)); finish() }
+                    4 -> { startActivity(Intent(this@MessagesActivity, ProfileActivity::class.java)); finish() }
+                    3 -> { }
+                }
+            }
+            nav.addView(cell, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        navIcons.forEachIndexed { i, icon -> icon.update(if (i == 3) Color.rgb(31,36,48) else Color.rgb(176,180,192), i == 3) }
+        val navWrap = FrameLayout(this).apply { clipChildren = false; clipToPadding = false }
+        navWrap.addView(nav, FrameLayout.LayoutParams(-1, dp(70), Gravity.BOTTOM))
+        screen.addView(navWrap, FrameLayout.LayoutParams(-1, dp(72), Gravity.BOTTOM))
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(screen) { _, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            root.setPadding(dp(16), bars.top + dp(12), dp(16), dp(12))
+            navWrap.translationY = -bars.bottom.toFloat()
+            insets
+        }
+        setContentView(screen)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.navigationBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
         loadConversations()
     }
 
