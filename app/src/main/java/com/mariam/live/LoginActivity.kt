@@ -191,10 +191,7 @@ class LoginActivity : Activity() {
         }
         page.addView(googleButton)
 
-        val emailChoice = actionButton("البريد الإلكتروني", intArrayOf(0xFF7650F5.toInt(), 0xFFB24CEB.toInt()))
-        val phoneChoice = actionButton("رقم الهاتف", intArrayOf(0xFF1686F8.toInt(), 0xFF3766E8.toInt()))
-        page.addView(emailChoice)
-        page.addView(phoneChoice)
+        // Phone login is the only password-based login method.
 
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -258,11 +255,8 @@ class LoginActivity : Activity() {
             phone.visibility = if (phoneMode) View.VISIBLE else View.GONE
             message.visibility = View.GONE
             form.visibility = View.VISIBLE
-            emailChoice.visibility = View.GONE
-            phoneChoice.visibility = View.GONE
         }
-        emailChoice.setOnClickListener { choose(false) }
-        phoneChoice.setOnClickListener { choose(true) }
+        choose(true)
 
         submit.setOnClickListener {
             val id = if (usePhone) phone.text.toString().trim().replace(" ", "").replace("-", "")
@@ -335,7 +329,7 @@ class LoginActivity : Activity() {
             setTextColor(Color.WHITE)
             setOnClickListener {
                 startActivity(Intent(this@LoginActivity, RegisterActivity::class.java).apply {
-                    putExtra("registration_mode", if (usePhone) "phone" else "email")
+                    putExtra("registration_mode", "phone")
                 })
             }
         }
