@@ -91,7 +91,7 @@ class LoginActivity : Activity() {
         if (resultCode != Activity.RESULT_OK || data == null) {
             button.isEnabled = true
             button.text = "المتابعة باستخدام Google"
-            AuthUi.showMessage(message, "تم إلغاء تسجيل الدخول باستخدام Google")
+            message.visibility = View.GONE
             return
         }
 
@@ -421,14 +421,9 @@ class LoginActivity : Activity() {
         }
         root.addView(scroll, FrameLayout.LayoutParams(-1, -1))
         // Keep legal links anchored near the bottom, matching the reference login screen.
-        root.addView(legalLinks, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-        ).apply {
-            leftMargin = AuthUi.dp(this@LoginActivity, 26)
-            rightMargin = AuthUi.dp(this@LoginActivity, 26)
-            bottomMargin = AuthUi.dp(this@LoginActivity, 30)
+        page.addView(legalLinks, LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = AuthUi.dp(this@LoginActivity, 10)
+            bottomMargin = AuthUi.dp(this@LoginActivity, 18)
         })
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = 0xFF17152B.toInt()
