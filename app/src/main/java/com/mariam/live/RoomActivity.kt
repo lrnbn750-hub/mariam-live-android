@@ -1793,12 +1793,19 @@ class RoomActivity : Activity() {
      val sender=item.optString("display_name").ifBlank{item.optString("username","مستخدم")}
      val body=item.optString("message")
      val mine=item.optString("user_id")==currentUserId
-     // Read level when the chat API supplies it, including nested user payloads.
+     // Resolve the highest valid account level across message, nested sender and room-member data.
+     // Some chat payloads carry a stale room level (1) while the user's actual account level is 100.
      val senderUser=item.optJSONObject("user")?:item.optJSONObject("sender")
      val senderId=item.optString("user_id").ifBlank { item.optString("sender_id").ifBlank { senderUser?.optString("id").orEmpty() } }
-     val senderLevel=if(senderId.isNotBlank() && senderId==currentUserId) currentUserLevel
-      else (if(item.has("level"))item.optInt("level",1) else
-       if(item.has("user_level"))item.optInt("user_level",1) else senderUser?.optInt("level",1)?:1).coerceIn(1,100)
+     fun readAccountLevel(source:JSONObject?):Int{
+      if(source==null)return 0
+      val candidates=listOf("level","user_level","userLevel","account_level","accountLevel")
+       .mapNotNull{key->if(source.has(key) && !source.isNull(key))source.optInt(key,0).takeIf{it in 1..100}else null}
+      return candidates.maxOrNull()?:0
+     }
+     val senderLevel=if(senderId.isNotBlank() && senderId==currentUserId) currentUserLevel.coerceIn(1,100)
+      else listOf(readAccountLevel(item),readAccountLevel(senderUser),readAccountLevel(item.optJSONObject("profile")),readAccountLevel(memberJson(senderId)))
+       .maxOrNull()?.takeIf{it>0}?.coerceIn(1,100)?:1
      val senderSvipLevel=(if(item.has("svip_level"))item.optInt("svip_level",0) else senderUser?.optInt("svip_level",0)?:0)
       .coerceIn(0,7).takeIf{it>0} ?: (svipLevelsByUser[senderId]?:0)
      val isMaxLevel=senderLevel>=100
