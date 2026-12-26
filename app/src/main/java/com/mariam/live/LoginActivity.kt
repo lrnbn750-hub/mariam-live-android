@@ -24,6 +24,7 @@ import android.widget.*
 import org.json.JSONObject
 import java.util.concurrent.Executors
 
+// Authentication UI: Google sign-in plus phone-number/password login.
 class LoginActivity : Activity() {
     private val executor = Executors.newSingleThreadExecutor()
     private var loginPlayer: MediaPlayer? = null
