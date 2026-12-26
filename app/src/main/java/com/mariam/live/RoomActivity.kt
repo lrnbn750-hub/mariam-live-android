@@ -4552,7 +4552,7 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
    background=GradientDrawable().apply{
     setColor(Color.TRANSPARENT)
     cornerRadius=dp(10).toFloat()
-    setStroke(dp(1),Color.argb(90,levelColors[3]))
+    setStroke(dp(1),levelColors[3])
    }
    if(roomLevelOverride!=null)contentDescription="مستوى الغرفة $level"
   }
