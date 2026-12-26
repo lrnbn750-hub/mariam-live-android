@@ -88,16 +88,25 @@ class LoginActivity : Activity() {
         if (requestCode != googleRequestCode) return
         val button = googleButton ?: return
         val message = googleMessage ?: return
-        if (resultCode != Activity.RESULT_OK || data == null) {
+        if (data == null) {
             button.isEnabled = true
             button.text = "المتابعة باستخدام Google"
-            AuthUi.showMessage(message, "تم إلغاء تسجيل الدخول باستخدام Google")
+            AuthUi.showMessage(message, "لم تُرجع Google نتيجة اختيار الحساب (resultCode=$resultCode).")
             return
         }
 
         try {
+            // Read the Google task result even when Android reports RESULT_CANCELED.
+            // Google places the real ApiException (for example DEVELOPER_ERROR) in this Intent.
             val account = GoogleSignIn.getSignedInAccountFromIntent(data).getResult(ApiException::class.java)
-            val credential = GoogleAuthProvider.getCredential(account.idToken, null)
+            val googleIdToken = account.idToken
+            if (googleIdToken.isNullOrBlank()) {
+                button.isEnabled = true
+                button.text = "المتابعة باستخدام Google"
+                AuthUi.showMessage(message, "اختار Google الحساب لكن لم يُرجع رمز الدخول. تحقق من Web Client ID وإعداد OAuth.")
+                return
+            }
+            val credential = GoogleAuthProvider.getCredential(googleIdToken, null)
             firebaseAuth.signInWithCredential(credential).addOnCompleteListener(this) { task ->
                 if (!task.isSuccessful) {
                     button.isEnabled = true
@@ -152,7 +161,11 @@ class LoginActivity : Activity() {
         } catch (error: Exception) {
             button.isEnabled = true
             button.text = "المتابعة باستخدام Google"
-            val text = if (error is ApiException) "فشل اختيار حساب Google (رمز " + error.statusCode + ")" else "تعذر إكمال تسجيل Google"
+            val text = if (error is ApiException) {
+                "فشل Google: statusCode=" + error.statusCode + "، " + (error.statusMessage ?: "بدون تفاصيل")
+            } else {
+                "تعذر إكمال تسجيل Google: " + (error.localizedMessage ?: "خطأ غير معروف")
+            }
             AuthUi.showMessage(message, text)
         }
     }
