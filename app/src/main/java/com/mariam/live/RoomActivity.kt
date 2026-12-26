@@ -4300,15 +4300,12 @@ private fun memberLevelColors(level:Int):IntArray = when(level){
    ?:familyObject?.optString("name")?.takeIf{it.isNotBlank()&&it!="null"}
    ?:familyObject?.optString("family_name")?.takeIf{it.isNotBlank()&&it!="null"}
   // level: plain "Lv.N" followed by a small gem emblem (as in the reference)
+  // Compact plain level text only; remove the decorative yellow gem completely.
   infoRow("مستوى الغرفة",true,false){box->
-   box.addView(label("Lv.$level",22f,Color.rgb(40,40,46)).apply{gravity=Gravity.CENTER_VERTICAL;includeFontPadding=false},
-    LinearLayout.LayoutParams(-2,-2).apply{marginEnd=dp(6)})
-   box.addView(TextView(this).apply{
-    text="◆";textSize=11f;gravity=Gravity.CENTER;setTextColor(Color.WHITE)
-    background=GradientDrawable(GradientDrawable.Orientation.TL_BR,
-     intArrayOf(Color.rgb(255,214,110),Color.rgb(240,150,50))).apply{shape=GradientDrawable.OVAL;setStroke(dp(3),Color.rgb(140,200,240))}
-    contentDescription="مستوى الغرفة $level"
-   },LinearLayout.LayoutParams(dp(32),dp(32)))
+   box.addView(label("Lv.$level",18f,Color.rgb(40,40,46)).apply{
+    gravity=Gravity.CENTER_VERTICAL
+    includeFontPadding=false
+   },LinearLayout.LayoutParams(-2,-2))
   }
   infoRow("العائلة",true,true){box->
    plainValue(box,family ?: "غير منضم إلى عائلة")
