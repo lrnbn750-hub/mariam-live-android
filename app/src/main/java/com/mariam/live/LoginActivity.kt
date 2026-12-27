@@ -7,6 +7,9 @@ import com.google.android.gms.common.api.ApiException
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.GoogleAuthProvider
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Paint
+import android.graphics.drawable.RippleDrawable
 import android.graphics.Color
 import android.graphics.SurfaceTexture
 import android.graphics.Typeface
@@ -16,6 +19,9 @@ import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Bundle
 import android.text.InputType
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.Surface
 import android.view.TextureView
@@ -170,104 +176,124 @@ class LoginActivity : Activity() {
         }
     }
 
+    private fun px(value: Int) = AuthUi.dp(this, value)
+
+    private fun label(value: CharSequence, size: Float, color: Int, bold: Boolean = false) =
+        TextView(this).apply {
+            text = value
+            textSize = size
+            setTextColor(color)
+            gravity = Gravity.CENTER
+            if (bold) typeface = Typeface.DEFAULT_BOLD
+        }
+
+    private fun pill(color: Int, radius: Int) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = px(radius).toFloat()
+    }
+
+    private fun wrap(top: Int = 0) =
+        LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(top) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        actionBar?.hide()
 
-        window.statusBarColor = Color.WHITE
-        window.navigationBarColor = Color.WHITE
+        val ink = 0xFF1C1B29.toInt()
+        val muted = 0xFF777A8C.toInt()
+        val violet = 0xFF6C5CE7.toInt()
+        val soft = 0xFFF3F1FF.toInt()
+        val white = Color.WHITE
+
+        window.statusBarColor = soft
+        window.navigationBarColor = white
         window.decorView.systemUiVisibility =
             View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
-
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setBackgroundColor(Color.WHITE)
-            setPadding(
-                AuthUi.dp(this@LoginActivity, 28),
-                AuthUi.dp(this@LoginActivity, 24),
-                AuthUi.dp(this@LoginActivity, 28),
-                AuthUi.dp(this@LoginActivity, 24)
-            )
-        }
 
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(px(28), px(32), px(28), px(20))
         }
 
-        val brand = AuthUi.brand(this, "تواصل مع أصدقائك أينما كنت")
-        if (brand is LinearLayout && brand.childCount >= 3) {
-            (brand.getChildAt(1) as? TextView)?.setTextColor(0xFF171923.toInt())
-            (brand.getChildAt(2) as? TextView)?.setTextColor(0xFF737887.toInt())
-        }
-        page.addView(brand, LinearLayout.LayoutParams(-1, AuthUi.dp(this, 190)).apply {
-            bottomMargin = AuthUi.dp(this@LoginActivity, 28)
-        })
+        fun space(weight: Float) =
+            page.addView(View(this), LinearLayout.LayoutParams(1, 0, weight))
 
-        val heading = TextView(this).apply {
-            text = "مرحباً بك في BAK LIVE"
-            textSize = 22f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            setTextColor(0xFF171923.toInt())
-        }
-        page.addView(heading, LinearLayout.LayoutParams(-1, -2).apply {
-            bottomMargin = AuthUi.dp(this@LoginActivity, 8)
-        })
+        space(1f)
 
-        val subtitle = TextView(this).apply {
-            text = "سجّل الدخول بأمان باستخدام حساب Google"
-            textSize = 14f
-            gravity = Gravity.CENTER
-            setTextColor(0xFF737887.toInt())
+        // شارة صغيرة
+        val badge = label("●  بث مباشر", 13f, violet, true).apply {
+            background = pill(white, 50)
+            setPadding(px(16), px(7), px(16), px(7))
         }
-        page.addView(subtitle, LinearLayout.LayoutParams(-1, -2).apply {
-            bottomMargin = AuthUi.dp(this@LoginActivity, 26)
-        })
+        page.addView(badge, LinearLayout.LayoutParams(-2, -2))
 
-        googleMessage = AuthUi.message(this).apply {
-            setTextColor(0xFFB32645.toInt())
+        // اسم التطبيق
+        val name = SpannableString("BAK LIVE").apply {
+            setSpan(ForegroundColorSpan(violet), 4, 8, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
-        page.addView(googleMessage, LinearLayout.LayoutParams(-1, -2).apply {
-            bottomMargin = AuthUi.dp(this@LoginActivity, 8)
-        })
+        val appName = label(name, 46f, ink).apply {
+            typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
+            letterSpacing = 0.03f
+            textDirection = View.TEXT_DIRECTION_LTR
+        }
+        page.addView(appName, wrap(18))
+        page.addView(label("تواصل مع أصدقائك أينما كنت", 15f, muted), wrap(6))
 
-        googleButton = AuthUi.socialButton(this, "المتابعة باستخدام Google", "G").apply {
+        space(1.3f)
+
+        page.addView(label("أهلاً بك", 26f, ink, true), wrap(32))
+        page.addView(label("خطوة واحدة وتكون معنا", 15f, muted), wrap(8))
+
+        googleMessage = AuthUi.message(this).apply { setTextColor(0xFFB32645.toInt()) }
+        page.addView(googleMessage, wrap(16))
+
+        val button = AuthUi.socialButton(this, "المتابعة باستخدام Google", "G").apply {
             textSize = 16f
-            setTextColor(0xFF202124.toInt())
-            background = GradientDrawable().apply {
-                setColor(Color.WHITE)
-                cornerRadius = AuthUi.dp(this@LoginActivity, 16).toFloat()
-                setStroke(AuthUi.dp(this@LoginActivity, 1), 0xFFDADCE0.toInt())
-            }
-            elevation = AuthUi.dp(this@LoginActivity, 2).toFloat()
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(ink)
+            val shape = pill(white, 30).apply { setStroke(px(1), 0xFFE3E1F0.toInt()) }
+            background = RippleDrawable(ColorStateList.valueOf(0x226C5CE7), shape, null)
+            elevation = px(4).toFloat()
             setOnClickListener { beginGoogleSignIn() }
         }
-        page.addView(googleButton, LinearLayout.LayoutParams(-1, AuthUi.dp(this, 58)))
+        googleButton = button
+        page.addView(button, LinearLayout.LayoutParams(-1, px(58)).apply { topMargin = px(12) })
 
-        val privacy = TextView(this).apply {
-            text = "سياسة الخصوصية"
-            textSize = 14f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            setTextColor(0xFF5B45C6.toInt())
-            setPadding(
-                AuthUi.dp(this@LoginActivity, 18),
-                AuthUi.dp(this@LoginActivity, 18),
-                AuthUi.dp(this@LoginActivity, 18),
-                AuthUi.dp(this@LoginActivity, 10)
-            )
+        space(0.7f)
+
+        val privacy = label("سياسة الخصوصية", 13f, muted).apply {
+            paintFlags = paintFlags or Paint.UNDERLINE_TEXT_FLAG
+            setPadding(px(16), px(14), px(16), px(14))
             setOnClickListener {
                 startActivity(Intent(this@LoginActivity, LegalActivity::class.java)
                     .putExtra("legal_page", "privacy"))
             }
         }
-        page.addView(privacy, LinearLayout.LayoutParams(-1, -2).apply {
-            topMargin = AuthUi.dp(this@LoginActivity, 18)
-        })
+        page.addView(privacy, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(16) })
 
-        root.addView(page, LinearLayout.LayoutParams(-1, -2))
-        setContentView(root)
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(soft, white, white)
+            )
+            addView(page)
+        }
+        setContentView(scroll)
+
+        // ظهور سلس للعناصر
+        for (index in 0 until page.childCount) {
+            page.getChildAt(index).apply {
+                alpha = 0f
+                translationY = px(16).toFloat()
+                animate().alpha(1f).translationY(0f)
+                    .setStartDelay(index * 45L)
+                    .setDuration(450L)
+                    .start()
+            }
+        }
     }
 
     override fun onDestroy() {
