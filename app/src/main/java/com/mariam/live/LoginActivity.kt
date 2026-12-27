@@ -9,6 +9,7 @@ import com.google.firebase.auth.GoogleAuthProvider
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Paint
+import android.graphics.Matrix
 import android.graphics.drawable.RippleDrawable
 import android.graphics.Color
 import android.graphics.SurfaceTexture
@@ -25,6 +26,10 @@ import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.Surface
 import android.view.TextureView
+import android.view.SurfaceTexture
+import android.widget.FrameLayout
+import android.view.Surface
+import android.view.TextureView
 import android.view.View
 import android.widget.*
 import org.json.JSONObject
@@ -34,6 +39,7 @@ class LoginActivity : Activity() {
     private val executor = Executors.newSingleThreadExecutor()
     private var loginPlayer: MediaPlayer? = null
     private var loginSurface: Surface? = null
+    private var loginTexture: TextureView? = null
     private var googleMessage: TextView? = null
     private var googleButton: TextView? = null
     private val firebaseAuth: FirebaseAuth by lazy { FirebaseAuth.getInstance() }
@@ -176,6 +182,52 @@ class LoginActivity : Activity() {
         }
     }
 
+    private fun attachLoginVideo(texture: TextureView) {
+        loginTexture = texture
+        texture.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+            override fun onSurfaceTextureAvailable(surfaceTexture: SurfaceTexture, width: Int, height: Int) {
+                val surface = Surface(surfaceTexture)
+                loginSurface = surface
+                try {
+                    loginPlayer = MediaPlayer().apply {
+                        setDataSource(this@LoginActivity, Uri.parse("android.resource://$packageName/${R.raw.mixkit_girl_dancing_in_nightclub_302_hd_ready}"))
+                        setSurface(surface)
+                        isLooping = true
+                        setVolume(0f, 0f)
+                        setOnPreparedListener { player ->
+                            val videoWidth = player.videoWidth.toFloat()
+                            val videoHeight = player.videoHeight.toFloat()
+                            if (videoWidth > 0f && videoHeight > 0f && width > 0 && height > 0) {
+                                val scale = maxOf(width / videoWidth, height / videoHeight)
+                                val scaledWidth = videoWidth * scale
+                                val scaledHeight = videoHeight * scale
+                                val matrix = Matrix().apply {
+                                    setScale(scaledWidth / width, scaledHeight / height, width / 2f, height / 2f)
+                                }
+                                texture.setTransform(matrix)
+                            }
+                            player.start()
+                        }
+                        setOnErrorListener { _, _, _ -> true }
+                        prepareAsync()
+                    }
+                } catch (_: Exception) {
+                    loginPlayer?.release()
+                    loginPlayer = null
+                }
+            }
+            override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {}
+            override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+                loginPlayer?.release()
+                loginPlayer = null
+                loginSurface?.release()
+                loginSurface = null
+                return true
+            }
+            override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
+        }
+    }
+
     private fun px(value: Int) = AuthUi.dp(this, value)
 
     private fun label(value: CharSequence, size: Float, color: Int, bold: Boolean = false) =
@@ -205,10 +257,9 @@ class LoginActivity : Activity() {
         val soft = 0xFFF3F1FF.toInt()
         val white = Color.WHITE
 
-        window.statusBarColor = soft
-        window.navigationBarColor = white
-        window.decorView.systemUiVisibility =
-            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.BLACK
+        window.decorView.systemUiVisibility = 0
 
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -238,13 +289,14 @@ class LoginActivity : Activity() {
             letterSpacing = 0.03f
             textDirection = View.TEXT_DIRECTION_LTR
         }
+        appName.setTextColor(white)
         page.addView(appName, wrap(18))
-        page.addView(label("تواصل مع أصدقائك أينما كنت", 15f, muted), wrap(6))
+        page.addView(label("تواصل مع أصدقائك أينما كنت", 15f, white), wrap(6))
 
         space(1.3f)
 
-        page.addView(label("أهلاً بك", 26f, ink, true), wrap(32))
-        page.addView(label("خطوة واحدة وتكون معنا", 15f, muted), wrap(8))
+        page.addView(label("أهلاً بك", 26f, white, true), wrap(32))
+        page.addView(label("خطوة واحدة وتكون معنا", 15f, white), wrap(8))
 
         googleMessage = AuthUi.message(this).apply { setTextColor(0xFFB32645.toInt()) }
         page.addView(googleMessage, wrap(16))
@@ -263,7 +315,7 @@ class LoginActivity : Activity() {
 
         space(0.7f)
 
-        val privacy = label("سياسة الخصوصية", 13f, muted).apply {
+        val privacy = label("سياسة الخصوصية", 13f, white).apply {
             paintFlags = paintFlags or Paint.UNDERLINE_TEXT_FLAG
             setPadding(px(16), px(14), px(16), px(14))
             setOnClickListener {
@@ -275,13 +327,22 @@ class LoginActivity : Activity() {
 
         val scroll = ScrollView(this).apply {
             isFillViewport = true
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(soft, white, white)
-            )
+            setBackgroundColor(Color.TRANSPARENT)
+            overScrollMode = View.OVER_SCROLL_NEVER
             addView(page)
         }
-        setContentView(scroll)
+
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+        }
+        val video = TextureView(this)
+        root.addView(video, FrameLayout.LayoutParams(-1, -1))
+        root.addView(View(this).apply {
+            setBackgroundColor(0x77000000)
+        }, FrameLayout.LayoutParams(-1, -1))
+        root.addView(scroll, FrameLayout.LayoutParams(-1, -1))
+        setContentView(root)
+        attachLoginVideo(video)
 
         // ظهور سلس للعناصر
         for (index in 0 until page.childCount) {
@@ -298,6 +359,10 @@ class LoginActivity : Activity() {
 
     override fun onDestroy() {
         executor.shutdown()
+        loginPlayer?.release()
+        loginPlayer = null
+        loginSurface?.release()
+        loginSurface = null
         super.onDestroy()
     }
 }
