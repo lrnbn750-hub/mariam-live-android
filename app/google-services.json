@@ -38,6 +38,14 @@
           }
         },
         {
+          "client_id": "329416265885-knhku7ockv69mes5t92oop0dqs317frp.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.bak.live",
+            "certificate_hash": "bd38b18caaff8a09c03f4bdfbadd8d59d95b0926"
+          }
+        },
+        {
           "client_id": "329416265885-jsearh4thehbpgq7jt8rrkut59vsdjij.apps.googleusercontent.com",
           "client_type": 3
         }
