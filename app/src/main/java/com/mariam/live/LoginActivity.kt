@@ -262,20 +262,13 @@ class LoginActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(px(28), px(32), px(28), px(20))
+            setPadding(px(28), px(24), px(28), px(36))
         }
 
         fun space(weight: Float) =
             page.addView(View(this), LinearLayout.LayoutParams(1, 0, weight))
 
         space(1f)
-
-        // شارة صغيرة
-        val badge = label("●  بث مباشر", 13f, violet, true).apply {
-            background = pill(white, 50)
-            setPadding(px(16), px(7), px(16), px(7))
-        }
-        page.addView(badge, LinearLayout.LayoutParams(-2, -2))
 
         // اسم التطبيق
         val name = SpannableString("BAK LIVE").apply {
@@ -292,19 +285,20 @@ class LoginActivity : Activity() {
 
         space(1.3f)
 
-        page.addView(label("أهلاً بك", 26f, white, true), wrap(32))
-        page.addView(label("خطوة واحدة وتكون معنا", 15f, white), wrap(8))
-
         googleMessage = AuthUi.message(this).apply { setTextColor(0xFFB32645.toInt()) }
         page.addView(googleMessage, wrap(16))
 
-        val button = AuthUi.socialButton(this, "المتابعة باستخدام Google", "G").apply {
+        val button = TextView(this).apply {
+            text = "المتابعة باستخدام Google"
+            gravity = Gravity.CENTER
             textSize = 16f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(ink)
             val shape = pill(white, 30).apply { setStroke(px(1), 0xFFE3E1F0.toInt()) }
             background = RippleDrawable(ColorStateList.valueOf(0x226C5CE7), shape, null)
             elevation = px(4).toFloat()
+            isClickable = true
+            isFocusable = true
             setOnClickListener { beginGoogleSignIn() }
         }
         googleButton = button
@@ -320,7 +314,7 @@ class LoginActivity : Activity() {
                     .putExtra("legal_page", "privacy"))
             }
         }
-        page.addView(privacy, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(16) })
+        page.addView(privacy, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(8) })
 
         val scroll = ScrollView(this).apply {
             isFillViewport = true
