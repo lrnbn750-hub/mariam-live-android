@@ -77,6 +77,9 @@ jobs:
           grep -q 'applicationId = "com.bak.live"' app/build.gradle.kts
           grep -q 'android:label="BAK LIVE"' app/src/main/AndroidManifest.xml
 
+      - name: Normalize Android raw resource filename
+        run: mv app/src/main/res/raw/mixkit-girl-dancing-in-nightclub-302-hd-ready.mp4 app/src/main/res/raw/mixkit_girl_dancing_in_nightclub_302_hd_ready.mp4
+
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
 
