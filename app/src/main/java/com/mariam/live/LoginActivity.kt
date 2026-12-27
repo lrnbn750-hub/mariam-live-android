@@ -26,10 +26,7 @@ import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.Surface
 import android.view.TextureView
-import android.view.SurfaceTexture
 import android.widget.FrameLayout
-import android.view.Surface
-import android.view.TextureView
 import android.view.View
 import android.widget.*
 import org.json.JSONObject
