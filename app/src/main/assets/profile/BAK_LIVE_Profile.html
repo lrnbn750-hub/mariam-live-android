@@ -100,7 +100,7 @@ svg{display:block}
 
 /* ---------- services ---------- */
 .svcs{
-  display:grid;grid-template-columns:repeat(4,1fr);gap:18px 4px;margin-top:14px;padding:18px 6px 16px;
+  display:grid;grid-template-columns:repeat(3,1fr);gap:18px 4px;margin-top:14px;padding:18px 6px 16px;
   border:1px solid var(--line);border-radius:22px;background:#fff;
 }
 .sv{display:flex;flex-direction:column;align-items:center;gap:9px;transition:transform .12s}
@@ -112,11 +112,32 @@ svg{display:block}
 .sv .t svg{width:29px;height:29px;fill:none;stroke:var(--c);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .sv .t svg .f{fill:var(--c);fill-opacity:.2;stroke:none}
 .sv span{font-size:12.5px;font-weight:500;color:#3a4152;white-space:nowrap}
-.sv.r2a{grid-column:3}
-.vip .t{background:linear-gradient(145deg,#2a2f42,#14192a);border-color:#3b3524}
-.vip .t svg{stroke:#f1d99a}
-.vip .t svg .f{fill:#f1d99a;fill-opacity:.28}
-.vip span{font-weight:700;color:#8a6a1f}
+
+
+/* ---------- SVIP ---------- */
+.svip{
+  position:relative;overflow:hidden;display:flex;align-items:center;gap:14px;width:100%;margin-top:14px;
+  padding:16px;border-radius:22px;text-align:right;color:#fff;border:1px solid #d9b25a66;
+  background:radial-gradient(120% 140% at 100% 0,#3a2c63 0,#1a1730 48%,#0d101c 100%);
+  box-shadow:0 12px 26px -14px #2a1e5599;transition:transform .12s;
+}
+.svip:active{transform:scale(.98)}
+.svip::after{content:"";position:absolute;top:-40%;bottom:-40%;width:46px;left:-80px;transform:rotate(18deg);
+  background:linear-gradient(90deg,transparent,#fff3,transparent);animation:shine 4.5s ease-in-out infinite;pointer-events:none}
+@keyframes shine{0%,55%{left:-80px}100%{left:115%}}
+.svip .em{flex:0 0 auto;width:58px;height:58px}
+.svip .tx{flex:1;min-width:0}
+.svip b{display:block;font-size:21px;font-weight:700;letter-spacing:1px;color:#f6dfa0;line-height:1.3}
+.svip small{display:block;font-size:12px;color:#c9c6dc}
+.svip .go{flex:0 0 auto;padding:7px 15px;border-radius:14px;font-size:13px;font-weight:700;color:#3a2a05;
+  background:linear-gradient(135deg,#fbe7ac,#d9a93f)}
+
+/* ---------- games ---------- */
+.games{display:grid;grid-template-columns:repeat(4,1fr);gap:16px 6px;padding:16px 8px;border:1px solid var(--line);border-radius:22px}
+.gm{display:flex;flex-direction:column;align-items:center;gap:8px;min-width:0;transition:transform .12s}
+.gm:active{transform:scale(.93)}
+.gm svg{width:64px;height:64px;border-radius:18px;box-shadow:0 10px 16px -9px #12161faa}
+.gm span{font-size:12.5px;font-weight:600;color:#3a4152;white-space:nowrap}
 
 /* ---------- settings list ---------- */
 .sec{margin:26px 4px 10px;font-size:15px;font-weight:700}
@@ -139,8 +160,9 @@ svg{display:block}
 @media (max-width:360px){
   .name{font-size:20px}.av{width:80px;height:80px}
   .st b{font-size:19px}.wc b{font-size:19px}.sv .t{width:52px;height:52px}
+  .gm svg{width:52px;height:52px}.gm span{font-size:11.5px}.svip .go{display:none}
 }
-@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+@media (prefers-reduced-motion:reduce){*,*::after{transition:none!important;animation:none!important}}
 </style>
 </head>
 <body>
@@ -203,14 +225,21 @@ svg{display:block}
     </button>
   </section>
 
+  <button class="svip" data-act="vip" aria-label="عضوية SVIP">
+    <svg class="em" viewBox="0 0 64 64" aria-hidden="true">
+      <defs><linearGradient id="sg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff2c4"/><stop offset=".5" stop-color="#e7bd57"/><stop offset="1" stop-color="#a8761b"/></linearGradient></defs>
+      <path d="M32 3l25 12v22c0 12-11 20-25 24C18 57 7 49 7 37V15z" fill="#14121f" stroke="url(#sg)" stroke-width="3" stroke-linejoin="round"/>
+      <path d="M17 24l8 7 7-13 7 13 8-7-4 19H21z" fill="url(#sg)"/>
+      <path d="M22 48h20" stroke="url(#sg)" stroke-width="3" stroke-linecap="round"/>
+    </svg>
+    <span class="tx"><b>SVIP</b><small>عضوية النخبة ومزاياها</small></span>
+    <span class="go">عرض المزايا</span>
+  </button>
+
   <section class="svcs" aria-label="الخدمات">
     <button class="sv" data-act="family" style="--c:#5b4bdb;--bg-t:#f0eeff">
       <div class="t"><svg viewBox="0 0 24 24"><circle class="f" cx="8" cy="8.500" r="3"/><circle class="f" cx="16.500" cy="9.500" r="2.500"/><circle cx="8" cy="8.500" r="3"/><circle cx="16.500" cy="9.500" r="2.500"/><path d="M2.500 19c0-3.200 2.500-5.200 5.500-5.200s5.500 2 5.500 5.200"/><path d="M14.500 14.300c.6-.2 1.300-.3 2-.3 2.600 0 4.500 1.700 4.500 4.500"/></svg></div>
       <span>العائلة</span>
-    </button>
-    <button class="sv vip" data-act="vip">
-      <div class="t"><svg viewBox="0 0 24 24"><path class="f" d="M3 8l4.500 4L12 5l4.500 7L21 8l-2 11H5z"/><path d="M3 8l4.500 4L12 5l4.500 7L21 8l-2 11H5z"/><path d="M7 21.500h10"/></svg></div>
-      <span>VIP</span>
     </button>
     <button class="sv" data-act="store" style="--c:#e0456b;--bg-t:#fff0f3">
       <div class="t"><svg viewBox="0 0 24 24"><path class="f" d="M5 8h14l-1 12H6z"/><path d="M5 8h14l-1 12H6z"/><path d="M9 8V6.500a3 3 0 016 0V8"/><path d="M9.500 13a2.500 2.500 0 005 0"/></svg></div>
@@ -220,13 +249,49 @@ svg{display:block}
       <div class="t"><svg viewBox="0 0 24 24"><path class="f" d="M8.500 4L3 7l2 4 2-1v10h10V10l2 1 2-4-5.500-3a3.500 3.500 0 01-7 0z"/><path d="M8.500 4L3 7l2 4 2-1v10h10V10l2 1 2-4-5.500-3a3.500 3.500 0 01-7 0z"/></svg></div>
       <span>مظهري</span>
     </button>
-    <button class="sv r2a" data-act="agency" style="--c:#0f9d85;--bg-t:#e6f8f4">
+    <button class="sv" data-act="agency" style="--c:#0f9d85;--bg-t:#e6f8f4">
       <div class="t"><svg viewBox="0 0 24 24"><rect class="f" x="3" y="7" width="18" height="13" rx="3"/><rect x="3" y="7" width="18" height="13" rx="3"/><path d="M9 7V5.500A1.500 1.500 0 0110.500 4h3A1.500 1.500 0 0115 5.500V7M3 13h18"/><path d="M11 13v2.500h2V13"/></svg></div>
       <span>مركز الوكالة</span>
     </button>
     <button class="sv" data-act="host" style="--c:#a04bd8;--bg-t:#f6ecff">
       <div class="t"><svg viewBox="0 0 24 24"><rect class="f" x="9" y="3" width="6" height="11" rx="3"/><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3M9 21h6"/></svg></div>
       <span>مركز المضيف</span>
+    </button>
+  </section>
+
+  <h2 class="sec">الألعاب</h2>
+  <section class="games" aria-label="الألعاب">
+    <button class="gm" data-act="game_ludo">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="lb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8d7cff"/><stop offset="1" stop-color="#3b24a8"/></linearGradient><linearGradient id="lw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#d9e0ee"/></linearGradient><linearGradient id="lg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3b8"/><stop offset="0.5" stop-color="#f4c24a"/><stop offset="1" stop-color="#b77a12"/></linearGradient></defs><rect width="64" height="64" rx="17" fill="url(#lb)"/><path d="M0 17C0 6 6 0 17 0h30c11 0 17 6 17 17v6C44 34 20 34 0 23z" fill="#fff" opacity=".13"/><rect x="1" y="1" width="62" height="62" rx="16" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="1.2"/><ellipse cx="32" cy="55" rx="19" ry="3.5" fill="#000" opacity=".22"/><rect x="10" y="11" width="44" height="44" rx="8" fill="#9aa5c4"/><rect x="10" y="8" width="44" height="44" rx="8" fill="url(#lw)"/><rect x="13" y="11" width="15" height="15" rx="4" fill="#e5484d"/><circle cx="20.5" cy="18.5" r="4.3" fill="#fff"/><circle cx="20.5" cy="18.5" r="2.4" fill="#e5484d"/><rect x="36" y="11" width="15" height="15" rx="4" fill="#22a35a"/><circle cx="43.5" cy="18.5" r="4.3" fill="#fff"/><circle cx="43.5" cy="18.5" r="2.4" fill="#22a35a"/><rect x="13" y="34" width="15" height="15" rx="4" fill="#f5b722"/><circle cx="20.5" cy="41.5" r="4.3" fill="#fff"/><circle cx="20.5" cy="41.5" r="2.4" fill="#f5b722"/><rect x="36" y="34" width="15" height="15" rx="4" fill="#2a7fd4"/><circle cx="43.5" cy="41.5" r="4.3" fill="#fff"/><circle cx="43.5" cy="41.5" r="2.4" fill="#2a7fd4"/><path d="M28.5 26.5h7v7h-7z" fill="url(#lg)"/></svg>
+      <span>لودو</span>
+    </button>
+    <button class="gm" data-act="game_domino">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="db" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4a5c85"/><stop offset="1" stop-color="#0e1424"/></linearGradient><linearGradient id="dw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#d9e0ee"/></linearGradient><linearGradient id="dg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3b8"/><stop offset="0.5" stop-color="#f4c24a"/><stop offset="1" stop-color="#b77a12"/></linearGradient></defs><rect width="64" height="64" rx="17" fill="url(#db)"/><path d="M0 17C0 6 6 0 17 0h30c11 0 17 6 17 17v6C44 34 20 34 0 23z" fill="#fff" opacity=".13"/><rect x="1" y="1" width="62" height="62" rx="16" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="1.2"/><ellipse cx="32" cy="55" rx="19" ry="3.5" fill="#000" opacity=".22"/><g transform="rotate(-16 22 34)"><rect x="11" y="16" width="22" height="42" rx="5" fill="#8d98b5"/><rect x="11" y="13" width="22" height="42" rx="5" fill="url(#dw)"/><path d="M15 34h14" stroke="#b77a12" stroke-width="1.8" stroke-linecap="round"/><circle cx="17" cy="19" r="2.5" fill="#161b27"/><circle cx="27" cy="28" r="2.5" fill="#161b27"/><circle cx="17" cy="40" r="2.5" fill="#161b27"/><circle cx="27" cy="40" r="2.5" fill="#161b27"/><circle cx="17" cy="49" r="2.5" fill="#161b27"/><circle cx="27" cy="49" r="2.5" fill="#161b27"/></g><g transform="rotate(13 42 30)"><rect x="31" y="12" width="22" height="42" rx="5" fill="#8d98b5"/><rect x="31" y="9" width="22" height="42" rx="5" fill="url(#dw)"/><path d="M35 30h14" stroke="#b77a12" stroke-width="1.8" stroke-linecap="round"/><circle cx="37" cy="14" r="2.5" fill="#161b27"/><circle cx="42" cy="19.5" r="2.5" fill="#161b27"/><circle cx="47" cy="25" r="2.5" fill="#161b27"/><circle cx="42" cy="40.5" r="2.5" fill="#161b27"/></g></svg>
+      <span>دومينو</span>
+    </button>
+    <button class="gm" data-act="game_wheel">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="hb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff6f98"/><stop offset="1" stop-color="#9d1248"/></linearGradient><linearGradient id="hw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#d9e0ee"/></linearGradient><linearGradient id="hg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3b8"/><stop offset="0.5" stop-color="#f4c24a"/><stop offset="1" stop-color="#b77a12"/></linearGradient></defs><rect width="64" height="64" rx="17" fill="url(#hb)"/><path d="M0 17C0 6 6 0 17 0h30c11 0 17 6 17 17v6C44 34 20 34 0 23z" fill="#fff" opacity=".13"/><rect x="1" y="1" width="62" height="62" rx="16" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="1.2"/><ellipse cx="32" cy="55" rx="19" ry="3.5" fill="#000" opacity=".22"/><circle cx="32" cy="33" r="24" fill="#8a5a06"/><circle cx="32" cy="31" r="24" fill="url(#hg)"/><path d="M32 31L51.50 31.00A19.5 19.5 0 0 1 45.79 44.79z" fill="#e5484d"/><path d="M32 31L45.79 44.79A19.5 19.5 0 0 1 32.00 50.50z" fill="#fff1c9"/><path d="M32 31L32.00 50.50A19.5 19.5 0 0 1 18.21 44.79z" fill="#7a4ce0"/><path d="M32 31L18.21 44.79A19.5 19.5 0 0 1 12.50 31.00z" fill="#fff1c9"/><path d="M32 31L12.50 31.00A19.5 19.5 0 0 1 18.21 17.21z" fill="#2a7fd4"/><path d="M32 31L18.21 17.21A19.5 19.5 0 0 1 32.00 11.50z" fill="#fff1c9"/><path d="M32 31L32.00 11.50A19.5 19.5 0 0 1 45.79 17.21z" fill="#22a35a"/><path d="M32 31L45.79 17.21A19.5 19.5 0 0 1 51.50 31.00z" fill="#fff1c9"/><circle cx="53.80" cy="31.00" r="1.3" fill="#fff"/><circle cx="47.41" cy="46.41" r="1.3" fill="#fff"/><circle cx="32.00" cy="52.80" r="1.3" fill="#fff"/><circle cx="16.59" cy="46.41" r="1.3" fill="#fff"/><circle cx="10.20" cy="31.00" r="1.3" fill="#fff"/><circle cx="16.59" cy="15.59" r="1.3" fill="#fff"/><circle cx="32.00" cy="9.20" r="1.3" fill="#fff"/><circle cx="47.41" cy="15.59" r="1.3" fill="#fff"/><circle cx="32" cy="31" r="6" fill="url(#hg)"/><circle cx="32" cy="31" r="2.5" fill="#8a5a06"/><path d="M25 4h14l-7 13z" fill="url(#hw)" stroke="#8a5a06" stroke-width="1.2" stroke-linejoin="round"/></svg>
+      <span>عجلة الحظ</span>
+    </button>
+    <button class="gm" data-act="game_cards">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="cb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2fd095"/><stop offset="1" stop-color="#06573f"/></linearGradient><linearGradient id="cw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#d9e0ee"/></linearGradient><linearGradient id="cg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3b8"/><stop offset="0.5" stop-color="#f4c24a"/><stop offset="1" stop-color="#b77a12"/></linearGradient></defs><rect width="64" height="64" rx="17" fill="url(#cb)"/><path d="M0 17C0 6 6 0 17 0h30c11 0 17 6 17 17v6C44 34 20 34 0 23z" fill="#fff" opacity=".13"/><rect x="1" y="1" width="62" height="62" rx="16" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="1.2"/><ellipse cx="32" cy="55" rx="19" ry="3.5" fill="#000" opacity=".22"/><g transform="rotate(-17 24 34)"><rect x="12" y="13" width="25" height="37" rx="5" fill="url(#cw)"/><path d="M24.500 40c-10-7-9-14-4-14 2 0 3.500 1.500 4 3 .5-1.500 2-3 4-3 5 0 6 7-4 14z" fill="#e5484d"/></g><g transform="rotate(10 39 33)"><rect x="24" y="13" width="29" height="40" rx="5" fill="#000" opacity=".18"/><rect x="25" y="11" width="27" height="40" rx="5" fill="url(#cw)" stroke="#c6cde0"/><path d="M38 20c5 7 9 9 9 13.500a5 5 0 01-7.800 4.100l2.300 6.400h-7l2.300-6.400a5 5 0 01-7.800-4.100c0-4.500 4-6.500 9-13.500z" fill="#161b27"/><circle cx="30" cy="16" r="1.8" fill="#161b27"/><circle cx="47" cy="46" r="1.8" fill="#161b27"/></g></svg>
+      <span>الورق</span>
+    </button>
+    <button class="gm" data-act="game_carrom">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="mb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e8b06a"/><stop offset="1" stop-color="#80471b"/></linearGradient><linearGradient id="mw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#d9e0ee"/></linearGradient><linearGradient id="mg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3b8"/><stop offset="0.5" stop-color="#f4c24a"/><stop offset="1" stop-color="#b77a12"/></linearGradient><linearGradient id="mf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe9bd"/><stop offset="1" stop-color="#e9bd78"/></linearGradient></defs><rect width="64" height="64" rx="17" fill="url(#mb)"/><path d="M0 17C0 6 6 0 17 0h30c11 0 17 6 17 17v6C44 34 20 34 0 23z" fill="#fff" opacity=".13"/><rect x="1" y="1" width="62" height="62" rx="16" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="1.2"/><ellipse cx="32" cy="55" rx="19" ry="3.5" fill="#000" opacity=".22"/><rect x="8" y="10" width="48" height="46" rx="8" fill="#4d2a0f"/><rect x="8" y="7" width="48" height="46" rx="8" fill="#8f5524"/><rect x="13" y="12" width="38" height="36" rx="4" fill="url(#mf)"/><circle cx="17" cy="16" r="3.6" fill="#2b1707"/><circle cx="17" cy="44" r="3.6" fill="#2b1707"/><circle cx="47" cy="16" r="3.6" fill="#2b1707"/><circle cx="47" cy="44" r="3.6" fill="#2b1707"/><circle cx="32" cy="30" r="11" fill="none" stroke="#b5452f" stroke-width="1.3"/><circle cx="32" cy="24.3" r="3.8" fill="#c9b894"/><circle cx="32" cy="23" r="3.8" fill="#fff"/><circle cx="32" cy="23" r="1.8" fill="none" stroke="#c9b894" stroke-width=".8"/><circle cx="26" cy="34.8" r="3.8" fill="#000"/><circle cx="26" cy="33.5" r="3.8" fill="#2a2a2e"/><circle cx="26" cy="33.5" r="1.8" fill="none" stroke="#000" stroke-width=".8"/><circle cx="38" cy="34.8" r="3.8" fill="#c9b894"/><circle cx="38" cy="33.5" r="3.8" fill="#fff"/><circle cx="38" cy="33.5" r="1.8" fill="none" stroke="#c9b894" stroke-width=".8"/><circle cx="32" cy="31.3" r="3.8" fill="#9e1f24"/><circle cx="32" cy="30" r="3.8" fill="#e5484d"/><circle cx="32" cy="30" r="1.8" fill="none" stroke="#9e1f24" stroke-width=".8"/></svg>
+      <span>كيرم</span>
+    </button>
+    <button class="gm" data-act="game_race">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="rb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff7a63"/><stop offset="1" stop-color="#a80f22"/></linearGradient><linearGradient id="rw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#d9e0ee"/></linearGradient><linearGradient id="rg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3b8"/><stop offset="0.5" stop-color="#f4c24a"/><stop offset="1" stop-color="#b77a12"/></linearGradient></defs><rect width="64" height="64" rx="17" fill="url(#rb)"/><path d="M0 17C0 6 6 0 17 0h30c11 0 17 6 17 17v6C44 34 20 34 0 23z" fill="#fff" opacity=".13"/><rect x="1" y="1" width="62" height="62" rx="16" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="1.2"/><ellipse cx="32" cy="55" rx="19" ry="3.5" fill="#000" opacity=".22"/><path d="M5 24h13M3 32h9M6 40h8" stroke="#fff" stroke-opacity=".65" stroke-width="2.600" stroke-linecap="round"/><path d="M14 44v-8c0-2 1.500-3.500 3.500-4l8-2 7-9c1-1.300 2.500-2 4-2h8c2 0 3.500 1 4.500 2.700l4.500 8.300 4 2c1.500.8 2.500 2 2.500 4v8c0 1.500-1 2.500-2.500 2.500h-41c-1.500 0-2.500-1-2.500-2.500z" fill="url(#rw)"/><path d="M28 30l6-7.500h5V30zm14-7.500h4c1 0 1.700.4 2.200 1.300L52 30H42z" fill="#24304a"/><path d="M14 39h46v3H14z" fill="url(#rg)"/><path d="M55 34h4v4h-5z" fill="#ffd34d"/><circle cx="26" cy="47" r="7.5" fill="#10141f"/><circle cx="26" cy="47" r="4" fill="url(#rw)"/><circle cx="26" cy="47" r="1.6" fill="#10141f"/><circle cx="49" cy="47" r="7.5" fill="#10141f"/><circle cx="49" cy="47" r="4" fill="url(#rw)"/><circle cx="49" cy="47" r="1.6" fill="#10141f"/></svg>
+      <span>سباق</span>
+    </button>
+    <button class="gm" data-act="game_fishing">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="fb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#52d3f5"/><stop offset="1" stop-color="#0d52a0"/></linearGradient><linearGradient id="fw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#d9e0ee"/></linearGradient><linearGradient id="fg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3b8"/><stop offset="0.5" stop-color="#f4c24a"/><stop offset="1" stop-color="#b77a12"/></linearGradient><linearGradient id="ff" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd36b"/><stop offset="1" stop-color="#f47b20"/></linearGradient></defs><rect width="64" height="64" rx="17" fill="url(#fb)"/><path d="M0 17C0 6 6 0 17 0h30c11 0 17 6 17 17v6C44 34 20 34 0 23z" fill="#fff" opacity=".13"/><rect x="1" y="1" width="62" height="62" rx="16" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="1.2"/><ellipse cx="32" cy="55" rx="19" ry="3.5" fill="#000" opacity=".22"/><path d="M46 35l13-11c-2 7-2 16 0 23z" fill="#e8702a"/><path d="M26 25c4-9 12-10 17-7l-3 10zM28 45c3 6 9 8 13 6l-3-9z" fill="#e8702a"/><path d="M8 35c6-10 14-14 22-13s14 6 18 13c-4 7-10 12-18 13s-16-3-22-13z" fill="url(#ff)"/><path d="M11 38c8 6 24 8 33-1-4 6-9 10-15 11-6 0-13-3-18-10z" fill="#fff" opacity=".35"/><path d="M27 27c4 5 4 12 0 18" fill="none" stroke="#c4581a" stroke-width="1.800" stroke-linecap="round"/><circle cx="19" cy="32" r="4" fill="#fff"/><circle cx="18.3" cy="32" r="2.4" fill="#10243d"/><circle cx="17.6" cy="31" r="0.8" fill="#fff"/><g fill="none" stroke="#fff" stroke-width="1.600"><circle cx="11" cy="17" r="3.500"/><circle cx="20" cy="10" r="2.200"/></g></svg>
+      <span>صيد السمك</span>
+    </button>
+    <button class="gm" data-act="game_fruits">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="ub" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe58f"/><stop offset="1" stop-color="#f08c1c"/></linearGradient><linearGradient id="uw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#d9e0ee"/></linearGradient><linearGradient id="ug" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3b8"/><stop offset="0.5" stop-color="#f4c24a"/><stop offset="1" stop-color="#b77a12"/></linearGradient><radialGradient id="uc" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#ff7a6b"/><stop offset=".55" stop-color="#d91f36"/><stop offset="1" stop-color="#7d0a22"/></radialGradient><linearGradient id="ul" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fe07a"/><stop offset="1" stop-color="#2f8f45"/></linearGradient></defs><rect width="64" height="64" rx="17" fill="url(#ub)"/><path d="M0 17C0 6 6 0 17 0h30c11 0 17 6 17 17v6C44 34 20 34 0 23z" fill="#fff" opacity=".13"/><rect x="1" y="1" width="62" height="62" rx="16" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="1.2"/><ellipse cx="32" cy="55" rx="19" ry="3.5" fill="#000" opacity=".22"/><path d="M22 37C25 25 33 16 45 11M43 40c-2-11-1-20 2-29" fill="none" stroke="#2d6b2a" stroke-width="3" stroke-linecap="round"/><path d="M45 11c-8-8-18-5-22 1 8 7 17 6 22-1z" fill="url(#ul)"/><path d="M26 12c6-1 12-1 19-1" fill="none" stroke="#2d6b2a"/><circle cx="21" cy="42" r="11.5" fill="url(#uc)"/><ellipse cx="17" cy="38" rx="3.500" ry="2.300" transform="rotate(-35 17 38)" fill="#fff" opacity=".75"/><circle cx="43" cy="44" r="11.5" fill="url(#uc)"/><ellipse cx="39" cy="40" rx="3.500" ry="2.300" transform="rotate(-35 39 40)" fill="#fff" opacity=".75"/></svg>
+      <span>الفواكه</span>
     </button>
   </section>
 
