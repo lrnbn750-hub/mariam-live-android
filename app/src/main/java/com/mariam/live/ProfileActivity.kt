@@ -45,6 +45,8 @@ import java.util.concurrent.Executors
  */
 class ProfileActivity : Activity() {
     private val executor = Executors.newFixedThreadPool(5)
+    private var profileWebView: android.webkit.WebView? = null
+    private var profileHtmlReady = false
     private val photoPickerCode = 7421
     private lateinit var page: LinearLayout
     private lateinit var header: ProfileHeaderView
@@ -150,11 +152,79 @@ class ProfileActivity : Activity() {
     private fun formatNumber(v: Long): String = NumberFormat.getInstance(Locale.US).format(v)
 
     // ------------------------------------------------------------------ page
+
+    // Own-profile UI is rendered from the reviewed HTML asset. All actions are routed
+    // back to the existing native destinations and API-backed handlers below.
+    private fun buildHtmlProfilePage() {
+        val web = android.webkit.WebView(this)
+        profileWebView = web
+        profileHtmlReady = false
+        web.setBackgroundColor(Color.WHITE)
+        web.settings.javaScriptEnabled = true
+        web.settings.domStorageEnabled = true
+        web.settings.allowFileAccess = true
+        web.addJavascriptInterface(object {
+            @android.webkit.JavascriptInterface
+            fun onAction(action: String) {
+                runOnUiThread { handleHtmlProfileAction(action) }
+            }
+            @android.webkit.JavascriptInterface
+            fun copyId() {
+                runOnUiThread { copyId() }
+            }
+        }, "BAK")
+        web.webViewClient = object : android.webkit.WebViewClient() {
+            override fun onPageFinished(view: android.webkit.WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                profileHtmlReady = true
+                if (profileData.length() > 0) renderHtmlProfile(profileData)
+            }
+        }
+        setContentView(web)
+        web.loadUrl("file:///android_asset/profile/BAK_LIVE_Profile.html")
+    }
+
+    private fun renderHtmlProfile(data: JSONObject) {
+        if (!profileHtmlReady) return
+        val json = data.toString()
+        profileWebView?.evaluateJavascript(
+            "if (window.setProfileData) window.setProfileData($json);",
+            null
+        )
+    }
+
+    private fun handleHtmlProfileAction(action: String) {
+        when {
+            action == "editAvatar" -> pickPhoto()
+            action == "vip" -> openAction("svip")
+            action == "visitors" -> showInfo("الزوار")
+            action == "friends" -> openFollowList("friends")
+            action == "followers" || action == "fans" -> openFollowList("followers")
+            action.startsWith("game_") -> startActivity(Intent(this, GreedyGameActivity::class.java))
+            action == "nav_rooms" -> {
+                startActivity(Intent(this, HomeActivity::class.java)); finish()
+            }
+            action == "nav_discover" -> {
+                startActivity(Intent(this, HomeActivity::class.java).putExtra("open_discover", true)); finish()
+            }
+            action == "nav_live" -> {
+                startActivity(Intent(this, RoomSetupActivity::class.java)); finish()
+            }
+            action == "nav_chat" -> {
+                startActivity(Intent(this, MessagesActivity::class.java)); finish()
+            }
+            action == "nav_me" -> Unit
+            else -> openAction(action)
+        }
+    }
+
     private fun buildNativePage() {
         if (!isOwnProfile) {
             buildPublicProfilePage()
             return
         }
+        buildHtmlProfilePage()
+        return
         val scroll = ScrollView(this).apply {
             setBackgroundColor(pageBg)
             isFillViewport = true
@@ -1051,6 +1121,11 @@ class ProfileActivity : Activity() {
     }
 
     private fun bindProfile(data: JSONObject, token: String) {
+        if (isOwnProfile) {
+            profileData = data
+            renderHtmlProfile(data)
+            return
+        }
         if (!isOwnProfile) {
             publicName?.text = data.optString("name")
             publicIdView?.text = "ID: " + publicId
@@ -1203,7 +1278,7 @@ class ProfileActivity : Activity() {
             "store" -> startActivity(Intent(this, InventoryActivity::class.java).putExtra("inventory_mode", "store"))
             "host" -> startActivity(Intent(this, CreatorCenterActivity::class.java))
             "agency" -> startActivity(Intent(this, AgencyActivity::class.java))
-            "svip" -> startActivity(Intent(this, SvipActivity::class.java))
+            "svip", "vip" -> startActivity(Intent(this, SvipActivity::class.java))
             "family" -> startActivity(Intent(this, FamilyActivity::class.java))
             "help" -> showInfo("المساعدة والدعم")
             "post" -> showInfo("أنشر")
