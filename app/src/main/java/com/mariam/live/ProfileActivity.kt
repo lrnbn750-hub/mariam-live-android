@@ -1,6 +1,6 @@
 package com.mariam.live
 
-import android.app.Activity
+import androidx.activity.ComponentActivity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -45,7 +45,7 @@ import java.util.concurrent.Executors
  * all API calls, data parsing, wallet / level values, navigation targets and the avatar
  * upload flow are identical to the previous version.
  */
-class ProfileActivity : Activity() {
+class ProfileActivity : ComponentActivity() {
     private val executor = Executors.newFixedThreadPool(5)
     private val photoPickerCode = 7421
     private lateinit var page: LinearLayout
