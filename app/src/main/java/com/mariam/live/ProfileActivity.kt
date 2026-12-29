@@ -42,9 +42,8 @@ import java.util.Locale
 import java.util.concurrent.Executors
 
 /**
- * Fully native Kotlin profile screen (no WebView). UI redesign only:
- * all API calls, data parsing, wallet / level values, navigation targets and the avatar
- * upload flow are identical to the previous version.
+ * Own profile uses the bundled BAK LIVE HTML design through a local WebView bridge.
+ * Public profiles remain native. Existing API, navigation and avatar upload flows are preserved.
  */
 class ProfileActivity : ComponentActivity() {
     private val executor = Executors.newFixedThreadPool(5)
@@ -183,7 +182,7 @@ class ProfileActivity : ComponentActivity() {
             View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
 
         profilePageLoaded = false
-        profileWebView = WebView(this).apply {
+        val webView = WebView(this).apply {
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             setBackgroundColor(Color.rgb(241, 243, 247))
             settings.javaScriptEnabled = true
@@ -194,12 +193,13 @@ class ProfileActivity : ComponentActivity() {
                 override fun onPageFinished(view: WebView, url: String) {
                     super.onPageFinished(view, url)
                     profilePageLoaded = true
-                    if (::profileData.isInitialized) sendProfileToWebView(profileData)
+                    sendProfileToWebView(profileData)
                 }
             }
             loadUrl("file:///android_asset/profile/BAK_LIVE_Profile.html")
         }
-        setContentView(profileWebView)
+        profileWebView = webView
+        setContentView(webView)
     }
 
     private inner class ProfilePageBridge {
