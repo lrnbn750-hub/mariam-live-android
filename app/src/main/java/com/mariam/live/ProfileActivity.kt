@@ -1476,8 +1476,10 @@ class ProfileActivity : Activity() {
                 setStroke(dp(3f), green)
             }
             clipToOutline = true
-            val current = avatar.drawable
-            if (current != null) setImageDrawable(current.constantState?.newDrawable()?.mutate() ?: current)
+            if (::avatar.isInitialized) {
+                val current = avatar.drawable
+                if (current != null) setImageDrawable(current.constantState?.newDrawable()?.mutate() ?: current)
+            }
         }
         avatarFrame.addView(avatarPreview, FrameLayout.LayoutParams(dp(94f), dp(94f), Gravity.CENTER))
         val cameraBadge = TextView(this).apply {
