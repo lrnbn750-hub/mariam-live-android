@@ -1,6 +1,8 @@
 package com.mariam.live
 
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.mutableStateOf
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -32,9 +34,6 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.core.view.WindowCompat
 import org.json.JSONObject
-import android.webkit.JavascriptInterface
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import java.io.ByteArrayOutputStream
 import java.net.URL
 import java.text.NumberFormat
@@ -42,15 +41,15 @@ import java.util.Locale
 import java.util.concurrent.Executors
 
 /**
- * Own profile uses the bundled BAK LIVE HTML design through a local WebView bridge.
- * Public profiles remain native. Existing API, navigation and avatar upload flows are preserved.
+ * Own profile uses the original native Compose profile screen. Public profiles remain native.
+ * Existing API, navigation and avatar upload flows are preserved.
  */
 class ProfileActivity : ComponentActivity() {
     private val executor = Executors.newFixedThreadPool(5)
     private val photoPickerCode = 7421
     private lateinit var page: LinearLayout
-    private var profileWebView: WebView? = null
-    private var profilePageLoaded = false
+    private val composeProfileState = mutableStateOf(JSONObject())
+    private var composeIsAdmin = false
     private lateinit var header: ProfileHeaderView
     private lateinit var avatar: ImageView
     private lateinit var coinValue: TextView
@@ -176,60 +175,15 @@ class ProfileActivity : ComponentActivity() {
             buildPublicProfilePage()
             return
         }
-        window.statusBarColor = Color.rgb(241, 243, 247)
-        window.navigationBarColor = Color.WHITE
-        window.decorView.systemUiVisibility =
-            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
-
-        profilePageLoaded = false
-        val webView = WebView(this).apply {
-            layoutDirection = View.LAYOUT_DIRECTION_LTR
-            setBackgroundColor(Color.rgb(241, 243, 247))
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.allowFileAccess = true
-            addJavascriptInterface(ProfilePageBridge(), "BAK")
-            webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView, url: String) {
-                    super.onPageFinished(view, url)
-                    profilePageLoaded = true
-                    sendProfileToWebView(profileData)
-                }
-            }
-            loadUrl("file:///android_asset/profile/BAK_LIVE_Profile.html")
+        setContent {
+            ProfileComposeScreen(
+                data = composeProfileState.value,
+                isAdmin = composeIsAdmin,
+                onAction = ::handleComposeProfileAction,
+                onCopyId = ::copyId,
+                onEditProfile = ::showEditProfileDialog
+            )
         }
-        profileWebView = webView
-        setContentView(webView)
-    }
-
-    private inner class ProfilePageBridge {
-        @JavascriptInterface
-        fun onAction(action: String) {
-            runOnUiThread { handleComposeProfileAction(action) }
-        }
-
-        @JavascriptInterface
-        fun copyId() {
-            runOnUiThread { this@ProfileActivity.copyId() }
-        }
-    }
-
-    private fun sendProfileToWebView(data: JSONObject) {
-        val view = profileWebView ?: return
-        if (!profilePageLoaded) return
-        val payload = JSONObject().apply {
-            put("name", data.optString("name", ""))
-            put("id", data.optString("id", publicId))
-            put("level", data.optInt("level", 1))
-            put("avatarUrl", normalizeAvatar(data.optString("avatarUrl")))
-            put("visitors", if (data.has("visitors") && !data.isNull("visitors")) data.optLong("visitors") else JSONObject.NULL)
-            put("friends", data.optLong("friends", 0L))
-            put("followers", data.optLong("followers", 0L))
-            put("fans", data.optLong("fans", data.optLong("publicFans", 0L)))
-            put("diamonds", data.optLong("diamonds", 0L))
-            put("coins", data.optLong("coins", 0L))
-        }
-        view.evaluateJavascript("window.setProfileData($payload);", null)
     }
 
     private fun buildPublicProfilePage() {
@@ -761,6 +715,7 @@ class ProfileActivity : ComponentActivity() {
                     adminCheck.body.optJSONObject("admin") != null
                 profileData = data
                 runOnUiThread {
+                    composeIsAdmin = isAdmin
                     bindProfile(data, token)
                 }
             } catch (e: Exception) {
@@ -838,7 +793,7 @@ class ProfileActivity : ComponentActivity() {
             }
             return
         }
-        sendProfileToWebView(data)
+        updateOwnProfileUi(data)
         return
         header.setUserName(data.optString("name"))
         header.setUserIdText(publicId)
@@ -850,6 +805,12 @@ class ProfileActivity : ComponentActivity() {
         diamondValue.text = formatNumber(data.optLong("diamonds", 0))
         val avatarUrl = normalizeAvatar(data.optString("avatarUrl"))
         if (avatarUrl.isNotBlank()) loadAvatar(avatarUrl, token)
+    }
+
+    private fun updateOwnProfileUi(data: JSONObject) {
+        composeProfileState.value = JSONObject(data.toString()).apply {
+            put("avatarUrl", normalizeAvatar(optString("avatarUrl")))
+        }
     }
 
     private fun normalizeAvatar(value: String): String {
@@ -1242,7 +1203,7 @@ class ProfileActivity : ComponentActivity() {
                     .put("bio", bio)
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) {
-                        sendProfileToWebView(profileData)
+                        updateOwnProfileUi(profileData)
                         dialog.dismiss()
                         Toast.makeText(this, "تم حفظ بيانات الملف الشخصي", Toast.LENGTH_SHORT).show()
                     }
@@ -1318,13 +1279,6 @@ class ProfileActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        profileWebView?.apply {
-            stopLoading()
-            removeJavascriptInterface("BAK")
-            destroy()
-        }
-        profileWebView = null
         executor.shutdownNow()
         super.onDestroy()
-    }
-}
+    }}
