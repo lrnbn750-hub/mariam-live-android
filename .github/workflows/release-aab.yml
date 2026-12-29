@@ -44,6 +44,12 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
+      - name: Normalize Android raw resource filename
+        run: |
+          if [ -f app/src/main/res/raw/mixkit-girl-dancing-in-nightclub-302-hd-ready.mp4 ]; then
+            mv app/src/main/res/raw/mixkit-girl-dancing-in-nightclub-302-hd-ready.mp4 app/src/main/res/raw/mixkit_girl_dancing_in_nightclub_302_hd_ready.mp4
+          fi
+
       - name: Restore upload keystore
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
