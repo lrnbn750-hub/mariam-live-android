@@ -30,6 +30,10 @@ import android.text.InputType
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import android.webkit.JavascriptInterface
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.core.view.WindowCompat
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -47,6 +51,8 @@ class ProfileActivity : Activity() {
     private val executor = Executors.newFixedThreadPool(5)
     private val photoPickerCode = 7421
     private lateinit var page: LinearLayout
+    private lateinit var profileWebView: WebView
+    private var profileHtmlReady = false
     private lateinit var header: ProfileHeaderView
     private lateinit var avatar: ImageView
     private lateinit var coinValue: TextView
@@ -105,6 +111,77 @@ class ProfileActivity : Activity() {
         loadProfileData()
     }
 
+    /**
+     * Loads the supplied profile design while keeping account data and navigation native.
+     * The HTML is presentation only; all authenticated operations remain in ProfileActivity.
+     */
+    private fun buildHtmlProfilePage() {
+        profileWebView = WebView(this).apply {
+            setBackgroundColor(Color.WHITE)
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.allowFileAccess = true
+            settings.allowContentAccess = false
+            settings.javaScriptCanOpenWindowsAutomatically = false
+            settings.setSupportMultipleWindows(false)
+            settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            settings.allowFileAccessFromFileURLs = false
+            settings.allowUniversalAccessFromFileURLs = false
+            addJavascriptInterface(ProfileBridge(), "BAK")
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView, url: String) {
+                    super.onPageFinished(view, url)
+                    if (url == "file:///android_asset/profile/BAK_LIVE_Profile.html") {
+                        profileHtmlReady = true
+                        if (profileData.length() > 0) pushHtmlProfile(profileData)
+                    }
+                }
+            }
+        }
+        setContentView(profileWebView)
+        profileWebView.loadUrl("file:///android_asset/profile/BAK_LIVE_Profile.html")
+    }
+
+    private inner class ProfileBridge {
+        @JavascriptInterface
+        fun onAction(action: String?) {
+            runOnUiThread { handleHtmlProfileAction(action.orEmpty()) }
+        }
+
+        @JavascriptInterface
+        fun copyId() {
+            runOnUiThread { this@ProfileActivity.copyId() }
+        }
+    }
+
+    private fun handleHtmlProfileAction(action: String) {
+        if (!isOwnProfile) return
+        when (action) {
+            "editAvatar" -> showEditProfileDialog()
+            "friends" -> openFollowList("friends")
+            "followers" -> openFollowList("following")
+            "fans" -> openFollowList("followers")
+            "visitors" -> showInfo("الزوار")
+            "vip" -> openAction("svip")
+            "game_ludo", "game_domino", "game_wheel", "game_cards",
+            "game_carrom", "game_race", "game_fishing", "game_fruits" ->
+                showInfo("هذه اللعبة غير متاحة حالياً")
+            else -> openAction(action)
+        }
+    }
+
+    private fun pushHtmlProfile(data: JSONObject) {
+        if (!::profileWebView.isInitialized || !profileHtmlReady || isFinishing || isDestroyed) return
+        val payload = JSONObject(data.toString())
+        payload.put("id", publicId)
+        val avatarUrl = normalizeAvatar(payload.optString("avatarUrl"))
+        payload.put("avatarUrl", if (avatarUrl.isBlank()) JSONObject.NULL else avatarUrl)
+        profileWebView.evaluateJavascript(
+            "window.setProfileData && window.setProfileData($payload)",
+            null
+        )
+    }
+
     // ------------------------------------------------------------------ small UI helpers
     private fun dp(v: Float): Int = (v * resources.displayMetrics.density).toInt()
 
@@ -155,6 +232,8 @@ class ProfileActivity : Activity() {
             buildPublicProfilePage()
             return
         }
+        buildHtmlProfilePage()
+        return
         val scroll = ScrollView(this).apply {
             setBackgroundColor(pageBg)
             isFillViewport = true
@@ -1118,6 +1197,10 @@ class ProfileActivity : Activity() {
             }
             return
         }
+        if (::profileWebView.isInitialized) {
+            pushHtmlProfile(data)
+            return
+        }
         header.setUserName(data.optString("name"))
         header.setUserIdText(publicId)
         header.setLevel(data.optInt("level", 1))
@@ -1518,7 +1601,8 @@ class ProfileActivity : Activity() {
                     .put("bio", bio)
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) {
-                        header.setUserName(displayName)
+                        if (::profileWebView.isInitialized) pushHtmlProfile(profileData)
+                        else header.setUserName(displayName)
                         dialog.dismiss()
                         Toast.makeText(this, "تم حفظ بيانات الملف الشخصي", Toast.LENGTH_SHORT).show()
                     }
@@ -1582,7 +1666,8 @@ class ProfileActivity : Activity() {
                 val url = normalizeAvatar(result.body.optString("avatar_url"))
                 profileData.put("avatarUrl", url)
                 runOnUiThread {
-                    loadAvatar(url, token)
+                    if (::profileWebView.isInitialized) pushHtmlProfile(profileData)
+                    else loadAvatar(url, token)
                     Toast.makeText(this, "تم تحديث الصورة الشخصية", Toast.LENGTH_SHORT).show()
                 }
                 if (scaled !== bitmap) scaled.recycle()
@@ -1594,6 +1679,12 @@ class ProfileActivity : Activity() {
     }
 
     override fun onDestroy() {
+        if (::profileWebView.isInitialized) {
+            profileHtmlReady = false
+            profileWebView.removeJavascriptInterface("BAK")
+            profileWebView.stopLoading()
+            profileWebView.destroy()
+        }
         executor.shutdownNow()
         super.onDestroy()
     }
