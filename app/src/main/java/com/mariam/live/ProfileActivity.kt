@@ -1267,7 +1267,7 @@ class ProfileActivity : ComponentActivity() {
                 val url = normalizeAvatar(result.body.optString("avatar_url"))
                 profileData.put("avatarUrl", url)
                 runOnUiThread {
-                    sendProfileToWebView(profileData)
+                    updateOwnProfileUi(profileData)
                     Toast.makeText(this, "تم تحديث الصورة الشخصية", Toast.LENGTH_SHORT).show()
                 }
                 if (scaled !== bitmap) scaled.recycle()
@@ -1281,4 +1281,5 @@ class ProfileActivity : ComponentActivity() {
     override fun onDestroy() {
         executor.shutdownNow()
         super.onDestroy()
-    }}
+    }
+}
