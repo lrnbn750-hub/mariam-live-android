@@ -1,3 +1,4 @@
+# Fresh CI build trigger (no application code changes).
 # Rebuild after PublicLiveActivity direct-start permission-path fix.
 name: BAK LIVE Android Build
 # Build BAK LIVE debug APK for test installation, including SVIP room changes.
