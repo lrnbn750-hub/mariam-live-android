@@ -32,6 +32,9 @@ import android.text.InputType
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.webkit.JavascriptInterface
 import androidx.core.view.WindowCompat
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -49,6 +52,7 @@ class ProfileActivity : ComponentActivity() {
     private val photoPickerCode = 7421
     private lateinit var page: LinearLayout
     private val composeProfileState = mutableStateOf(JSONObject())
+    private var profileWebView: WebView? = null
     private var composeIsAdmin = false
     private lateinit var header: ProfileHeaderView
     private lateinit var avatar: ImageView
@@ -175,15 +179,33 @@ class ProfileActivity : ComponentActivity() {
             buildPublicProfilePage()
             return
         }
-        setContent {
-            ProfileComposeScreen(
-                data = composeProfileState.value,
-                isAdmin = composeIsAdmin,
-                onAction = ::handleComposeProfileAction,
-                onCopyId = ::copyId,
-                onEditProfile = ::showEditProfileDialog
-            )
+        buildWebProfilePage()
+    }
+
+    private fun buildWebProfilePage() {
+        val web = WebView(this)
+        profileWebView = web
+        web.setBackgroundColor(Color.WHITE)
+        web.layoutDirection = View.LAYOUT_DIRECTION_LTR
+        web.settings.javaScriptEnabled = true
+        web.settings.domStorageEnabled = true
+        web.settings.allowFileAccess = true
+        web.addJavascriptInterface(object {
+            @JavascriptInterface fun onAction(action: String) {
+                runOnUiThread { handleComposeProfileAction(action) }
+            }
+            @JavascriptInterface fun copyId() {
+                runOnUiThread { this@ProfileActivity.copyId() }
+            }
+        }, "BAK")
+        web.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                if (profileData.length() > 0) updateOwnProfileUi(profileData)
+            }
         }
+        setContentView(web)
+        web.loadUrl("file:///android_asset/profile/BAK_LIVE_Profile.html")
     }
 
     private fun buildPublicProfilePage() {
@@ -808,9 +830,11 @@ class ProfileActivity : ComponentActivity() {
     }
 
     private fun updateOwnProfileUi(data: JSONObject) {
-        composeProfileState.value = JSONObject(data.toString()).apply {
+        val safeData = JSONObject(data.toString()).apply {
             put("avatarUrl", normalizeAvatar(optString("avatarUrl")))
         }
+        composeProfileState.value = safeData
+        profileWebView?.evaluateJavascript("window.setProfileData && window.setProfileData(${safeData})", null)
     }
 
     private fun normalizeAvatar(value: String): String {
@@ -1279,6 +1303,8 @@ class ProfileActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        profileWebView?.apply { stopLoading(); removeJavascriptInterface("BAK"); destroy() }
+        profileWebView = null
         executor.shutdownNow()
         super.onDestroy()
     }
