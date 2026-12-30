@@ -179,34 +179,361 @@ class ProfileActivity : ComponentActivity() {
             buildPublicProfilePage()
             return
         }
-        buildWebProfilePage()
-    }
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(pageBg)
+            isFillViewport = true
+            clipToPadding = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            isVerticalScrollBarEnabled = false
+        }
+        page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(pageBg)
+            clipChildren = false
+            clipToPadding = false
+            setPadding(0, 0, 0, dp(28f))
+        }
+        scroll.addView(page, ViewGroup.LayoutParams(-1, -2))
 
-    private fun buildWebProfilePage() {
-        val web = WebView(this)
-        profileWebView = web
-        web.setBackgroundColor(Color.WHITE)
-        web.layoutDirection = View.LAYOUT_DIRECTION_LTR
-        web.settings.javaScriptEnabled = true
-        web.settings.domStorageEnabled = true
-        web.settings.allowFileAccess = true
-        web.addJavascriptInterface(object {
-            @JavascriptInterface fun onAction(action: String) {
-                runOnUiThread { handleComposeProfileAction(action) }
+        // Shared BAK LIVE bottom navigation, matching the home screen.
+        val root = FrameLayout(this)
+        root.addView(scroll, FrameLayout.LayoutParams(-1, -1))
+        val navWrap = FrameLayout(this).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            clipChildren = false
+            clipToPadding = false
+        }
+        val navActive = Color.rgb(31, 36, 48)
+        val navInactive = Color.rgb(176, 180, 192)
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                val r = dp(22f).toFloat()
+                cornerRadii = floatArrayOf(r,r,r,r,0f,0f,0f,0f)
             }
-            @JavascriptInterface fun copyId() {
-                runOnUiThread { this@ProfileActivity.copyId() }
-            }
-        }, "BAK")
-        web.webViewClient = object : WebViewClient() {
-            override fun onPageFinished(view: WebView?, url: String?) {
-                super.onPageFinished(view, url)
-                if (profileData.length() > 0) updateOwnProfileUi(profileData)
+            elevation = dp(18f).toFloat()
+            setPadding(dp(6f), dp(8f), dp(6f), dp(6f))
+        }
+        val navItems = listOf(1 to "الغرف", 2 to "استكشاف", 5 to "بث مباشر", 3 to "دردشة", 4 to "أنا")
+        val navIcons = mutableListOf<NavIconView>()
+        val navLabels = mutableListOf<TextView>()
+        fun selectProfileNav(index: Int) {
+            navIcons.forEachIndexed { i, icon -> icon.update(if (i == index) navActive else navInactive, i == index) }
+            navLabels.forEachIndexed { i, label ->
+                label.setTextColor(if (i == index) navActive else navInactive)
+                label.typeface = if (i == index) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             }
         }
-        setContentView(web)
-        web.loadUrl("file:///android_asset/profile/BAK_LIVE_Profile.html")
+        navItems.forEachIndexed { index, navItem ->
+            val iconType = navItem.first
+            val title = navItem.second
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(0, dp(4f), 0, dp(2f))
+                isClickable = true
+                isFocusable = true
+            }
+            val iconBox = FrameLayout(this)
+            val icon = NavIconView(this, iconType)
+            navIcons.add(icon)
+            iconBox.addView(icon, FrameLayout.LayoutParams(dp(27f), dp(27f), Gravity.CENTER))
+            item.addView(iconBox, LinearLayout.LayoutParams(dp(40f), dp(34f)))
+            if (iconType == 5) iconBox.translationY = dp(3f).toFloat()
+            val caption = TextView(this).apply {
+                text = title; textSize = 11f; gravity = Gravity.CENTER
+                setTextColor(navInactive)
+            }
+            navLabels.add(caption)
+            item.addView(caption)
+            item.setOnClickListener {
+                when (iconType) {
+                    1 -> { startActivity(Intent(this, HomeActivity::class.java)); finish() }
+                    2 -> { startActivity(Intent(this, HomeActivity::class.java).putExtra("open_discover", true)); finish() }
+                    5 -> { startActivity(Intent(this, RoomSetupActivity::class.java)); finish() }
+                    3 -> { startActivity(Intent(this, MessagesActivity::class.java)); finish() }
+                    4 -> selectProfileNav(4)
+                }
+            }
+            bar.addView(item, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        selectProfileNav(4)
+        navWrap.addView(bar, FrameLayout.LayoutParams(-1, dp(70f), Gravity.BOTTOM))
+        root.addView(navWrap, FrameLayout.LayoutParams(-1, dp(72f), Gravity.BOTTOM))
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(navWrap) { view, insets ->
+            val bottomInset = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars()).bottom
+            view.layoutParams = view.layoutParams.apply { height = dp(88f) + bottomInset }
+            bar.translationY = -bottomInset.toFloat()
+            page.setPadding(0, 0, 0, dp(102f) + bottomInset)
+            insets
+        }
+        setContentView(root)
+        androidx.core.view.ViewCompat.requestApplyInsets(navWrap)
+
+        // ---- Hero header (avatar, name, ID, level, stats) -------------------------------
+        header = ProfileHeaderView(this)
+        header.layoutParams = LinearLayout.LayoutParams(-1, -2)
+        avatar = header.avatarView
+        avatar.clipToOutline = true
+        header.editAvatarView.setOnClickListener { showEditProfileDialog() }
+        header.copyView.setOnClickListener { copyId() }
+        header.settingsView.setOnClickListener { openAction("settings") }
+        header.supportView.setOnClickListener { openAction("music") }
+        header.levelBadgeView.setOnClickListener { openAction("level") }
+        header.fansCell.setOnClickListener { openFollowList("followers") }
+        header.followingCell.setOnClickListener { openFollowList("following") }
+        header.friendsCell.setOnClickListener { openFollowList("friends") }
+        header.settingsView.pressable()
+        header.supportView.pressable()
+        page.addView(header)
+        // Edge-to-edge (Android 15+ ignores setDecorFitsSystemWindows): pad for status / navigation bars.
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(scroll) { _, insets ->
+            val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            header.setPadding(0, bars.top, 0, 0)
+            page.setPadding(0, 0, 0, dp(28f) + bars.bottom)
+            insets
+        }
+
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            clipChildren = false
+            clipToPadding = false
+            setPadding(dp(20f), dp(16f), dp(20f), 0)
+        }
+        page.addView(body, LinearLayout.LayoutParams(-1, -2))
+
+        // ---- Wallet: earned diamonds (left) + charge coins (right), same positions as before ----
+        val walletRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            clipChildren = false
+        }
+        val coins = WalletCardView(this, WalletKind.COINS, "عملات الشحن")
+        val diamonds = WalletCardView(this, WalletKind.DIAMONDS, "الألماس المكتسب")
+        coinValue = coins.amountView
+        diamondValue = diamonds.amountView
+        coins.setOnClickListener { openAction("coins") }
+        diamonds.setOnClickListener { openAction("diamonds") }
+        coins.pressable()
+        diamonds.pressable()
+        walletRow.addView(diamonds, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(5f) })
+        walletRow.addView(coins, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(5f) })
+        body.addView(walletRow, LinearLayout.LayoutParams(-1, -2))
+
+        // ---- SVIP membership entry ------------------------------------------------------
+        val svipCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            background = cardBackground(22f)
+            elevation = dp(2f).toFloat()
+            clipToOutline = true
+        }
+        serviceRow(
+            svipCard,
+            "عضوية SVIP",
+            R.drawable.ic_profile_svip_color,
+            rounded(Color.rgb(255, 246, 220), 14f, Color.rgb(239, 211, 143)),
+            dp(8f),
+            last = true
+        ) { openAction("svip") }
+        body.addView(svipCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12f) })
+
+        // ---- Games entry: directly below SVIP membership -------------------------------
+        val gamesCard = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            gravity = Gravity.CENTER_VERTICAL
+            background = cardBackground(22f)
+            elevation = dp(2f).toFloat()
+            isClickable = true
+            isFocusable = true
+            setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
+            setOnClickListener {
+                if (isOwnProfile) startActivity(Intent(this@ProfileActivity, GreedyGameActivity::class.java))
+            }
+        }
+        val gamesIcon = TextView(this).apply {
+            text = "🎮"
+            textSize = 25f
+            gravity = Gravity.CENTER
+            background = rounded(Color.rgb(235, 247, 255), 14f, Color.rgb(207, 228, 245))
+        }
+        gamesCard.addView(gamesIcon, LinearLayout.LayoutParams(dp(54f), dp(54f)))
+        val gamesLabels = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12f), 0, 0, 0)
+        }
+        gamesLabels.addView(text("الألعاب", 16f, ink, true))
+        gamesLabels.addView(text("لعبة Greedy • لعبة الخضار", 12f, muted, false))
+        gamesCard.addView(gamesLabels, LinearLayout.LayoutParams(0, -2, 1f))
+        gamesCard.addView(text("‹", 27f, muted, true))
+        gamesCard.pressable()
+        body.addView(gamesCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10f) })
+        // ---- Shortcuts: family, store, my look, agency, host -------------------------------
+        val shortcutCard = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            background = cardBackground(24f)
+            elevation = dp(2f).toFloat()
+            setPadding(dp(4f), dp(12f), dp(4f), dp(10f))
+        }
+        shortcutCard.addView(shortcut("مركز المضيف", R.drawable.ic_shortcut_host, Color.rgb(255, 154, 92), Color.rgb(240, 68, 122)) { openAction("host") }, weighted())
+        shortcutCard.addView(shortcut("مركز الوكالة", R.drawable.ic_shortcut_agency, Color.rgb(62, 224, 176), Color.rgb(20, 163, 127)) { openAction("agency") }, weighted())
+        shortcutCard.addView(shortcut("مظهري", R.drawable.ic_shortcut_look, Color.rgb(79, 211, 240), Color.rgb(31, 143, 214)) { openAction("look") }, weighted())
+        shortcutCard.addView(shortcut("المتجر", R.drawable.ic_shortcut_store, Color.rgb(255, 123, 181), Color.rgb(224, 51, 138)) { openAction("store") }, weighted())
+        shortcutCard.addView(shortcut("العائلة", R.drawable.ic_shortcut_family, Color.rgb(166, 124, 255), Color.rgb(106, 63, 224)) { openAction("family") }, weighted())
+        body.addView(shortcutCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12f) })
+
+
+
+        // ---- Account settings & services ---------------------------------------------------
+        val settingsTitle = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+            setPadding(dp(4f), dp(26f), dp(4f), dp(12f))
+        }
+        val accent = View(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.rgb(255, 201, 77), Color.rgb(40, 190, 145))
+            ).apply { cornerRadius = dp(2f).toFloat() }
+        }
+        settingsTitle.addView(text("إعدادات وخدمات الحساب", 17f, ink, true).apply {
+            textDirection = View.TEXT_DIRECTION_RTL
+        })
+        settingsTitle.addView(accent, LinearLayout.LayoutParams(dp(4f), dp(18f)).apply { marginStart = dp(8f) })
+        body.addView(settingsTitle)
+
+        val services = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            background = cardBackground(26f)
+            elevation = dp(2f).toFloat()
+            clipToOutline = true
+        }
+        serviceRow(services, "المساعدة والدعم", R.drawable.ic_profile_help_color, rounded(Color.rgb(226, 247, 243), 14f, Color.TRANSPARENT), dp(8f)) { openAction("help") }
+        serviceRow(services, "سياسة سلامة الأطفال", R.drawable.ic_profile_security_color, rounded(Color.rgb(232, 247, 237), 14f, Color.TRANSPARENT), dp(8f)) { openAction("child_safety") }
+        serviceRow(services, "سياسة الخصوصية", R.drawable.ic_profile_security_color, rounded(Color.rgb(230, 242, 255), 14f, Color.TRANSPARENT), dp(8f)) { openAction("privacy") }
+        serviceRow(
+            services,
+            "تسجيل الخروج",
+            R.drawable.ic_profile_security_color,
+            rounded(Color.rgb(255, 235, 237), 14f, Color.TRANSPARENT),
+            dp(8f),
+            last = true
+        ) { confirmLogout() }
+        body.addView(services, LinearLayout.LayoutParams(-1, -2))
+
+        // لا نعرض قسم الإدارة إلا بعد تأكيد الصلاحية من الخادم.
+        val adminCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            background = cardBackground(26f)
+            elevation = dp(2f).toFloat()
+            clipToOutline = true
+            visibility = View.GONE
+        }
+        serviceRow(
+            adminCard,
+            "لوحة الإدارة والتحكم",
+            R.drawable.ic_profile_security_color,
+            rounded(Color.rgb(245, 238, 255), 14f, Color.TRANSPARENT),
+            dp(8f),
+            last = true
+        ) { startActivity(Intent(this, AdminActivity::class.java)) }
+        body.addView(adminCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14f) })
+        adminEntry = adminCard
+
+        animateIn(listOf(walletRow, shortcutCard, settingsTitle, services))
     }
+
+    private fun animateIn(views: List<View>) {
+        views.forEachIndexed { i, v ->
+            v.translationY = dp(16f).toFloat()
+            v.animate().translationY(0f)
+                .setStartDelay(70L * i).setDuration(380L)
+                .setInterpolator(DecelerateInterpolator()).start()
+        }
+    }
+
+    private fun weighted() = LinearLayout.LayoutParams(0, -2, 1f)
+
+    private fun shortcut(label: String, iconRes: Int, colorA: Int, colorB: Int, action: () -> Unit): View {
+        val item = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(2f), dp(6f), dp(2f), dp(6f))
+            isClickable = true
+            isFocusable = true
+            contentDescription = label
+            background = ripple(null, 16f)
+            setOnClickListener { action() }
+        }
+        val icon = ImageView(this).apply {
+            setImageResource(iconRes)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(colorA, colorB))
+                .apply { cornerRadius = dp(15f).toFloat() }
+            setPadding(dp(11f), dp(11f), dp(11f), dp(11f))
+        }
+        item.addView(icon, LinearLayout.LayoutParams(dp(46f), dp(46f)))
+        item.addView(text(label, 12f, ink, true).apply {
+            gravity = Gravity.CENTER
+            maxLines = 2
+            setPadding(0, dp(7f), 0, 0)
+        }, LinearLayout.LayoutParams(-1, -2))
+        item.pressable()
+        return item
+    }
+
+    /** Adds one service row (RTL: icon on the right, label, chevron on the left) and returns it. */
+    private fun serviceRow(
+        parent: LinearLayout, label: String, iconRes: Int, tile: Drawable, iconPadding: Int,
+        last: Boolean = false, action: () -> Unit
+    ): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14f), dp(10f), dp(14f), dp(10f))
+            isClickable = true
+            isFocusable = true
+            background = ripple(null, 0f)
+            setOnClickListener { action() }
+        }
+        val icon = ImageView(this).apply {
+            setImageResource(iconRes)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            background = tile
+            setPadding(iconPadding, iconPadding, iconPadding, iconPadding)
+        }
+        // visual order (LTR container, Arabic look): chevron | label | icon  -> icon on the right
+        row.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_profile_chevron)
+            setColorFilter(Color.rgb(177, 185, 195))
+        }, LinearLayout.LayoutParams(dp(22f), dp(22f)))
+        row.addView(text(label, 15f, ink, true).apply {
+            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+            textDirection = View.TEXT_DIRECTION_RTL
+        }, LinearLayout.LayoutParams(0, dp(40f), 1f).apply { marginEnd = dp(12f) })
+        row.addView(icon, LinearLayout.LayoutParams(dp(40f), dp(40f)))
+        parent.addView(row, LinearLayout.LayoutParams(-1, -2))
+        if (!last) {
+            val divider = View(this).apply { setBackgroundColor(border) }
+            parent.addView(divider, LinearLayout.LayoutParams(-1, dp(1f)).apply {
+                marginEnd = dp(66f)
+                marginStart = dp(14f)
+            })
+        }
+        return row
+    }
+
 
     private fun buildPublicProfilePage() {
         window.statusBarColor = Color.WHITE
@@ -739,6 +1066,7 @@ class ProfileActivity : ComponentActivity() {
                 runOnUiThread {
                     composeIsAdmin = isAdmin
                     bindProfile(data, token)
+                    if (::adminEntry.isInitialized) adminEntry.visibility = if (isOwnProfile && isAdmin) View.VISIBLE else View.GONE
                 }
             } catch (e: Exception) {
                 Log.e("BAKProfileNative", "Profile load failed", e)
@@ -815,8 +1143,6 @@ class ProfileActivity : ComponentActivity() {
             }
             return
         }
-        updateOwnProfileUi(data)
-        return
         header.setUserName(data.optString("name"))
         header.setUserIdText(publicId)
         header.setLevel(data.optInt("level", 1))
