@@ -31,6 +31,15 @@ android {
     }
 
     buildTypes {
+        getByName("debug") {
+            // CI debug builds use the same protected upload keystore as release builds.
+            // Local debug builds keep Android's normal local debug keystore when these
+            // environment variables are not provided.
+            if (!System.getenv("ANDROID_KEYSTORE_PATH").isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
+
         getByName("release") {
             signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
