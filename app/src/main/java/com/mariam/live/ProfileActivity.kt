@@ -125,6 +125,7 @@ class ProfileActivity : ComponentActivity() {
             "nav_live" -> { startActivity(Intent(this, RoomSetupActivity::class.java)); finish() }
             "nav_chat" -> { startActivity(Intent(this, MessagesActivity::class.java)); finish() }
             "nav_profile" -> Unit
+            "logout" -> confirmLogout()
             else -> openAction(action)
         }
     }
