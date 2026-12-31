@@ -140,7 +140,7 @@ fun ProfileComposeScreen(
                             ProfileResourceActionCard(
                                 title = "عضوية SVIP",
                                 subtitle = "المزايا والإطارات والتأثيرات",
-                                iconRes = R.drawable.ic_profile_svip_gold,
+                                iconAsset = "svip",
                                 onClick = { onAction("svip") },
                                 premium = true
                             )
@@ -160,11 +160,7 @@ fun ProfileComposeScreen(
                                 elevation = CardDefaults.cardElevation(1.dp)
                             ) {
                                 Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Image(
-                                        painter = painterResource(R.drawable.ic_profile_gamepad_color),
-                                        contentDescription = "الألعاب",
-                                        modifier = Modifier.size(48.dp)
-                                    )
+                                    AsyncImage(model = "file:///android_asset/profile-icons/gamepad.svg", contentDescription = "الألعاب", modifier = Modifier.size(48.dp))
                                     Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
                                         Text("الألعاب", color = ProfileInk, fontWeight = FontWeight.Bold, fontSize = 15.sp)
@@ -180,7 +176,7 @@ fun ProfileComposeScreen(
                             ProfileResourceActionCard(
                                 title = "سياسة الخصوصية",
                                 subtitle = "طريقة حماية بياناتك واستخدامها",
-                                iconRes = R.drawable.ic_profile_privacy_lock_color,
+                                iconAsset = "privacy",
                                 onClick = { onAction("privacy") }
                             )
                             ProfileActionCard("المساعدة والدعم", "تواصل مع الدعم", "help", { onAction("help") })
@@ -192,13 +188,13 @@ fun ProfileComposeScreen(
                                 ProfileCompactActionCard(
                                     modifier = Modifier.weight(1f),
                                     title = "سياسة الأطفال",
-                                    iconRes = R.drawable.ic_profile_child_safety_color,
+                                    iconAsset = "child-safety",
                                     onClick = { onAction("child_safety") }
                                 )
                                 ProfileCompactActionCard(
                                     modifier = Modifier.weight(1f),
                                     title = "تسجيل الخروج",
-                                    iconRes = R.drawable.ic_profile_logout_color,
+                                    iconAsset = "logout",
                                     onClick = { onAction("logout") }
                                 )
                             }
@@ -268,7 +264,7 @@ private fun SectionTitle(value: String) {
 private fun ProfileResourceActionCard(
     title: String,
     subtitle: String,
-    iconRes: Int,
+    iconAsset: String,
     onClick: () -> Unit,
     premium: Boolean = false
 ) {
@@ -279,7 +275,7 @@ private fun ProfileResourceActionCard(
         elevation = CardDefaults.cardElevation(2.dp)
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-            Image(painter = painterResource(iconRes), contentDescription = title, modifier = Modifier.size(42.dp))
+            AsyncImage(model = "file:///android_asset/profile-icons/$iconAsset.svg", contentDescription = title, modifier = Modifier.size(42.dp))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(title, color = if (premium) Color(0xFFFFD778) else ProfileInk, fontSize = 15.sp, fontWeight = FontWeight.Bold)
@@ -308,7 +304,7 @@ private fun ProfileCompactActionCard(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
-            Image(painter = painterResource(iconRes), contentDescription = title, modifier = Modifier.size(38.dp))
+            AsyncImage(model = "file:///android_asset/profile-icons/$iconAsset.svg", contentDescription = title, modifier = Modifier.size(38.dp))
             Text(
                 title,
                 color = if (title == "تسجيل الخروج") Color(0xFFD83B45) else ProfileInk,
