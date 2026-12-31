@@ -6,6 +6,7 @@ on:
     branches:
       - feature/bak-live-camera-modes-on-build465
       - feature/public-live-beauty-gpu-pipeline
+      - fix/child-safety-play-review-2026-12-18
 
 permissions:
   contents: read
@@ -43,6 +44,12 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
+      - name: Normalize Android raw resource filename
+        run: |
+          if [ -f app/src/main/res/raw/mixkit-girl-dancing-in-nightclub-302-hd-ready.mp4 ]; then
+            mv app/src/main/res/raw/mixkit-girl-dancing-in-nightclub-302-hd-ready.mp4 app/src/main/res/raw/mixkit_girl_dancing_in_nightclub_302_hd_ready.mp4
+          fi
+
       - name: Restore upload keystore
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -50,18 +57,22 @@ jobs:
           echo "$KEYSTORE_B64" | base64 --decode > "${{ runner.temp }}/bak-live-upload.jks"
           test -s "${{ runner.temp }}/bak-live-upload.jks"
 
-      - name: Build signed AAB
+      - name: Build signed AAB and test APK
         env:
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/bak-live-upload.jks
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: gradle --no-daemon :app:bundleRelease
+        run: |
+          gradle --no-daemon :app:bundleRelease :app:assembleRelease
+          echo "Upload certificate SHA-1 (add this to Firebase if not already listed):"
+          keytool -list -v -keystore "$ANDROID_KEYSTORE_PATH" -alias "$ANDROID_KEY_ALIAS" -storepass:env ANDROID_KEYSTORE_PASSWORD | grep -i 'SHA1:'
 
-      - name: Verify bundle output
+      - name: Verify release outputs
         run: |
           test -s app/build/outputs/bundle/release/app-release.aab
-          ls -lh app/build/outputs/bundle/release/app-release.aab
+          test -s app/build/outputs/apk/release/app-release.apk
+          ls -lh app/build/outputs/bundle/release/app-release.aab app/build/outputs/apk/release/app-release.apk
 
       - name: Upload signed AAB
         uses: actions/upload-artifact@v4
@@ -70,3 +81,13 @@ jobs:
           path: app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
           retention-days: 14
+
+      - name: Upload signed test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: BAK-LIVE-signed-test-APK
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
+
+# Release workflow: build BAK LIVE 2.4.5 (versionCode 11).

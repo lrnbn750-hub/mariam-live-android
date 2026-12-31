@@ -8,6 +8,7 @@ on:
       - feature/bak-live-camera-modes-on-build465
       - feature/bak-live-audio-8-15-seats
       - feature/svip-perks-latest-audio-8-15
+      - fix/child-safety-play-review-2026-12-18
   pull_request:
     branches:
       - main
@@ -55,6 +56,12 @@ jobs:
           curl -k -fL --retry 3 --retry-delay 2 "https://i.top4top.io/p_3966x4g0b0.png" -o app/src/main/res/drawable-nodpi/malak_splash.jpg
           file app/src/main/res/drawable-nodpi/malak_splash.jpg
           test -s app/src/main/res/drawable-nodpi/malak_splash.jpg
+
+      - name: Normalize Android raw resource filename
+        run: |
+          if [ -f app/src/main/res/raw/mixkit-girl-dancing-in-nightclub-302-hd-ready.mp4 ]; then
+            mv app/src/main/res/raw/mixkit-girl-dancing-in-nightclub-302-hd-ready.mp4 app/src/main/res/raw/mixkit_girl_dancing_in_nightclub_302_hd_ready.mp4
+          fi
 
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug

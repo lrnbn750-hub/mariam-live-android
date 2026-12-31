@@ -45,6 +45,7 @@ import io.livekit.android.room.track.LocalVideoTrack
 import io.livekit.android.room.track.LocalVideoTrackOptions
 import io.livekit.android.room.track.CameraPosition
 import io.livekit.android.room.track.VideoPreset169
+import io.livekit.android.room.track.VideoPreset43
 import io.livekit.android.room.track.VideoTrack
 import kotlinx.coroutines.*
 import livekit.org.webrtc.RendererCommon
@@ -438,12 +439,9 @@ class PublicLiveActivity : ComponentActivity() {
                 // Open an existing public stream as a viewer; do not start a camera broadcast.
                 streamTitle = intent.getStringExtra("live_title").orEmpty()
                 joinStream(publicStreamId, hostName)
-            } else if (intent.getBooleanExtra("launch_camera_now", false)) {
-                // The setup screen already collected the title/category.
-                // Do not show the intermediate camera-preview page.
-                requestHostPermissions()
             } else {
-                // The preview screen is built after permissions are granted (see showHostPreview).
+                // Always show the real LiveKit pre-live camera preview before publishing.
+                // This is also where beauty/filter controls operate on the outgoing track.
                 requestHostPermissions()
             }
         }
@@ -484,6 +482,19 @@ class PublicLiveActivity : ComponentActivity() {
         }
         body.addView(announcementSwitch)
 
+        body.addView(section("تحسين مظهر الكاميرا"))
+        val beautyAction = actionButton("✦  التجميل والفلاتر") {
+            showBeautyStudio(1)
+        }.apply {
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(0xFF263C50.toInt(), 0xFF176B70.toInt())
+            ).apply { cornerRadius = dp(16).toFloat() }
+        }
+        body.addView(beautyAction, LinearLayout.LayoutParams(-1, dp(50)))
+
         body.addView(section("معاينة"))
         val preview = FrameLayout(this).apply {
             background = rounded(Color.rgb(45, 34, 27), 18)
@@ -518,11 +529,10 @@ class PublicLiveActivity : ComponentActivity() {
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     private fun continueAfterHostPermissions() {
-        if (intent.getBooleanExtra("launch_camera_now", false)) {
-            startHost()
-        } else {
-            showHostPreview()
-        }
+        // Never create/publish a public stream directly from the setup activity.
+        // Prepare one camera track, show its processed local preview, and publish
+        // that same track only after the user taps "بدء البث المباشر".
+        showHostPreview()
     }
 
     private fun showHostPermissionRetry() {
@@ -688,13 +698,18 @@ class PublicLiveActivity : ComponentActivity() {
         hostCameraTrack?.let { return it }
         val liveRoom = ensureRoom()
         val egl = liveVideoEglBase ?: throw IllegalStateException("EGL not ready")
-        val processor = ProBeautyVideoProcessor(egl, initialStrength = bSmooth, initialFilter = lookId)
-        applyBeautyTo(processor)
+        val processor = beautyProcessor ?: ProBeautyVideoProcessor(
+            egl, initialStrength = bSmooth, initialFilter = lookId
+        ).also {
+            applyBeautyTo(it)
+            beautyProcessor = it
+        }
         val track = liveRoom.localParticipant.createVideoTrack(
             name = "BAK-LIVE-CAMERA",
             options = LocalVideoTrackOptions(
                 position = if (useFrontCamera) CameraPosition.FRONT else CameraPosition.BACK,
-                captureParams = VideoPreset169.H720.capture,
+                // 4:3 capture retains more vertical sensor area for portrait selfie framing.
+                captureParams = VideoPreset43.H720.capture,
             ),
             videoProcessor = processor,
         )
@@ -800,10 +815,24 @@ class PublicLiveActivity : ComponentActivity() {
         return box to seek
     }
 
-    /** Bottom sheet that does NOT dim the video, so every change is visible live. tab 0 = looks, 1 = beauty. */
+    /**
+     * Opens the same GPU beauty pipeline used by the live camera.
+     * It can be prepared from setup before capture starts; selected values
+     * are persisted and applied when the camera track is created.
+     */
     private fun showBeautyStudio(startTab: Int = 0) {
         val processor = beautyProcessor ?: run {
-            Toast.makeText(this, "الكاميرا غير جاهزة بعد", Toast.LENGTH_SHORT).show(); return
+            try {
+                ensureRoom()
+                val egl = liveVideoEglBase ?: throw IllegalStateException("EGL not ready")
+                ProBeautyVideoProcessor(egl, initialStrength = bSmooth, initialFilter = lookId).also {
+                    applyBeautyTo(it)
+                    beautyProcessor = it
+                }
+            } catch (_: Exception) {
+                Toast.makeText(this, "تعذر تجهيز أدوات التجميل", Toast.LENGTH_SHORT).show()
+                return
+            }
         }
         val dialog = Dialog(this)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -1718,7 +1747,7 @@ class PublicLiveActivity : ComponentActivity() {
             Toast.makeText(this, "تعذر تحديد صاحب البث", Toast.LENGTH_SHORT).show()
             return
         }
-        val reasons = arrayOf("مضايقة أو تحرش", "محتوى غير لائق", "عنف", "احتيال أو إزعاج", "قاصر", "سبب آخر")
+        val reasons = arrayOf("مضايقة أو تحرش", "محتوى غير لائق", "عنف", "احتيال أو إزعاج", "سلامة الأطفال: استغلال أو تعريض قاصر للخطر", "سبب آخر")
         val keys = arrayOf("harassment", "nudity", "violence", "spam", "underage", "other")
         AlertDialog.Builder(this).setTitle("الإبلاغ عن البث")
             .setItems(reasons) { _, which ->
@@ -2816,8 +2845,12 @@ class PublicLiveActivity : ComponentActivity() {
         clearVideo()
         val view = TextureViewRenderer(this)
         liveRoom.initVideoRenderer(view)
+        // Preserve the complete camera frame for both local and remote video.
+        // FILL crops the camera frame when its aspect ratio differs from the
+        // portrait preview; FIT avoids cutting off the forehead, chin, or sides.
+        // Mirroring affects only this local renderer, never the outgoing track.
         view.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
-        view.setMirror(false)
+        view.setMirror(mirror)
         track.addRenderer(view)
         renderer = view; rendererTrack = track
         video.addView(view, FrameLayout.LayoutParams(-1, -1))

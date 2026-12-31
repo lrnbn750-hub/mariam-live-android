@@ -14,8 +14,8 @@ android {
         applicationId = "com.bak.live"
         minSdk = 24
         targetSdk = 36
-        versionCode = 9
-        versionName = "2.4.3"
+        versionCode = 11
+        versionName = "2.4.5"
     }
 
     signingConfigs {
@@ -31,6 +31,15 @@ android {
     }
 
     buildTypes {
+        getByName("debug") {
+            // CI debug builds use the same protected upload keystore as release builds.
+            // Local debug builds keep Android's normal local debug keystore when these
+            // environment variables are not provided.
+            if (!System.getenv("ANDROID_KEYSTORE_PATH").isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
+
         getByName("release") {
             signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
@@ -54,6 +63,8 @@ android {
 dependencies {
     implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
     implementation("com.google.firebase:firebase-messaging")
+    implementation("com.google.firebase:firebase-auth")
+    implementation("com.google.android.gms:play-services-auth:21.3.0")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.camera:camera-camera2:1.4.1")
     implementation("androidx.camera:camera-lifecycle:1.4.1")
@@ -70,6 +81,7 @@ dependencies {
     implementation("com.airbnb.android:lottie:6.6.2")
     implementation("com.airbnb.android:lottie-compose:6.6.2")
     implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("io.coil-kt:coil-svg:2.7.0")
 
     implementation("io.livekit:livekit-android:2.30.0")
     // SVGA renderer for server-hosted animated gifts.

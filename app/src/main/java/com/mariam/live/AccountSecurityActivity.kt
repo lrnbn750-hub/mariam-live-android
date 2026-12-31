@@ -23,6 +23,12 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import com.google.android.gms.auth.api.signin.GoogleSignIn
+import com.google.android.gms.auth.api.signin.GoogleSignInOptions
+import com.google.android.gms.common.api.ApiException
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.GoogleAuthProvider
+import org.json.JSONObject
 import java.util.concurrent.Executors
 
 class AccountSecurityActivity : Activity() {
@@ -72,6 +78,10 @@ class AccountSecurityActivity : Activity() {
     private lateinit var heroCount: TextView
     private val segments = mutableListOf<View>()
     private var linkedEmail: String? = null
+    private lateinit var googleRow: AccountRow
+    private val firebaseAuth: FirebaseAuth by lazy { FirebaseAuth.getInstance() }
+    private val googleRequestCode = 9217
+    private var googleBusy = false
 
     private enum class Tone { OK, WARN, NEUTRAL }
 
@@ -130,10 +140,10 @@ class AccountSecurityActivity : Activity() {
             Color.rgb(96, 165, 250), Color.rgb(37, 99, 235), Color.WHITE, Color.rgb(37, 99, 235), false
         ) { onEmailClick() }
 
-        val googleRow = accountRow(
+        googleRow = accountRow(
             "Google", Glyph.GOOGLE,
             Color.WHITE, Color.WHITE, Color.BLACK, Color.WHITE, true
-        ) { comingSoon("Google") }
+        ) { onGoogleClick() }
 
         val snapRow = accountRow(
             "Snapchat", Glyph.SNAPCHAT,
@@ -142,7 +152,7 @@ class AccountSecurityActivity : Activity() {
 
         applyChip(phoneRow.chip, "جارٍ التحقق", Tone.NEUTRAL)
         applyChip(emailRow.chip, "جارٍ التحقق", Tone.NEUTRAL)
-        applyChip(googleRow.chip, "قريباً", Tone.NEUTRAL)
+        applyChip(googleRow.chip, "جارٍ التحقق", Tone.NEUTRAL)
         applyChip(snapRow.chip, "قريباً", Tone.NEUTRAL)
 
         val card = LinearLayout(this).apply {
@@ -341,6 +351,104 @@ class AccountSecurityActivity : Activity() {
         Toast.makeText(this, "ربط $provider سيكون متاحاً قريباً", Toast.LENGTH_SHORT).show()
     }
 
+    private fun onGoogleClick() {
+        if (googleBusy) return
+        val sessionToken = token()
+        if (sessionToken.isNullOrBlank()) {
+            Toast.makeText(this, "سجّل الدخول إلى حسابك أولاً", Toast.LENGTH_LONG).show()
+            return
+        }
+        try {
+            googleBusy = true
+            applyChip(googleRow.chip, "جارٍ الربط", Tone.NEUTRAL)
+            val options = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+                .requestIdToken(getString(R.string.default_web_client_id))
+                .requestEmail()
+                .build()
+            startActivityForResult(GoogleSignIn.getClient(this, options).signInIntent, googleRequestCode)
+        } catch (_: Exception) {
+            googleBusy = false
+            applyChip(googleRow.chip, "إعادة المحاولة", Tone.WARN)
+            Toast.makeText(this, "تعذر فتح Google، حاول مرة أخرى", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    @Deprecated("Deprecated by Android; retained for Google Sign-In result compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != googleRequestCode) return
+        if (resultCode != Activity.RESULT_OK || data == null) {
+            googleBusy = false
+            applyChip(googleRow.chip, "إعادة المحاولة", Tone.WARN)
+            Toast.makeText(this, "تم إلغاء اختيار حساب Google", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            val account = GoogleSignIn.getSignedInAccountFromIntent(data).getResult(ApiException::class.java)
+            val credential = GoogleAuthProvider.getCredential(account.idToken, null)
+            firebaseAuth.signInWithCredential(credential).addOnCompleteListener(this) { task ->
+                if (!task.isSuccessful) {
+                    googleBusy = false
+                    applyChip(googleRow.chip, "إعادة المحاولة", Tone.WARN)
+                    Toast.makeText(this, "تعذر التحقق من حساب Google", Toast.LENGTH_LONG).show()
+                    return@addOnCompleteListener
+                }
+                firebaseAuth.currentUser?.getIdToken(false)?.addOnCompleteListener(this) { tokenTask ->
+                    val idToken = if (tokenTask.isSuccessful) tokenTask.result?.token else null
+                    if (idToken.isNullOrBlank()) {
+                        googleBusy = false
+                        applyChip(googleRow.chip, "إعادة المحاولة", Tone.WARN)
+                        Toast.makeText(this, "تعذر الحصول على رمز Google", Toast.LENGTH_LONG).show()
+                        return@addOnCompleteListener
+                    }
+                    val sessionToken = token()
+                    if (sessionToken.isNullOrBlank()) {
+                        googleBusy = false
+                        applyChip(googleRow.chip, "إعادة المحاولة", Tone.WARN)
+                        Toast.makeText(this, "انتهت جلسة الحساب، سجّل الدخول مجدداً", Toast.LENGTH_LONG).show()
+                        return@addOnCompleteListener
+                    }
+                    executor.execute {
+                        try {
+                            val response = AuthApi.post(
+                                "/api/auth/google/link",
+                                JSONObject().put("idToken", idToken),
+                                sessionToken
+                            )
+                            runOnUiThread {
+                                googleBusy = false
+                                if (response.status in 200..299) {
+                                    val email = response.body.optString("email")
+                                    setSubtitle(googleRow, email)
+                                    applyChip(googleRow.chip, "مرتبط", Tone.OK)
+                                    Toast.makeText(this, "تم ربط Google بحسابك الحالي بنجاح", Toast.LENGTH_LONG).show()
+                                } else {
+                                    val message = when (response.body.optString("code")) {
+                                        "GOOGLE_ALREADY_LINKED" -> "حساب Google مرتبط بحساب BAK LIVE آخر"
+                                        "GOOGLE_PROVIDER_CONFLICT" -> "هذا الحساب مرتبط بحساب Google مختلف"
+                                        else -> response.body.optString("error", "تعذر ربط Google")
+                                    }
+                                    applyChip(googleRow.chip, "إعادة المحاولة", Tone.WARN)
+                                    Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        } catch (_: Exception) {
+                            runOnUiThread {
+                                googleBusy = false
+                                applyChip(googleRow.chip, "إعادة المحاولة", Tone.WARN)
+                                Toast.makeText(this, "تعذر الاتصال بالخادم", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            googleBusy = false
+            applyChip(googleRow.chip, "إعادة المحاولة", Tone.WARN)
+            Toast.makeText(this, "تعذر إكمال ربط Google", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun onEmailClick() {
         val email = linkedEmail
         if (email.isNullOrBlank()) {
@@ -375,6 +483,10 @@ class AccountSecurityActivity : Activity() {
                 val user = response.body.optJSONObject("user")
                 val phone = user?.optString("phone")?.takeUnless { it.isNullOrBlank() || it == "null" }
                 val email = user?.optString("email")?.takeUnless { it.isNullOrBlank() || it == "null" }
+                val googleResponse = AuthApi.get("/api/auth/google/status", auth)
+                val googleEmail = if (googleResponse.status in 200..299)
+                    googleResponse.body.optString("email").takeUnless { it.isNullOrBlank() || it == "null" }
+                    else null
                 runOnUiThread {
                     if (isFinishing) return@runOnUiThread
                     var linked = 0
@@ -388,6 +500,14 @@ class AccountSecurityActivity : Activity() {
                     } else {
                         setSubtitle(phoneRow, "أضف رقماً لاستعادة حسابك")
                         applyChip(phoneRow.chip, "ربط الآن", Tone.WARN)
+                    }
+
+                    if (!googleEmail.isNullOrBlank()) {
+                        setSubtitle(googleRow, googleEmail)
+                        applyChip(googleRow.chip, "مرتبط", Tone.OK)
+                    } else {
+                        setSubtitle(googleRow, "اربط Google بحسابك الحالي")
+                        applyChip(googleRow.chip, "ربط الآن", Tone.WARN)
                     }
 
                     linkedEmail = email

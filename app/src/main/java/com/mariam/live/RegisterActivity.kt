@@ -103,8 +103,7 @@ class RegisterActivity : Activity() {
         card = AuthUi.card(this)
         page.addView(card)
         message = AuthUi.message(this)
-        val registrationMode = intent.getStringExtra("registration_mode") ?: "phone"
-        if (registrationMode == "email") renderEmailStep() else renderPhoneStep()
+        renderPhoneStep()
         page.addView(message)
         AuthUi.background(this, AuthUi.scroll(this, page))
     }

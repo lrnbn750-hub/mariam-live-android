@@ -30,11 +30,13 @@ class LegalActivity : Activity() {
         val file = when (page) {
             "terms" -> "terms.html"
             "delete" -> "delete-account.html"
+            "child_safety" -> "child-safety.html"
             else -> "privacy.html"
         }
         val title = when (page) {
             "terms" -> "شروط الاستخدام"
             "delete" -> "حذف الحساب"
+            "child_safety" -> "سياسة سلامة الأطفال"
             else -> "سياسة الخصوصية"
         }
         val root = LinearLayout(this).apply {

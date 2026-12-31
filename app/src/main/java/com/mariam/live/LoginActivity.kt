@@ -1,7 +1,16 @@
 package com.mariam.live
 
 import android.app.Activity
+import com.google.android.gms.auth.api.signin.GoogleSignIn
+import com.google.android.gms.auth.api.signin.GoogleSignInOptions
+import com.google.android.gms.common.api.ApiException
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.GoogleAuthProvider
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Paint
+import android.graphics.Matrix
+import android.graphics.drawable.RippleDrawable
 import android.graphics.Color
 import android.graphics.SurfaceTexture
 import android.graphics.Typeface
@@ -11,9 +20,13 @@ import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Bundle
 import android.text.InputType
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.Surface
 import android.view.TextureView
+import android.widget.FrameLayout
 import android.view.View
 import android.widget.*
 import org.json.JSONObject
@@ -23,6 +36,11 @@ class LoginActivity : Activity() {
     private val executor = Executors.newSingleThreadExecutor()
     private var loginPlayer: MediaPlayer? = null
     private var loginSurface: Surface? = null
+    private var loginTexture: TextureView? = null
+    private var googleMessage: TextView? = null
+    private var googleButton: TextView? = null
+    private val firebaseAuth: FirebaseAuth by lazy { FirebaseAuth.getInstance() }
+    private val googleRequestCode = 9107
 
     private fun actionButton(text: String, colors: IntArray): TextView = TextView(this).apply {
         this.text = text
@@ -53,288 +71,289 @@ class LoginActivity : Activity() {
             .putString("email", user.optString("email")).apply()
     }
 
+
+    private fun beginGoogleSignIn() {
+        val button = googleButton ?: return
+        val message = googleMessage ?: return
+        try {
+            button.isEnabled = false
+            button.text = "جارٍ فتح حساب Google..."
+            message.visibility = View.GONE
+            val options = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+                .requestIdToken(getString(R.string.default_web_client_id))
+                .requestEmail()
+                .build()
+            startActivityForResult(GoogleSignIn.getClient(this, options).signInIntent, googleRequestCode)
+        } catch (error: Exception) {
+            button.isEnabled = true
+            button.text = "المتابعة باستخدام Google"
+            AuthUi.showMessage(message, "تعذر بدء تسجيل Google: " + (error.localizedMessage ?: "حاول مرة أخرى"))
+        }
+    }
+
+    @Deprecated("Deprecated by Android; retained for Google Sign-In result compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != googleRequestCode) return
+        val button = googleButton ?: return
+        val message = googleMessage ?: return
+        if (data == null) {
+            button.isEnabled = true
+            button.text = "المتابعة باستخدام Google"
+            AuthUi.showMessage(message, "لم تُرجع Google نتيجة اختيار الحساب (resultCode=$resultCode).")
+            return
+        }
+
+        try {
+            // Read the Google task result even when Android reports RESULT_CANCELED.
+            // Google places the real ApiException (for example DEVELOPER_ERROR) in this Intent.
+            val account = GoogleSignIn.getSignedInAccountFromIntent(data).getResult(ApiException::class.java)
+            val googleIdToken = account.idToken
+            if (googleIdToken.isNullOrBlank()) {
+                button.isEnabled = true
+                button.text = "المتابعة باستخدام Google"
+                AuthUi.showMessage(message, "اختار Google الحساب لكن لم يُرجع رمز الدخول. تحقق من Web Client ID وإعداد OAuth.")
+                return
+            }
+            val credential = GoogleAuthProvider.getCredential(googleIdToken, null)
+            firebaseAuth.signInWithCredential(credential).addOnCompleteListener(this) { task ->
+                if (!task.isSuccessful) {
+                    button.isEnabled = true
+                    button.text = "المتابعة باستخدام Google"
+                    AuthUi.showMessage(message, "تعذر التحقق من حساب Google. حاول مرة أخرى.")
+                    return@addOnCompleteListener
+                }
+
+                firebaseAuth.currentUser?.getIdToken(false)?.addOnCompleteListener(this) { tokenTask ->
+                    val idToken = if (tokenTask.isSuccessful) tokenTask.result?.token else null
+                    if (idToken.isNullOrBlank()) {
+                        button.isEnabled = true
+                        button.text = "المتابعة باستخدام Google"
+                        AuthUi.showMessage(message, "تعذر الحصول على رمز التحقق من Google")
+                        return@addOnCompleteListener
+                    }
+
+                    button.text = "جارٍ تسجيل الدخول..."
+                    executor.execute {
+                        try {
+                            val response = AuthApi.post("/api/auth/google", JSONObject().put("idToken", idToken))
+                            if (response.status in 200..299) {
+                                saveSession(response.body)
+                                runOnUiThread {
+                                    startActivity(Intent(this, HomeActivity::class.java).apply {
+                                        intent.extras?.let { putExtras(it) }
+                                    })
+                                    finish()
+                                }
+                            } else {
+                                val error = when (response.body.optString("code")) {
+                                    "ACCOUNT_LINK_REQUIRED" -> "هذا البريد مرتبط بحساب سابق. سجّل دخولك بالطريقة القديمة أولاً."
+                                    "ACCOUNT_BANNED" -> response.body.optString("reason", "هذا الحساب محظور")
+                                    else -> response.body.optString("error", "تعذر تسجيل الدخول باستخدام Google")
+                                }
+                                runOnUiThread {
+                                    button.isEnabled = true
+                                    button.text = "المتابعة باستخدام Google"
+                                    AuthUi.showMessage(message, error)
+                                }
+                            }
+                        } catch (_: Exception) {
+                            runOnUiThread {
+                                button.isEnabled = true
+                                button.text = "المتابعة باستخدام Google"
+                                AuthUi.showMessage(message, "تعذر الاتصال بالخادم. تحقق من الإنترنت.")
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (error: Exception) {
+            button.isEnabled = true
+            button.text = "المتابعة باستخدام Google"
+            val text = if (error is ApiException) {
+                "فشل Google: statusCode=" + error.statusCode + "، " + (error.statusMessage ?: "بدون تفاصيل")
+            } else {
+                "تعذر إكمال تسجيل Google: " + (error.localizedMessage ?: "خطأ غير معروف")
+            }
+            AuthUi.showMessage(message, text)
+        }
+    }
+
+    private fun attachLoginVideo(texture: TextureView) {
+        loginTexture = texture
+        texture.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+            override fun onSurfaceTextureAvailable(surfaceTexture: SurfaceTexture, width: Int, height: Int) {
+                val surface = Surface(surfaceTexture)
+                loginSurface = surface
+                try {
+                    loginPlayer = MediaPlayer().apply {
+                        setDataSource(this@LoginActivity, Uri.parse("android.resource://$packageName/${R.raw.mixkit_girl_dancing_in_nightclub_302_hd_ready}"))
+                        setSurface(surface)
+                        isLooping = true
+                        setVolume(0f, 0f)
+                        setOnPreparedListener { player ->
+                            val videoWidth = player.videoWidth.toFloat()
+                            val videoHeight = player.videoHeight.toFloat()
+                            if (videoWidth > 0f && videoHeight > 0f && width > 0 && height > 0) {
+                                val scale = maxOf(width / videoWidth, height / videoHeight)
+                                val scaledWidth = videoWidth * scale
+                                val scaledHeight = videoHeight * scale
+                                val matrix = Matrix().apply {
+                                    setScale(scaledWidth / width, scaledHeight / height, width / 2f, height / 2f)
+                                }
+                                texture.setTransform(matrix)
+                            }
+                            player.start()
+                        }
+                        setOnErrorListener { _, _, _ -> true }
+                        prepareAsync()
+                    }
+                } catch (_: Exception) {
+                    loginPlayer?.release()
+                    loginPlayer = null
+                }
+            }
+            override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {}
+            override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+                loginPlayer?.release()
+                loginPlayer = null
+                loginSurface?.release()
+                loginSurface = null
+                return true
+            }
+            override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
+        }
+    }
+
+    private fun px(value: Int) = AuthUi.dp(this, value)
+
+    private fun label(value: CharSequence, size: Float, color: Int, bold: Boolean = false) =
+        TextView(this).apply {
+            text = value
+            textSize = size
+            setTextColor(color)
+            gravity = Gravity.CENTER
+            if (bold) typeface = Typeface.DEFAULT_BOLD
+        }
+
+    private fun pill(color: Int, radius: Int) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = px(radius).toFloat()
+    }
+
+    private fun wrap(top: Int = 0) =
+        LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(top) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        actionBar?.hide()
+
+        val ink = 0xFF1C1B29.toInt()
+        val muted = 0xFF777A8C.toInt()
+        val violet = 0xFF6C5CE7.toInt()
+        val soft = 0xFFF3F1FF.toInt()
+        val white = Color.WHITE
+
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.BLACK
+        window.decorView.systemUiVisibility = 0
 
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(AuthUi.dp(this@LoginActivity, 30), AuthUi.dp(this@LoginActivity, 28),
-                AuthUi.dp(this@LoginActivity, 30), AuthUi.dp(this@LoginActivity, 24))
-            background = ColorDrawable(Color.TRANSPARENT)
-        }
-
-        // Brand area, centered like the reference screen.
-        val brand = AuthUi.brand(this, "صوتك وأصدقاؤك وعالمك يبدأ من هنا")
-        page.addView(brand, LinearLayout.LayoutParams(-1, AuthUi.dp(this, 190)).apply {
-            bottomMargin = AuthUi.dp(this@LoginActivity, 34)
-        })
-
-        val intro = TextView(this).apply {
-            text = "قم بتسجيل الدخول لإكمال ملفك"
-            textSize = 18f
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            setShadowLayer(5f, 0f, 2f, 0x99000000.toInt())
-            setPadding(0, 0, 0, AuthUi.dp(this@LoginActivity, 16))
-        }
-        page.addView(intro)
-
-        val emailChoice = actionButton("البريد الإلكتروني", intArrayOf(0xFF7650F5.toInt(), 0xFFB24CEB.toInt()))
-        val phoneChoice = actionButton("رقم الهاتف", intArrayOf(0xFF1686F8.toInt(), 0xFF3766E8.toInt()))
-        page.addView(emailChoice)
-        page.addView(phoneChoice)
-
-        val form = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
-            setPadding(AuthUi.dp(this@LoginActivity, 18), AuthUi.dp(this@LoginActivity, 18),
-                AuthUi.dp(this@LoginActivity, 18), AuthUi.dp(this@LoginActivity, 18))
-            background = GradientDrawable().apply {
-                setColor(0xCC17152B.toInt())
-                cornerRadius = AuthUi.dp(this@LoginActivity, 22).toFloat()
-                setStroke(AuthUi.dp(this@LoginActivity, 1), 0x44FFFFFF)
-            }
-        }
-        val formTitle = TextView(this).apply {
-            textSize = 18f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE)
-            gravity = Gravity.RIGHT
-        }
-        form.addView(formTitle)
-
-        val identifierLabel = AuthUi.label(this, "البريد الإلكتروني").apply { setTextColor(Color.WHITE) }
-        val identifier = AuthUi.field(this, "أدخل البريد الإلكتروني", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
-        val phoneLabel = AuthUi.label(this, "رقم الهاتف").apply { setTextColor(Color.WHITE) }
-        val phone = AuthUi.field(this, "+964 7XX XXX XXXX", InputType.TYPE_CLASS_PHONE).apply {
-            textDirection = View.TEXT_DIRECTION_LTR
-            gravity = Gravity.CENTER_VERTICAL or Gravity.LEFT
-        }
-        val passwordLabel = AuthUi.label(this, "كلمة المرور").apply { setTextColor(Color.WHITE) }
-        val password = AuthUi.field(this, "أدخل كلمة المرور", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
-        password.textDirection = View.TEXT_DIRECTION_LTR
-
-        form.addView(identifierLabel); form.addView(identifier)
-        form.addView(phoneLabel); form.addView(phone)
-        form.addView(passwordLabel); form.addView(password)
-
-        val showPassword = CheckBox(this).apply {
-            text = "إظهار كلمة المرور"
-            textSize = 12f
-            setTextColor(Color.WHITE)
-            buttonTintList = android.content.res.ColorStateList.valueOf(0xFFB58BFF.toInt())
-            setOnCheckedChangeListener { _, checked ->
-                val pos = password.selectionStart
-                password.inputType = if (checked) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
-                    else InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-                password.setSelection(pos.coerceAtLeast(0))
-            }
-        }
-        form.addView(showPassword)
-        val message = AuthUi.message(this)
-        form.addView(message)
-        val submit = AuthUi.primaryButton(this, "تسجيل الدخول")
-        form.addView(submit)
-
-        var usePhone = false
-        fun choose(phoneMode: Boolean) {
-            usePhone = phoneMode
-            formTitle.text = if (phoneMode) "تسجيل الدخول برقم الهاتف" else "تسجيل الدخول بالبريد الإلكتروني"
-            identifierLabel.visibility = if (phoneMode) View.GONE else View.VISIBLE
-            identifier.visibility = if (phoneMode) View.GONE else View.VISIBLE
-            phoneLabel.visibility = if (phoneMode) View.VISIBLE else View.GONE
-            phone.visibility = if (phoneMode) View.VISIBLE else View.GONE
-            message.visibility = View.GONE
-            form.visibility = View.VISIBLE
-            emailChoice.visibility = View.GONE
-            phoneChoice.visibility = View.GONE
-        }
-        emailChoice.setOnClickListener { choose(false) }
-        phoneChoice.setOnClickListener { choose(true) }
-
-        submit.setOnClickListener {
-            val id = if (usePhone) phone.text.toString().trim().replace(" ", "").replace("-", "")
-                else identifier.text.toString().trim()
-            val pass = password.text.toString()
-            if (id.isBlank() || pass.isBlank()) {
-                AuthUi.showMessage(message, "أدخل بيانات الدخول وكلمة المرور")
-                return@setOnClickListener
-            }
-            if (usePhone && !Regex("^\\+?[1-9][0-9]{7,14}$").matches(id)) {
-                AuthUi.showMessage(message, "أدخل رقم هاتف دولي صحيحاً، مثال +9647XXXXXXXXX")
-                return@setOnClickListener
-            }
-            submit.isEnabled = false
-            submit.text = "جارٍ تسجيل الدخول..."
-            message.visibility = View.GONE
-            executor.execute {
-                try {
-                    val endpoint = if (usePhone) "/api/auth/phone/login" else "/api/auth/login"
-                    val payload = JSONObject().apply {
-                        if (usePhone) put("phone", id) else put("identifier", id)
-                        put("password", pass)
-                    }
-                    val result = AuthApi.post(endpoint, payload)
-                    if (result.status in 200..299) {
-                        saveSession(result.body)
-                        runOnUiThread {
-                            startActivity(Intent(this, HomeActivity::class.java).apply {
-                                intent.extras?.let { putExtras(it) }
-                            })
-                            finish()
-                        }
-                    } else {
-                        val ban = result.body.optJSONObject("ban")
-                        val isBanned = result.status == 403 &&
-                            (result.body.optBoolean("banned") || result.body.optString("code") == "ACCOUNT_BANNED" || ban != null)
-                        if (isBanned) {
-                            runOnUiThread {
-                                startActivity(Intent(this, AccountBannedActivity::class.java).apply {
-                                    putExtra("reason", ban?.optString("reason").orEmpty().ifBlank { result.body.optString("reason") })
-                                    putExtra("ban_type", ban?.optString("ban_type").orEmpty().ifBlank { result.body.optString("ban_type") })
-                                    putExtra("started_at", ban?.optString("created_at").orEmpty().ifBlank { result.body.optString("created_at") })
-                                    putExtra("expires_at", ban?.optString("expires_at").orEmpty().ifBlank { result.body.optString("expires_at") })
-                                })
-                            }
-                        } else {
-                            val error = when (result.status) {
-                                401 -> "بيانات الدخول أو كلمة المرور غير صحيحة"
-                                403 -> result.body.optString("error", "هذا الحساب غير نشط")
-                                404 -> "الحساب غير موجود"
-                                else -> result.body.optString("error", "تعذر تسجيل الدخول")
-                            }
-                            runOnUiThread { AuthUi.showMessage(message, error); submit.isEnabled = true; submit.text = "تسجيل الدخول" }
-                        }
-                    }
-                } catch (_: Exception) {
-                    runOnUiThread {
-                        AuthUi.showMessage(message, "تعذر الاتصال بالخادم. تأكد من اتصال الإنترنت.")
-                        submit.isEnabled = true
-                        submit.text = "تسجيل الدخول"
-                    }
-                }
-            }
-        }
-
-        page.addView(form)
-        val create = AuthUi.link(this, "ليس لديك حساب؟ أنشئ حساباً جديداً").apply {
-            textSize = 13f
-            setPadding(0, AuthUi.dp(this@LoginActivity, 3), 0, AuthUi.dp(this@LoginActivity, 2))
-            setTextColor(Color.WHITE)
-            setOnClickListener {
-                startActivity(Intent(this@LoginActivity, RegisterActivity::class.java).apply {
-                    putExtra("registration_mode", if (usePhone) "phone" else "email")
-                })
-            }
-        }
-        val forgot = AuthUi.link(this, "نسيت كلمة المرور؟").apply {
-            textSize = 13f
-            setPadding(0, AuthUi.dp(this@LoginActivity, 2), 0, AuthUi.dp(this@LoginActivity, 2))
-            setTextColor(0xFFE0D9F5.toInt())
-            setOnClickListener { Toast.makeText(this@LoginActivity, "استعادة كلمة المرور ستُضاف بعد ربط التحقق", Toast.LENGTH_LONG).show() }
-        }
-        page.addView(create)
-        page.addView(forgot)
-
-        val legalLinks = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(AuthUi.dp(this@LoginActivity, 8), AuthUi.dp(this@LoginActivity, 6),
-                AuthUi.dp(this@LoginActivity, 8), AuthUi.dp(this@LoginActivity, 6))
-            background = GradientDrawable().apply {
-                setColor(0x33100D20)
-                cornerRadius = AuthUi.dp(this@LoginActivity, 18).toFloat()
-            }
+            setPadding(px(28), px(24), px(28), px(36))
         }
-        val privacyLink = AuthUi.link(this, "سياسة الخصوصية").apply {
-            setTextColor(Color.WHITE)
-            setOnClickListener {
-                startActivity(Intent(this@LoginActivity, LegalActivity::class.java).putExtra("legal_page", "privacy"))
-            }
-        }
-        val separator = TextView(this).apply {
-            text = "  |  "
-            textSize = 14f
-            setTextColor(0xFFBEB8D0.toInt())
-        }
-        val termsLink = AuthUi.link(this, "شروط الاستخدام").apply {
-            setTextColor(Color.WHITE)
-            setOnClickListener {
-                startActivity(Intent(this@LoginActivity, LegalActivity::class.java).putExtra("legal_page", "terms"))
-            }
-        }
-        legalLinks.addView(privacyLink)
-        legalLinks.addView(separator)
-        legalLinks.addView(termsLink)
 
-        val root = FrameLayout(this).apply { setBackgroundColor(0xFF17152B.toInt()) }
-        val videoId = resources.getIdentifier("login_background", "raw", packageName)
-        if (videoId != 0) {
-            val video = TextureView(this)
-            root.addView(video, FrameLayout.LayoutParams(-1, -1))
-            video.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
-                    try {
-                        val surface = Surface(texture)
-                        loginSurface = surface
-                        val player = MediaPlayer()
-                        loginPlayer = player
-                        player.setSurface(surface)
-                        player.setDataSource(this@LoginActivity, Uri.parse("android.resource://$packageName/$videoId"))
-                        player.isLooping = true
-                        player.setVolume(0f, 0f)
-                        player.setOnPreparedListener {
-                            try {
-                                it.setVideoScalingMode(MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING)
-                                it.start()
-                            } catch (_: Exception) { }
-                        }
-                        player.setOnErrorListener { _, _, _ -> true }
-                        player.prepareAsync()
-                    } catch (_: Exception) {
-                        root.setBackgroundColor(0xFF17152B.toInt())
-                    }
-                }
-                override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {}
-                override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
-                    loginPlayer?.release(); loginPlayer = null
-                    loginSurface?.release(); loginSurface = null
-                    return true
-                }
-                override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {}
+        fun space(weight: Float) =
+            page.addView(View(this), LinearLayout.LayoutParams(1, 0, weight))
+
+        space(1f)
+
+        // اسم التطبيق
+        val name = SpannableString("BAK LIVE").apply {
+            setSpan(ForegroundColorSpan(violet), 4, 8, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        val appName = label(name, 46f, ink).apply {
+            typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
+            letterSpacing = 0.03f
+            textDirection = View.TEXT_DIRECTION_LTR
+        }
+        appName.setTextColor(white)
+        page.addView(appName, wrap(18))
+        page.addView(label("تواصل مع أصدقائك أينما كنت", 15f, white), wrap(6))
+
+        space(1.3f)
+
+        googleMessage = AuthUi.message(this).apply { setTextColor(0xFFB32645.toInt()) }
+        page.addView(googleMessage, wrap(16))
+
+        val button = TextView(this).apply {
+            text = "المتابعة باستخدام Google"
+            gravity = Gravity.CENTER
+            textSize = 16f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(ink)
+            val shape = pill(white, 30).apply { setStroke(px(1), 0xFFE3E1F0.toInt()) }
+            background = RippleDrawable(ColorStateList.valueOf(0x226C5CE7), shape, null)
+            elevation = px(4).toFloat()
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { beginGoogleSignIn() }
+        }
+        googleButton = button
+        page.addView(button, LinearLayout.LayoutParams(-1, px(58)).apply { topMargin = px(12) })
+
+        space(0.7f)
+
+        val privacy = label("سياسة الخصوصية", 13f, white).apply {
+            paintFlags = paintFlags or Paint.UNDERLINE_TEXT_FLAG
+            setPadding(px(16), px(14), px(16), px(14))
+            setOnClickListener {
+                startActivity(Intent(this@LoginActivity, LegalActivity::class.java)
+                    .putExtra("legal_page", "privacy"))
             }
         }
-        root.addView(View(this).apply { setBackgroundColor(0x660D0B1B) },
-            FrameLayout.LayoutParams(-1, -1))
+        page.addView(privacy, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(8) })
+
         val scroll = ScrollView(this).apply {
             isFillViewport = true
-            clipToPadding = false
+            setBackgroundColor(Color.TRANSPARENT)
+            overScrollMode = View.OVER_SCROLL_NEVER
             addView(page)
-            background = ColorDrawable(Color.TRANSPARENT)
         }
+
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+        }
+        val video = TextureView(this)
+        root.addView(video, FrameLayout.LayoutParams(-1, -1))
+        root.addView(View(this).apply {
+            setBackgroundColor(0x77000000)
+        }, FrameLayout.LayoutParams(-1, -1))
         root.addView(scroll, FrameLayout.LayoutParams(-1, -1))
-        // Keep legal links anchored near the bottom, matching the reference login screen.
-        root.addView(legalLinks, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-        ).apply {
-            leftMargin = AuthUi.dp(this@LoginActivity, 26)
-            rightMargin = AuthUi.dp(this@LoginActivity, 26)
-            bottomMargin = AuthUi.dp(this@LoginActivity, 30)
-        })
-        window.statusBarColor = Color.TRANSPARENT
-        window.navigationBarColor = 0xFF17152B.toInt()
-        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
         setContentView(root)
+        attachLoginVideo(video)
+
+        // ظهور سلس للعناصر
+        for (index in 0 until page.childCount) {
+            page.getChildAt(index).apply {
+                alpha = 0f
+                translationY = px(16).toFloat()
+                animate().alpha(1f).translationY(0f)
+                    .setStartDelay(index * 45L)
+                    .setDuration(450L)
+                    .start()
+            }
+        }
     }
 
     override fun onDestroy() {
-        loginPlayer?.release(); loginPlayer = null
-        loginSurface?.release(); loginSurface = null
         executor.shutdown()
+        loginPlayer?.release()
+        loginPlayer = null
+        loginSurface?.release()
+        loginSurface = null
         super.onDestroy()
     }
 }
