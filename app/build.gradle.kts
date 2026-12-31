@@ -81,6 +81,7 @@ dependencies {
     implementation("com.airbnb.android:lottie:6.6.2")
     implementation("com.airbnb.android:lottie-compose:6.6.2")
     implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("io.coil-kt:coil-svg:2.7.0")
 
     implementation("io.livekit:livekit-android:2.30.0")
     // SVGA renderer for server-hosted animated gifts.
