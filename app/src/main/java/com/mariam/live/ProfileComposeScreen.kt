@@ -1,5 +1,6 @@
 package com.mariam.live
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -23,6 +24,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.painterResource
 import coil.compose.AsyncImage
 import org.json.JSONObject
 import java.text.NumberFormat
@@ -135,11 +137,12 @@ fun ProfileComposeScreen(
                         }
                         item {
                             SectionTitle("العضويات والخدمات")
-                            ProfileActionCard(
+                            ProfileResourceActionCard(
                                 title = "عضوية SVIP",
                                 subtitle = "المزايا والإطارات والتأثيرات",
-                                icon = "👑",
-                                onClick = { onAction("svip") }
+                                iconRes = R.drawable.ic_profile_svip_gold,
+                                onClick = { onAction("svip") },
+                                premium = true
                             )
                             ProfileActionCard("العائلة", "إدارة العائلة والأعضاء", "👨‍👩‍👧", { onAction("family") })
                             ProfileActionCard("المتجر", "الهدايا والمقتنيات", "🛍️", { onAction("store") })
@@ -157,7 +160,11 @@ fun ProfileComposeScreen(
                                 elevation = CardDefaults.cardElevation(1.dp)
                             ) {
                                 Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Text("🎮", fontSize = 27.sp)
+                                    Image(
+                                        painter = painterResource(R.drawable.ic_profile_gamepad_color),
+                                        contentDescription = "الألعاب",
+                                        modifier = Modifier.size(48.dp)
+                                    )
                                     Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
                                         Text("الألعاب", color = ProfileInk, fontWeight = FontWeight.Bold, fontSize = 15.sp)
@@ -170,9 +177,26 @@ fun ProfileComposeScreen(
                         item {
                             SectionTitle("إعدادات وخدمات الحساب")
                             ProfileActionCard("الإعدادات", "إعدادات وأمان الحساب", "⚙️", { onAction("settings") })
-                            ProfileActionCard("الأمان والخصوصية", "سياسة الخصوصية والحماية", "🔒", { onAction("privacy") })
+                            ProfileActionCard("سياسة الخصوصية", "طريقة حماية بياناتك واستخدامها", "🔐", { onAction("privacy") })
                             ProfileActionCard("المساعدة والدعم", "تواصل مع الدعم", "❔", { onAction("help") })
                             ProfileActionCard("أنشر", "مشاركة التطبيق", "📤", { onAction("post") })
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                ProfileCompactActionCard(
+                                    modifier = Modifier.weight(1f),
+                                    title = "سياسة الأطفال",
+                                    iconRes = R.drawable.ic_profile_child_safety_color,
+                                    onClick = { onAction("child_safety") }
+                                )
+                                ProfileCompactActionCard(
+                                    modifier = Modifier.weight(1f),
+                                    title = "تسجيل الخروج",
+                                    iconRes = R.drawable.ic_profile_logout_color,
+                                    onClick = { onAction("logout") }
+                                )
+                            }
                         }
                     }
                     Row(
@@ -233,6 +257,62 @@ private fun WalletTile(modifier: Modifier, title: String, amount: String, icon: 
 private fun SectionTitle(value: String) {
     Text(value, color = ProfileInk, fontSize = 17.sp, fontWeight = FontWeight.Bold,
         modifier = Modifier.fillMaxWidth().padding(top = 5.dp, bottom = 3.dp), textAlign = TextAlign.Start)
+}
+
+@Composable
+private fun ProfileResourceActionCard(
+    title: String,
+    subtitle: String,
+    iconRes: Int,
+    onClick: () -> Unit,
+    premium: Boolean = false
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).clickable(onClick = onClick),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = if (premium) Color(0xFF20232D) else Color.White),
+        elevation = CardDefaults.cardElevation(2.dp)
+    ) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+            Image(painter = painterResource(iconRes), contentDescription = title, modifier = Modifier.size(42.dp))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, color = if (premium) Color(0xFFFFD778) else ProfileInk, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text(subtitle, color = if (premium) Color(0xFFD4D5DA) else ProfileMuted, fontSize = 11.sp)
+            }
+            Text("‹", color = if (premium) Color.White else ProfileMuted, fontSize = 24.sp)
+        }
+    }
+}
+
+@Composable
+private fun ProfileCompactActionCard(
+    modifier: Modifier,
+    title: String,
+    iconRes: Int,
+    onClick: () -> Unit
+) {
+    Card(
+        modifier = modifier.clickable(onClick = onClick),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        elevation = CardDefaults.cardElevation(2.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 13.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Image(painter = painterResource(iconRes), contentDescription = title, modifier = Modifier.size(38.dp))
+            Text(
+                title,
+                color = if (title == "تسجيل الخروج") Color(0xFFD83B45) else ProfileInk,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
 }
 
 @Composable
