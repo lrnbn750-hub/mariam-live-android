@@ -1,6 +1,5 @@
 package com.mariam.live
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -24,7 +23,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.res.painterResource
 import coil.compose.AsyncImage
 import org.json.JSONObject
 import java.text.NumberFormat
@@ -290,7 +288,7 @@ private fun ProfileResourceActionCard(
 private fun ProfileCompactActionCard(
     modifier: Modifier,
     title: String,
-    iconRes: Int,
+    iconAsset: String,
     onClick: () -> Unit
 ) {
     Card(
