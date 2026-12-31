@@ -177,7 +177,12 @@ fun ProfileComposeScreen(
                         item {
                             SectionTitle("إعدادات وخدمات الحساب")
                             ProfileActionCard("الإعدادات", "إعدادات وأمان الحساب", "⚙️", { onAction("settings") })
-                            ProfileActionCard("سياسة الخصوصية", "طريقة حماية بياناتك واستخدامها", "🔐", { onAction("privacy") })
+                            ProfileResourceActionCard(
+                                title = "سياسة الخصوصية",
+                                subtitle = "طريقة حماية بياناتك واستخدامها",
+                                iconRes = R.drawable.ic_profile_privacy_lock_color,
+                                onClick = { onAction("privacy") }
+                            )
                             ProfileActionCard("المساعدة والدعم", "تواصل مع الدعم", "❔", { onAction("help") })
                             ProfileActionCard("أنشر", "مشاركة التطبيق", "📤", { onAction("post") })
                             Row(
