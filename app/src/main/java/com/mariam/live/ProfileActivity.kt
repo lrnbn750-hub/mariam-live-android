@@ -36,6 +36,9 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.JavascriptInterface
 import androidx.core.view.WindowCompat
+import coil.ImageLoader
+import coil.decode.SvgDecoder
+import coil.request.ImageRequest
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.net.URL
@@ -51,6 +54,7 @@ class ProfileActivity : ComponentActivity() {
     private val executor = Executors.newFixedThreadPool(5)
     private val photoPickerCode = 7421
     private lateinit var page: LinearLayout
+    private val profileSvgLoader by lazy { ImageLoader.Builder(this).components { add(SvgDecoder.Factory()) }.build() }
     private val composeProfileState = mutableStateOf(JSONObject())
     private var profileWebView: WebView? = null
     private var composeIsAdmin = false
@@ -339,7 +343,8 @@ class ProfileActivity : ComponentActivity() {
             R.drawable.ic_profile_svip_color,
             rounded(Color.rgb(255, 246, 220), 14f, Color.rgb(239, 211, 143)),
             dp(8f),
-            last = true
+            last = true,
+            svgAsset = "svip"
         ) { openAction("svip") }
         body.addView(svipCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12f) })
 
@@ -357,11 +362,11 @@ class ProfileActivity : ComponentActivity() {
                 if (isOwnProfile) startActivity(Intent(this@ProfileActivity, GreedyGameActivity::class.java))
             }
         }
-        val gamesIcon = TextView(this).apply {
-            text = "🎮"
-            textSize = 25f
-            gravity = Gravity.CENTER
+        val gamesIcon = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
             background = rounded(Color.rgb(235, 247, 255), 14f, Color.rgb(207, 228, 245))
+            setPadding(dp(7f), dp(7f), dp(7f), dp(7f))
+            loadProfileSvg(this, "gamepad")
         }
         gamesCard.addView(gamesIcon, LinearLayout.LayoutParams(dp(54f), dp(54f)))
         val gamesLabels = LinearLayout(this).apply {
@@ -419,15 +424,16 @@ class ProfileActivity : ComponentActivity() {
             clipToOutline = true
         }
         serviceRow(services, "المساعدة والدعم", R.drawable.ic_profile_help_color, rounded(Color.rgb(226, 247, 243), 14f, Color.TRANSPARENT), dp(8f)) { openAction("help") }
-        serviceRow(services, "سياسة سلامة الأطفال", R.drawable.ic_profile_security_color, rounded(Color.rgb(232, 247, 237), 14f, Color.TRANSPARENT), dp(8f)) { openAction("child_safety") }
-        serviceRow(services, "سياسة الخصوصية", R.drawable.ic_profile_security_color, rounded(Color.rgb(230, 242, 255), 14f, Color.TRANSPARENT), dp(8f)) { openAction("privacy") }
+        serviceRow(services, "سياسة سلامة الأطفال", R.drawable.ic_profile_security_color, rounded(Color.rgb(232, 247, 237), 14f, Color.TRANSPARENT), dp(8f), svgAsset = "child-safety") { openAction("child_safety") }
+        serviceRow(services, "سياسة الخصوصية", R.drawable.ic_profile_security_color, rounded(Color.rgb(230, 242, 255), 14f, Color.TRANSPARENT), dp(8f), svgAsset = "privacy") { openAction("privacy") }
         serviceRow(
             services,
             "تسجيل الخروج",
             R.drawable.ic_profile_security_color,
             rounded(Color.rgb(255, 235, 237), 14f, Color.TRANSPARENT),
             dp(8f),
-            last = true
+            last = true,
+            svgAsset = "logout"
         ) { confirmLogout() }
         body.addView(services, LinearLayout.LayoutParams(-1, -2))
 
@@ -493,10 +499,18 @@ class ProfileActivity : ComponentActivity() {
         return item
     }
 
+    private fun loadProfileSvg(image: ImageView, assetName: String) {
+        val request = ImageRequest.Builder(this)
+            .data("file:///android_asset/profile-icons/" + assetName + ".svg")
+            .target(image)
+            .build()
+        profileSvgLoader.enqueue(request)
+    }
+
     /** Adds one service row (RTL: icon on the right, label, chevron on the left) and returns it. */
     private fun serviceRow(
         parent: LinearLayout, label: String, iconRes: Int, tile: Drawable, iconPadding: Int,
-        last: Boolean = false, action: () -> Unit
+        last: Boolean = false, svgAsset: String? = null, action: () -> Unit
     ): LinearLayout {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -509,7 +523,7 @@ class ProfileActivity : ComponentActivity() {
             setOnClickListener { action() }
         }
         val icon = ImageView(this).apply {
-            setImageResource(iconRes)
+            if (svgAsset == null) setImageResource(iconRes) else loadProfileSvg(this, svgAsset)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             background = tile
             setPadding(iconPadding, iconPadding, iconPadding, iconPadding)
