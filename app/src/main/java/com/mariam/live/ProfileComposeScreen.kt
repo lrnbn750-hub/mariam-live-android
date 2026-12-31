@@ -87,7 +87,7 @@ fun ProfileComposeScreen(
                                             modifier = Modifier.size(34.dp).clickable { onEditProfile() }
                                         ) {
                                             Box(contentAlignment = Alignment.Center) {
-                                                AsyncImage(model = "file:///android_asset/profile-icons/edit.svg", contentDescription = "تعديل الملف الشخصي", modifier = Modifier.size(19.dp))
+                                                Text("✎", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                                             }
                                         }
                                     }
@@ -121,14 +121,14 @@ fun ProfileComposeScreen(
                                     modifier = Modifier.weight(1f),
                                     title = "عملات الشحن",
                                     amount = number.format(coins),
-                                    icon = "coin",
+                                    icon = "🪙",
                                     onClick = { onAction("coins") }
                                 )
                                 WalletTile(
                                     modifier = Modifier.weight(1f),
                                     title = "الألماس المكتسب",
                                     amount = number.format(diamonds),
-                                    icon = "diamond",
+                                    icon = "💎",
                                     onClick = { onAction("diamonds") }
                                 )
                             }
@@ -142,12 +142,12 @@ fun ProfileComposeScreen(
                                 onClick = { onAction("svip") },
                                 premium = true
                             )
-                            ProfileActionCard("العائلة", "إدارة العائلة والأعضاء", "family", { onAction("family") })
-                            ProfileActionCard("المتجر", "الهدايا والمقتنيات", "store", { onAction("store") })
-                            ProfileActionCard("مظهري", "إطارات وزخارف الملف الشخصي", "look", { onAction("look") })
-                            ProfileActionCard("مركز الوكالة", "إدارة الوكالة والأرباح", "agency", { onAction("agency") })
-                            ProfileActionCard("مركز المضيف", "إدارة نشاط البث", "host", { onAction("host") })
-                            if (isAdmin) ProfileActionCard("لوحة الإدارة", "إدارة التطبيق", "admin", { onAction("admin") })
+                            ProfileActionCard("العائلة", "إدارة العائلة والأعضاء", "👨‍👩‍👧", { onAction("family") })
+                            ProfileActionCard("المتجر", "الهدايا والمقتنيات", "🛍️", { onAction("store") })
+                            ProfileActionCard("مظهري", "إطارات وزخارف الملف الشخصي", "🎨", { onAction("look") })
+                            ProfileActionCard("مركز الوكالة", "إدارة الوكالة والأرباح", "🏢", { onAction("agency") })
+                            ProfileActionCard("مركز المضيف", "إدارة نشاط البث", "🎙️", { onAction("host") })
+                            if (isAdmin) ProfileActionCard("لوحة الإدارة", "إدارة التطبيق", "🛡️", { onAction("admin") })
                         }
                         item {
                             SectionTitle("الألعاب")
@@ -170,15 +170,15 @@ fun ProfileComposeScreen(
                         }
                         item {
                             SectionTitle("إعدادات وخدمات الحساب")
-                            ProfileActionCard("الإعدادات", "إعدادات وأمان الحساب", "settings", { onAction("settings") })
+                            ProfileActionCard("الإعدادات", "إعدادات وأمان الحساب", "⚙️", { onAction("settings") })
                             ProfileResourceActionCard(
                                 title = "سياسة الخصوصية",
                                 subtitle = "طريقة حماية بياناتك واستخدامها",
                                 iconAsset = "privacy",
                                 onClick = { onAction("privacy") }
                             )
-                            ProfileActionCard("المساعدة والدعم", "تواصل مع الدعم", "help", { onAction("help") })
-                            ProfileActionCard("أنشر", "مشاركة التطبيق", "share", { onAction("post") })
+                            ProfileActionCard("المساعدة والدعم", "تواصل مع الدعم", "❔", { onAction("help") })
+                            ProfileActionCard("أنشر", "مشاركة التطبيق", "📤", { onAction("post") })
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -203,11 +203,11 @@ fun ProfileComposeScreen(
                         horizontalArrangement = Arrangement.SpaceAround,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        BottomItem("الغرف", "nav_rooms", "rooms", onAction)
-                        BottomItem("استكشاف", "nav_discover", "discover", onAction)
-                        BottomItem("بث مباشر", "nav_live", "live", onAction)
-                        BottomItem("دردشة", "nav_chat", "chat", onAction)
-                        BottomItem("أنا", "nav_profile", "profile", onAction, selected = true)
+                        BottomItem("الغرف", "nav_rooms", onAction)
+                        BottomItem("استكشاف", "nav_discover", onAction)
+                        BottomItem("بث مباشر", "nav_live", onAction)
+                        BottomItem("دردشة", "nav_chat", onAction)
+                        BottomItem("أنا", "nav_profile", onAction, selected = true)
                     }
                 }
             }
@@ -244,7 +244,7 @@ private fun WalletTile(modifier: Modifier, title: String, amount: String, icon: 
         elevation = CardDefaults.cardElevation(2.dp)
     ) {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
-            AsyncImage(model = "file:///android_asset/profile-icons/$icon.svg", contentDescription = title, modifier = Modifier.size(42.dp))
+            Text(icon, fontSize = 23.sp)
             Spacer(Modifier.height(8.dp))
             Text(title, color = ProfileMuted, fontSize = 12.sp)
             Text(amount, color = ProfileInk, fontWeight = FontWeight.Bold, fontSize = 18.sp)
@@ -336,12 +336,12 @@ private fun ProfileActionCard(title: String, subtitle: String, icon: String, onC
 }
 
 @Composable
-private fun BottomItem(label: String, action: String, icon: String, onAction: (String) -> Unit, selected: Boolean = false) {
+private fun BottomItem(label: String, action: String, onAction: (String) -> Unit, selected: Boolean = false) {
     Column(
         modifier = Modifier.clickable { onAction(action) }.padding(horizontal = 5.dp, vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        AsyncImage(model = "file:///android_asset/profile-icons/$icon.svg", contentDescription = label, modifier = Modifier.size(25.dp))
+        Text(if (selected) "●" else "○", color = if (selected) ProfileInk else ProfileMuted, fontSize = 16.sp)
         Text(label, color = if (selected) ProfileInk else ProfileMuted, fontSize = 10.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
     }
